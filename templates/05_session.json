@@ -1,0 +1,6 @@
+{
+  "session_id": "abc123",
+  "status": "processing",
+  "modules_done": ["audio", "visual"],
+  "results_ready": false
+}

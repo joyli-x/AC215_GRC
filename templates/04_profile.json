@@ -1,0 +1,9 @@
+{
+  "user_id": "u_789",
+  "sessions": ["abc123", "abc120"],
+  "recurring_weaknesses": [{"dimension": "specificity", "count": 4}],
+  "progress": [
+    {"dimension": "specificity", "session": "abc120", "score": 2},
+    {"dimension": "specificity", "session": "abc123", "score": 2}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "session_id": "abc123",
+  "fps_analyzed": 5,
+  "windows": [
+    {
+      "start": 0.0,
+      "end": 2.0,
+      "face_visible": true,
+      "gaze_on_camera_ratio": 0.81,
+      "head_pose": {"yaw": -4.2, "pitch": 2.1, "roll": 0.3},
+      "expression_variation": 0.34
+    }
+  ],
+  "quality_flags": ["ok"]
+}

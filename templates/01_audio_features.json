@@ -1,0 +1,15 @@
+{
+  "session_id": "abc123",
+  "transcript": "So in my last internship I led a team of three...",
+  "words": [
+    {"word": "So", "start": 0.00, "end": 0.18, "confidence": 0.97}
+  ],
+  "metrics": {
+    "speaking_rate_wpm": 142,
+    "pauses": [{"start": 4.2, "end": 5.1, "duration": 0.9}],
+    "filler_words": [{"word": "um", "time": 7.3}],
+    "pitch_mean_hz": 180,
+    "energy_mean": 0.62
+  },
+  "low_confidence_segments": [{"start": 12.1, "end": 13.0}]
+}

@@ -1,0 +1,25 @@
+{
+  "session_id": "abc123",
+  "question_id": "q_conflict_01",
+  "content": {
+    "rubric": {
+      "relevance": {"score": 4, "evidence_spans": [[0.0, 6.2]]},
+      "specificity": {"score": 2, "evidence_spans": [[18.0, 24.5]]},
+      "individual_contribution": {"score": 3, "evidence_spans": []},
+      "evidence": {"score": 2, "evidence_spans": []},
+      "reflection": {"score": 3, "evidence_spans": []},
+      "concision": {"score": 4, "evidence_spans": []}
+    },
+    "uncertainty": "medium"
+  },
+  "delivery": {
+    "summary": "steady pace; frequent fillers; gaze often off-camera",
+    "links": [{"issue": "filler_words", "source": "audio", "value": 11}]
+  },
+  "top_weakness": "specificity",
+  "follow_up_question": "What was the measurable outcome of that decision?",
+  "retry_exercise": {
+    "target_dimension": "specificity",
+    "instruction": "Redo this answer adding one concrete, measurable result."
+  }
+}
