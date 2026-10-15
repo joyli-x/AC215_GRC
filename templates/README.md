@@ -71,8 +71,8 @@ Side files (not part of the JSON contract, safe to ignore downstream):
 | Word `score` | wav2vec2 **alignment** score (0–1), NOT the ASR model's confidence **basically if transcript matches what was actually spoken according to visual component, re-evaluate during training**| proposed |
 | Unaligned words | s2 estimates their times and sets `interpolated: true`, `score: null` | proposed |
 | Low-confidence span | Words with `score < 0.5` **or** `interpolated: true`; adjacent ones merged into one span (s5) | proposed (confirm with Person A) |
-| Pitch range searched | 75–500 Hz | proposed |
-| `pitch_mean_hz`, `energy_mean_db` | Averaged over voiced frames inside the speech span only | proposed |
+| Pitch range searched | 75–500 Hz | accepted |
+| `pitch_mean_hz`, `energy_mean_db` | Averaged over voiced frames inside the speech span only **keep for now, re-evaluate practicality after training**| accept |
 
 ## 4. Visual definitions (Part 2)
 
