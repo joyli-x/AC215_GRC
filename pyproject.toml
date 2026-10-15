@@ -1,0 +1,25 @@
+[project]
+name = "grc"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Elaine Zhang", email = "elainezhang@g.harvard.edu" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "whisperx>=3.8.6",
+    "praat-parselmouth>=0.4.7",
+    "jsonschema>=4.26.0",
+    "pydantic>=2.14.1",
+    "fastapi>=0.143.2",
+    "uvicorn[standard]",
+    "pyarrow"
+]
+
+[project.scripts]
+grc = "grc:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
