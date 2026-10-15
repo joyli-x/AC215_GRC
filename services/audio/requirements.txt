@@ -1,0 +1,3 @@
+whisperx
+fastapi
+uvicorn[standard]
