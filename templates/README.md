@@ -68,7 +68,7 @@ Side files (not part of the JSON contract, safe to ignore downstream):
 | Filled pauses (`filled_pause`) | um, uh, er, erm, ah, eh, hm, mm (any spelling, e.g. "ummm") **re-evaluate after seeing transcription**| proposed |
 | Discourse markers (`discourse_marker`) | "like" (only when next to a comma), "you know", "I mean". Tagged separately so the evaluator can weigh them less. **re-evaluate after reviewing samples/training data** | proposed (confirm with Part 3) |
 | Filler detection method | Keyword match on transcript (option a). Known limitation: misses fillers Whisper drops. **re-evaluate after MS2 whether to keep as a method or disclaimer** | proposed |
-| Word `score` | wav2vec2 **alignment** score (0–1), NOT the ASR model's confidence | proposed |
+| Word `score` | wav2vec2 **alignment** score (0–1), NOT the ASR model's confidence **basically if transcript matches what was actually spoken according to visual component, re-evaluate during training**| proposed |
 | Unaligned words | s2 estimates their times and sets `interpolated: true`, `score: null` | proposed |
 | Low-confidence span | Words with `score < 0.5` **or** `interpolated: true`; adjacent ones merged into one span (s5) | proposed (confirm with Person A) |
 | Pitch range searched | 75–500 Hz | proposed |
