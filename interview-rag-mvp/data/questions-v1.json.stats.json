@@ -1,0 +1,18 @@
+{
+  "version": "questions-v1",
+  "question_count": 1000,
+  "ucb_original_count": 387,
+  "beatview_count": 587,
+  "division50_count": 26,
+  "roles_in_bank": 81,
+  "beatview_role_candidates": 72,
+  "division50_role_candidates": 13,
+  "source_distribution": {
+    "ucb_original": 387,
+    "division50_role_kit": 26,
+    "beatview_role_csv": 587
+  },
+  "embedding_model": "gemini-embedding-001",
+  "embedding_dimension": 768,
+  "questions_are_llm_generated": false
+}

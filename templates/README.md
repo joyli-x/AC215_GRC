@@ -60,19 +60,19 @@ Side files (not part of the JSON contract, safe to ignore downstream):
 
 | Decision | Value | Status |
 |---|---|---|
-| Pause | Any gap between one word's end and the next word's start that is **≥ 0.3 s** (`pause_min_s`) | proposed |
-| Long pause | A pause **≥ 3.0 s** (`long_pause_s`), flagged `long: true` | proposed |
-| Leading / trailing silence | Ignored: not counted as pauses, not counted in WPM | proposed |
-| Speaking rate | **Speech rate**: words ÷ (last word end − first word start) × 60. Includes pauses, since pauses are reported separately. | proposed |
-| Words counted in WPM | All words, including fillers | proposed |
-| Filled pauses (`filled_pause`) | um, uh, er, erm, ah, eh, hm, mm (any spelling, e.g. "ummm") | proposed |
-| Discourse markers (`discourse_marker`) | "like" (only when next to a comma), "you know", "I mean". Tagged separately so the evaluator can weigh them less. | proposed (confirm with Part 3) |
-| Filler detection method | Keyword match on transcript (option a). Known limitation: misses fillers Whisper drops. | proposed |
-| Word `score` | wav2vec2 **alignment** score (0–1), NOT the ASR model's confidence | proposed |
+| Pause | Any gap between one word's end and the next word's start that is **≥ 0.3 s** (`pause_min_s`) **Note: Pauses are reported for information and feedback only. The evaluator must not penalize them.** | accepted |
+| Long pause | A pause **≥ 3.0 s** (`long_pause_s`), flagged `long: true` | accepted |
+| Leading / trailing silence | Ignored: not counted as pauses, not counted in WPM | accepted |
+| Speaking rate | **Speech rate**: words ÷ (last word end − first word start) × 60. Includes pauses, since pauses are reported separately. | accepted |
+| Words counted in WPM | All words, including fillers | accepted |
+| Filled pauses (`filled_pause`) | um, uh, er, erm, ah, eh, hm, mm (any spelling, e.g. "ummm") **re-evaluate after seeing transcription**| proposed |
+| Discourse markers (`discourse_marker`) | "like" (only when next to a comma), "you know", "I mean". Tagged separately so the evaluator can weigh them less. **re-evaluate after reviewing samples/training data** | proposed (confirm with Part 3) |
+| Filler detection method | Keyword match on transcript (option a). Known limitation: misses fillers Whisper drops. **re-evaluate after MS2 whether to keep as a method or disclaimer** | proposed |
+| Word `score` | wav2vec2 **alignment** score (0–1), NOT the ASR model's confidence **basically if transcript matches what was actually spoken according to visual component, re-evaluate during training**| proposed |
 | Unaligned words | s2 estimates their times and sets `interpolated: true`, `score: null` | proposed |
 | Low-confidence span | Words with `score < 0.5` **or** `interpolated: true`; adjacent ones merged into one span (s5) | proposed (confirm with Person A) |
-| Pitch range searched | 75–500 Hz | proposed |
-| `pitch_mean_hz`, `energy_mean_db` | Averaged over voiced frames inside the speech span only | proposed |
+| Pitch range searched | 75–500 Hz | accepted |
+| `pitch_mean_hz`, `energy_mean_db` | Averaged over voiced frames inside the speech span only **keep for now, re-evaluate practicality after training**| accept |
 
 ## 4. Visual definitions (Part 2)
 

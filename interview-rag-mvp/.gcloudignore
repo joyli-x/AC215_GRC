@@ -1,0 +1,12 @@
+.gcloudignore
+.git
+.gitignore
+__pycache__/
+*.pyc
+sources/
+data/
+*.zip
+*.accdr
+*.backup.py
+examples/
+run_e2e_test.py
