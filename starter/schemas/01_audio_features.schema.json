@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "01_audio_features.schema.json",
+  "title": "Audio features (Part 1: Speech & Audio)",
+  "description": "DRAFT proposal by Person B. Reconcile with the team's frozen schema before use. All times are float seconds from media start (see schemas/README.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "session_id", "duration_s", "transcript", "words", "metrics", "low_confidence_segments", "warnings"],
+  "properties": {
+    "schema_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "session_id": {"type": "string", "minLength": 1},
+    "duration_s": {"type": "number", "minimum": 0, "description": "Length of the uploaded media."},
+    "transcript": {"type": "string"},
+    "words": {"type": "array", "items": {"$ref": "#/$defs/word"}},
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["speech_start_s", "speech_end_s", "speaking_duration_s", "rate_mode", "speaking_rate_wpm", "pauses", "pause_count", "long_pause_count", "pitch_mean_hz", "pitch_std_semitones", "energy_mean_db", "filler_words", "filler_count"],
+      "properties": {
+        "speech_start_s": {"type": ["number", "null"], "description": "Start of first word (leading silence excluded)."},
+        "speech_end_s": {"type": ["number", "null"], "description": "End of last word (trailing silence excluded)."},
+        "speaking_duration_s": {"type": "number", "minimum": 0, "description": "Duration used for the WPM calculation."},
+        "rate_mode": {"enum": ["speech", "articulation"], "description": "speech = pauses included; articulation = pauses excluded."},
+        "speaking_rate_wpm": {"type": ["number", "null"], "minimum": 0},
+        "pauses": {"type": "array", "items": {"$ref": "#/$defs/pause"}},
+        "pause_count": {"type": "integer", "minimum": 0},
+        "long_pause_count": {"type": "integer", "minimum": 0},
+        "pitch_mean_hz": {"type": ["number", "null"], "description": "Mean F0 over voiced frames, Hz."},
+        "pitch_std_semitones": {"type": ["number", "null"], "minimum": 0, "description": "F0 variation in semitones; low values suggest monotone delivery."},
+        "energy_mean_db": {"type": ["number", "null"], "description": "Mean Praat intensity over voiced frames, dB (relative to recording level)."},
+        "filler_words": {"type": "array", "items": {"$ref": "#/$defs/filler"}},
+        "filler_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "low_confidence_segments": {"type": "array", "items": {"$ref": "#/$defs/low_conf"}},
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/warning"}}
+  },
+  "$defs": {
+    "word": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["word", "start", "end", "score", "interpolated"],
+      "properties": {
+        "word": {"type": "string"},
+        "start": {"type": "number", "minimum": 0},
+        "end": {"type": "number", "minimum": 0},
+        "score": {"type": ["number", "null"], "description": "wav2vec2 forced-alignment score, NOT ASR confidence. Null if unaligned."},
+        "interpolated": {"type": "boolean", "description": "True if times were estimated because alignment failed."}
+      }
+    },
+    "pause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "duration", "long"],
+      "properties": {
+        "start": {"type": "number"},
+        "end": {"type": "number"},
+        "duration": {"type": "number", "minimum": 0},
+        "long": {"type": "boolean"}
+      }
+    },
+    "filler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "start", "end", "kind"],
+      "properties": {
+        "text": {"type": "string"},
+        "start": {"type": "number"},
+        "end": {"type": "number"},
+        "kind": {"enum": ["filled_pause", "discourse_marker"]}
+      }
+    },
+    "low_conf": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "text", "reason"],
+      "properties": {
+        "start": {"type": "number"},
+        "end": {"type": "number"},
+        "text": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    },
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[A-Z_]+$"},
+        "message": {"type": "string"}
+      }
+    }
+  }
+}
