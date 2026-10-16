@@ -1,0 +1,13 @@
+{
+  "name": "backend-engineer-production-incident",
+  "job_description": "Backend Engineer. Build reliable Python APIs and data services on GCP, optimize PostgreSQL performance, lead incident response, and collaborate with product and analytics. Requires 3+ years of backend experience.",
+  "resume_text": "Software engineer with four years of Python and SQL experience. Built Flask APIs serving 2 million requests per day, cut p95 latency by 35% through query optimization, led a production incident review, and worked with analysts to launch a reporting pipeline.",
+  "num_questions": 4,
+  "answer_text": "In my last role, our API latency rose after a database migration. I owned the diagnosis, used traces and query plans to find an unindexed join, coordinated a safe index rollout with the database team, and added a regression test and dashboard alert. P95 latency fell from 480 ms to 310 ms, a 35 percent improvement. I learned to benchmark migrations before production and now make that part of our release checklist.",
+  "expected_role_family": "backend_engineer",
+  "preferred_question_terms": [
+    "incident",
+    "scale",
+    "production"
+  ]
+}
