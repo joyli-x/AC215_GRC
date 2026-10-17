@@ -44,7 +44,7 @@ Keep `models/*.task` in `.gitignore`. In Docker, download it in the image build.
 Run the sanity test on a short input clip (5-20 s):
 
 ```bash
-python test.py my_clip.mp4 --model models/face_landmarker.task
+uv run test.py my_clip.mp4 --model models/face_landmarker.task
 ```
 
 Using Google FaceLandmarker, it checks timestamps, frame spacing, detection rate, and landmark/blendshape/matrix shapes, then writes images to `debug_out/`. Open them:
