@@ -4,15 +4,22 @@ Person 5's job queue calls POST /analyze with a session id and the path of
 the uploaded recording in shared storage. Interface: schemas/README.md section 6.
 """
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from app.pipeline import StageError, run_pipeline
+from app.stages import s1_transcribe
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-app = FastAPI(title="audio-service")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    s1_transcribe.load_models()  # load once at startup, not per request
+    yield
 
+
+app = FastAPI(title="audio-service", lifespan=lifespan)
 
 class AnalyzeRequest(BaseModel):
     # Letters, numbers, - and _ only, so a session id can't escape the sessions folder ("../x").
