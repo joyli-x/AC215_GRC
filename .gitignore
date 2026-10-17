@@ -1,3 +1,10 @@
+# Project specific
+debug_out/
+*.jpg
+.DS_Store
+*.task
+*.parquet
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
