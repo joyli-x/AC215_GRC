@@ -1,0 +1,39 @@
+{
+  "dataset_version": "v1",
+  "dataset_hash": "5ae548c623c7ae06",
+  "created_utc": "2026-10-17T00:46:00+00:00",
+  "notes": "long_pause + umms clips",
+  "file_count": 5,
+  "files": [
+    {
+      "path": "README.md",
+      "kind": "fixture",
+      "bytes": 1,
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "path": "clips/long_pause.webm",
+      "kind": "clips",
+      "bytes": 3737880,
+      "sha256": "8b78d35d1abe9ccb06ba6b39af5560e085f3ea0880aef718cac1a4316caf5e1b"
+    },
+    {
+      "path": "clips/umms.webm",
+      "kind": "clips",
+      "bytes": 1075116,
+      "sha256": "edc758e4fef3f266f5d0d1f4df5d262881bde70239217e71c4e909ef1bdfb30c"
+    },
+    {
+      "path": "fake_whisperx_output.json",
+      "kind": "fixture",
+      "bytes": 3472,
+      "sha256": "bf2f67f47d4bcaa35670151716f21a5044b61c8f38533ba52c110eb7c7e3bd43"
+    },
+    {
+      "path": "labels/fake_whisperx_output.labels.json",
+      "kind": "labels",
+      "bytes": 740,
+      "sha256": "6c848d7d468608bb15cced2e7b0d39b7adf07387dbae72e8e24e97efbe3320b0"
+    }
+  ]
+}

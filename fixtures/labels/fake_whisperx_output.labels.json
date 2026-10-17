@@ -1,0 +1,41 @@
+{
+  "clip": "fake_whisperx_output",
+  "_note": "Hand labels. transcript = exactly what was said, including fillers. pauses = [start, end] of every silence >= pause_min_s between words. fillers = approximate time of each filler you hear.",
+  "transcript": "um so i worked on a project in 2023 where like we built a dashboard i mean i led the backend team uh yeah",
+  "pauses": [
+    [
+      3.85,
+      4.3
+    ],
+    [
+      5.4,
+      6.6
+    ],
+    [
+      6.98,
+      7.3
+    ],
+    [
+      8.5,
+      12.0
+    ]
+  ],
+  "fillers": [
+    {
+      "text": "um",
+      "t": 0.95
+    },
+    {
+      "text": "like",
+      "t": 4.4
+    },
+    {
+      "text": "i mean",
+      "t": 6.8
+    },
+    {
+      "text": "uh",
+      "t": 12.1
+    }
+  ]
+}

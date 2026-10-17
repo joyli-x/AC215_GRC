@@ -1,0 +1,41 @@
+# PROPOSAL for Person A to review: replaces requirements.txt (rubric: pyproject.toml + uv per container).
+# After editing, run `uv lock` in this folder and commit the generated uv.lock (exact versions).
+[project]
+name = "audio-service"
+version = "0.1.0"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    # Person A: transcription + API
+    "whisperx",
+    "torch",
+    "torchaudio",
+    "fastapi",
+    "uvicorn[standard]",
+    # Person B: measuring + packaging
+    "praat-parselmouth",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "pydantic>=2",
+    "jsonschema",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "httpx",
+    "jiwer",
+]
+
+# CPU-only torch (much smaller image). uv takes torch from this index only.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
