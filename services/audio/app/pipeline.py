@@ -20,6 +20,8 @@ from app.config import CONFIG, AudioConfig
 from app.models import LowConfidenceSegment, Word
 from app.stages import s2_timing, s3_prosody, s4_fillers, s6_assemble
 from app.stages.s0_prep import prep_audio
+from app.stages.s1_transcribe import transcribe_and_align
+from app.stages.s5_confidence import flag_low_confidence
 
 log = logging.getLogger(__name__)
 SESSIONS_DIR = Path(os.environ.get("SESSIONS_DIR", "/sessions"))
@@ -39,15 +41,6 @@ def _stage(name, fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except Exception as e:
         raise StageError(name, e) from e
-
-
-# ---------- stubs: Person A replaces these ----------
-
-def s1_transcribe_stub(wav_path: str) -> dict:
-    """Replace with stages/s1_transcribe.py: WhisperX transcribe + align.
-    Must return WhisperX's aligned dict: {"segments": [{"start", "end", "text", "words": [...]}]}
-    with times in WAV time (the pipeline shifts them below)."""
-    return {"segments": []}
 
 
 def s5_confidence_stub(words: list[Word], config: AudioConfig) -> list[LowConfidenceSegment]:
@@ -105,7 +98,7 @@ def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG)
     offset = audio_offset_s(prep)
     log.info("session %s: audio offset %.3fs", session_id, offset)
 
-    aligned = _stage("s1_transcribe", s1_transcribe_stub, prep["wav_path"])
+    aligned = _stage("s1_transcribe", transcribe_and_align, prep["wav_path"])
     segments = shift_to_media_time(aligned["segments"], offset)
 
     timing = _stage("s2_timing", s2_timing.run, segments, config)
@@ -120,7 +113,7 @@ def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG)
         log.exception("s3_prosody failed; continuing without pitch/energy")
         prosody = None
 
-    low_conf = _stage("s5_confidence", s5_confidence_stub, timing.words, config)
+    low_conf = _stage("s5_confidence", flag_low_confidence, timing.words, config)
 
     data = _stage("s6_assemble", s6_assemble.build, session_id, media_duration_s(prep, offset),
                   timing, fillers, prosody, low_conf, config=config)
