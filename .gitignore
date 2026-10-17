@@ -5,6 +5,8 @@ debug_out/
 *.task
 *.parquet
 config.json
+out/
+tmp_out/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
