@@ -106,6 +106,16 @@ Edit `config.py`: `fps`, `window_s`, `model_path`, `out_root`, `min_face_frac`. 
 - **Multiple faces:** `num_faces=1` by default.
 - **fps:** 10-15 is enough for expression and gaze. Use about 30 if you need blinks.
 
+
+## Things to consider as we develop
+
+- **Does this work for people of varying skintones?** Brightness/contrast related indicators may need to change.
+- **What if there are people with vision impairment like lazy eye, which impacts their ability to hold a gaze under our calculations?:** Need to check this against some videos, but may need eye gaze to be optional.
+- **Expressions and Smiling** needs more tuning.
+- **The subjectivity of body language:** Is a problem.
+- **Config:** Many values are manually set right now, should cross check if they make sense.
+
+
 ## Troubleshooting
 
 | Error | Cause / fix |
