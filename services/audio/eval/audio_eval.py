@@ -14,11 +14,12 @@ Usage (from services/audio/):
                             --labels-dir ../../fixtures/labels \
                             --out eval/results.csv
 
-Label file format (fixtures/labels/CLIP.labels.json):
+Label file format (fixtures/labels/CLIP.labels.json). Only "clip" is required;
+leave out any part you didn't label and it is reported as "-" (not measured):
   {"clip": "CLIP",
-   "transcript": "exactly what was said including um and uh",
-   "pauses":  [[start, end], ...],
-   "fillers": [{"text": "um", "t": 1.2}, ...]}
+   "transcript": "exactly what was said including um and uh",   <- just type it
+   "fillers": [{"text": "um", "t": 1.2}, ...],                  <- rough time from any video player
+   "pauses":  [[start, end], ...]}                              <- needs Audacity-level precision
 """
 from __future__ import annotations
 
@@ -71,29 +72,41 @@ def match_points(pred: list[tuple[float, float]], true_t: list[float], tol: floa
 
 
 def evaluate_clip(pred: dict, label: dict) -> dict:
+    """Grade one clip. A label file may leave out "transcript", "pauses" or "fillers";
+    anything left out is reported as not measured (None), never as zero."""
     m = pred["metrics"]
-    ref, hyp = normalize(label["transcript"]), normalize(pred["transcript"])
-    wer = jiwer.wer(ref, hyp) if ref else None
+
+    wer = None
+    if label.get("transcript"):
+        wer = jiwer.wer(normalize(label["transcript"]), normalize(pred["transcript"]))
 
     pred_pauses = [(p["start"], p["end"]) for p in m["pauses"]]
-    true_pauses = [tuple(p) for p in label.get("pauses", [])]
-    pause_p, pause_r = _prf(match_intervals(pred_pauses, true_pauses), len(pred_pauses), len(true_pauses))
+    pause_tp = pause_p = pause_r = n_true_pauses = None
+    if "pauses" in label:
+        true_pauses = [tuple(p) for p in label["pauses"]]
+        n_true_pauses = len(true_pauses)
+        pause_tp = match_intervals(pred_pauses, true_pauses)
+        pause_p, pause_r = _prf(pause_tp, len(pred_pauses), n_true_pauses)
 
     pred_fill = [(f["start"], f["end"]) for f in m["filler_words"]]
-    true_fill = [f["t"] for f in label.get("fillers", [])]
-    fill_p, fill_r = _prf(
-        match_points(pred_fill, true_fill, FILLER_TOLERANCE_S), len(pred_fill), len(true_fill)
-    )
+    filler_tp = fill_p = fill_r = n_true_fill = None
+    if "fillers" in label:
+        true_fill = [f["t"] for f in label["fillers"]]
+        n_true_fill = len(true_fill)
+        filler_tp = match_points(pred_fill, true_fill, FILLER_TOLERANCE_S)
+        fill_p, fill_r = _prf(filler_tp, len(pred_fill), n_true_fill)
 
     return {
         "clip": label["clip"],
         "wer": wer,
         "pauses_pred": len(pred_pauses),
-        "pauses_true": len(true_pauses),
+        "pauses_true": n_true_pauses,
+        "pauses_matched": pause_tp,
         "pause_precision": pause_p,
         "pause_recall": pause_r,
         "fillers_pred": len(pred_fill),
-        "fillers_true": len(true_fill),
+        "fillers_true": n_true_fill,
+        "fillers_matched": filler_tp,
         "filler_precision": fill_p,
         "filler_recall": fill_r,
         "wpm": m["speaking_rate_wpm"],

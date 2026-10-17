@@ -1,0 +1,192 @@
+"""Run WhisperX on every test clip once and save the results (the slow, GPU part).
+
+In plain terms: transcription is the expensive step, so we do it once per
+ASR setting (e.g. "small.en with the um/uh prompt") and save the output.
+Experiments then re-use these saved files, so trying a different pause
+threshold takes seconds instead of re-running Whisper.
+
+Runs anywhere WhisperX is installed: Google Colab (GPU), Person A's
+container, or a laptop (CPU, slower). Needs ffmpeg/ffprobe.
+
+Usage:
+  python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/small_en_prompt
+  python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/small_en_noprompt --no-prompt
+  python eval/asr_dump.py ... --model base.en          # compare model sizes
+
+Output folder:
+  {clip}.json      WhisperX aligned segments, times shifted to MEDIA time
+  {clip}.wav       the exact 16 kHz mono audio WhisperX heard (gitignored)
+  run_info.json    every setting + library versions + per-clip runtime
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import subprocess
+import time
+import wave
+from datetime import datetime, timezone
+from importlib import metadata
+from pathlib import Path
+
+import numpy as np
+
+DEFAULT_PROMPT = "Um, uh, so, like, I mean, you know, I, uh, think that, um..."
+MEDIA_EXTS = {".webm", ".mp4", ".m4a", ".wav", ".mov", ".mkv"}
+SAMPLE_RATE = 16000
+
+
+def probe_offset_and_duration(path: Path) -> tuple[float, float | None]:
+    """Audio offset (audio stream start - container start) and container duration.
+
+    Same convention as schemas/README.md section 2. Browser webm files often
+    have no duration, so duration may come back None.
+    """
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries",
+         "format=start_time,duration:stream=codec_type,start_time", "-of", "json", str(path)],
+        capture_output=True, text=True, check=True,
+    )
+    info = json.loads(out.stdout)
+
+    def num(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    fmt_start = num(info.get("format", {}).get("start_time")) or 0.0
+    audio = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), {})
+    audio_start = num(audio.get("start_time"))
+    offset = (audio_start - fmt_start) if audio_start is not None else 0.0
+    return round(max(offset, 0.0), 3), num(info.get("format", {}).get("duration"))
+
+
+def shift_times(segments: list[dict], offset: float) -> list[dict]:
+    """Move every segment and word time from wav time to media time."""
+    if not offset:
+        return segments
+    for seg in segments:
+        for key in ("start", "end"):
+            if seg.get(key) is not None:
+                seg[key] = round(seg[key] + offset, 3)
+        for w in seg.get("words", []):
+            for key in ("start", "end"):
+                if w.get(key) is not None:
+                    w[key] = round(w[key] + offset, 3)
+    return segments
+
+
+def write_wav(audio: np.ndarray, path: Path, sr: int = SAMPLE_RATE) -> None:
+    pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+
+
+def versions() -> dict:
+    out = {"python": platform.python_version()}
+    for pkg in ("whisperx", "faster-whisper", "ctranslate2", "torch", "transformers"):
+        try:
+            out[pkg] = metadata.version(pkg)
+        except metadata.PackageNotFoundError:
+            out[pkg] = None
+    return out
+
+
+def align_model_name(language: str) -> str | None:
+    """Name of the wav2vec2 model WhisperX uses for alignment (for the experiment log)."""
+    try:
+        from whisperx.alignment import DEFAULT_ALIGN_MODELS_HF, DEFAULT_ALIGN_MODELS_TORCH
+    except ImportError:
+        return None
+    return DEFAULT_ALIGN_MODELS_TORCH.get(language) or DEFAULT_ALIGN_MODELS_HF.get(language)
+
+
+def to_jsonable(obj):
+    """WhisperX sometimes returns numpy numbers; make everything plain JSON."""
+    if isinstance(obj, dict):
+        return {k: to_jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [to_jsonable(v) for v in obj]
+    if isinstance(obj, np.generic):
+        return obj.item()
+    return obj
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--clips-dir", type=Path, required=True)
+    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--model", default="small.en")
+    ap.add_argument("--device", default="auto", help="cuda, cpu, or auto")
+    ap.add_argument("--compute-type", default=None, help="default: float16 on GPU, int8 on CPU")
+    ap.add_argument("--batch-size", type=int, default=8)
+    ap.add_argument("--language", default="en")
+    ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="initial_prompt for Whisper")
+    ap.add_argument("--no-prompt", action="store_true", help="run without any initial_prompt")
+    args = ap.parse_args()
+
+    import torch
+    import whisperx
+
+    device = ("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
+    compute_type = args.compute_type or ("float16" if device == "cuda" else "int8")
+    prompt = None if args.no_prompt else args.prompt
+
+    asr_options = {"initial_prompt": prompt} if prompt else {}
+    model = whisperx.load_model(args.model, device, compute_type=compute_type,
+                                language=args.language, asr_options=asr_options)
+    align_model, align_meta = whisperx.load_align_model(language_code=args.language, device=device)
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    clips = sorted(p for p in args.clips_dir.iterdir() if p.suffix.lower() in MEDIA_EXTS)
+    if not clips:
+        raise SystemExit(f"No media files in {args.clips_dir}")
+
+    per_clip = {}
+    for clip in clips:
+        t0 = time.perf_counter()
+        audio = whisperx.load_audio(str(clip))
+        result = model.transcribe(audio, batch_size=args.batch_size, language=args.language)
+        aligned = whisperx.align(result["segments"], align_model, align_meta, audio, device)
+        runtime = time.perf_counter() - t0
+
+        offset, duration = probe_offset_and_duration(clip)
+        duration = duration or round(len(audio) / SAMPLE_RATE + offset, 3)
+        segments = shift_times(to_jsonable(aligned["segments"]), offset)
+
+        (args.out_dir / f"{clip.stem}.json").write_text(json.dumps({
+            "clip": clip.stem,
+            "duration_s": duration,
+            "audio_offset_s": offset,
+            "segments": segments,
+        }, indent=2), encoding="utf-8")
+        write_wav(audio, args.out_dir / f"{clip.stem}.wav")
+
+        per_clip[clip.stem] = {"runtime_s": round(runtime, 2), "audio_offset_s": offset,
+                               "duration_s": duration}
+        print(f"{clip.stem}: {runtime:.1f}s, offset {offset}s, {len(segments)} segments")
+
+    (args.out_dir / "run_info.json").write_text(json.dumps({
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "asr": {
+            "model": args.model,
+            "align_model": align_model_name(args.language),
+            "device": device,
+            "compute_type": compute_type,
+            "batch_size": args.batch_size,
+            "language": args.language,
+            "initial_prompt": prompt,
+        },
+        "versions": versions(),
+        "clips": per_clip,
+    }, indent=2), encoding="utf-8")
+    print(f"\nwrote {len(clips)} clips + run_info.json to {args.out_dir}")
+
+
+if __name__ == "__main__":
+    main()

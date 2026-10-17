@@ -13,6 +13,7 @@ Output: dict matching 01_audio_features.schema.json, written atomically to
 from __future__ import annotations
 
 import json
+import math
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -20,7 +21,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from app.config import CONFIG, AudioConfig
+from app.config import CONFIG, SCHEMA_FILE_NAME, AudioConfig
 from app.models import (
     AudioFeatures,
     Filler,
@@ -31,7 +32,7 @@ from app.models import (
 from app.stages.s2_timing import TimingResult
 from app.stages.s3_prosody import ProsodyResult
 
-SCHEMA_FILE = "01_audio_features.schema.json"
+SCHEMA_FILE = SCHEMA_FILE_NAME
 OUTPUT_FILE = "01_audio_features.json"
 FLOAT_DECIMALS = 3
 
@@ -50,6 +51,10 @@ def _validator(schema_path: str) -> Draft202012Validator:
 
 def _round(obj):
     if isinstance(obj, float):
+        # NaN/infinity are not valid JSON and would slip past the schema
+        # (they count as "number"). Treat them as "couldn't measure" -> null.
+        if not math.isfinite(obj):
+            return None
         return round(obj, FLOAT_DECIMALS)
     if isinstance(obj, dict):
         return {k: _round(v) for k, v in obj.items()}
@@ -123,6 +128,6 @@ def write(data: dict, session_dir: str | Path) -> Path:
     session_dir.mkdir(parents=True, exist_ok=True)
     final = session_dir / OUTPUT_FILE
     tmp = final.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     os.replace(tmp, final)
     return final

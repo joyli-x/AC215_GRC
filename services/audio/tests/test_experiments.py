@@ -1,0 +1,123 @@
+"""Tests for the experiment tooling (eval/experiments.py and asr_dump.py helpers).
+
+None of these need WhisperX: they use the fake fixture as "cached ASR output".
+"""
+import csv
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+EVAL_DIR = Path(__file__).resolve().parents[1] / "eval"
+sys.path.insert(0, str(EVAL_DIR))
+
+import asr_dump  # noqa: E402
+import experiments  # noqa: E402
+
+from conftest import FIXTURES, write_tone_wav  # noqa: E402
+
+
+@pytest.fixture
+def aligned_dir(tmp_path):
+    d = tmp_path / "aligned" / "fake"
+    d.mkdir(parents=True)
+    shutil.copy(FIXTURES / "fake_whisperx_output.json", d / "fake_whisperx_output.json")
+    (d / "run_info.json").write_text(json.dumps({"asr": {"model": "small.en", "initial_prompt": "Um, uh"}}))
+    return d
+
+
+def test_run_writes_all_log_files(aligned_dir, tmp_path):
+    exp_dir = tmp_path / "experiments"
+    run_dir = experiments.run_experiment(
+        "baseline", aligned_dir, FIXTURES / "labels", {}, "test run", experiments_dir=exp_dir
+    )
+    for name in ("summary.json", "config.json", "asr_run_info.json", "environment.json",
+                 "data.json", "per_clip.csv"):
+        assert (run_dir / name).exists(), name
+    assert (run_dir / "predictions" / "fake_whisperx_output" / "01_audio_features.json").exists()
+
+    summary = json.loads((run_dir / "summary.json").read_text())
+    # The fake labels were written to match the fake output exactly.
+    assert summary["wer"] == 0.0
+    assert summary["pause_recall"] == 1.0 and summary["filler_recall"] == 1.0
+
+    with open(exp_dir / "index.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 1 and rows[0]["asr_model"] == "small.en" and rows[0]["initial_prompt"] == "True"
+
+
+def test_override_changes_results_and_is_logged(aligned_dir, tmp_path):
+    exp_dir = tmp_path / "experiments"
+    experiments.run_experiment("default", aligned_dir, FIXTURES / "labels", {}, experiments_dir=exp_dir)
+    run_dir = experiments.run_experiment(
+        "strict", aligned_dir, FIXTURES / "labels", {"pause_min_s": 0.5}, experiments_dir=exp_dir
+    )
+    summary = json.loads((run_dir / "summary.json").read_text())
+    assert summary["pause_recall"] < 1.0          # 0.45 s and 0.32 s pauses no longer detected
+    config = json.loads((run_dir / "config.json").read_text())
+    assert config["resolved"]["pause_min_s"] == 0.5
+    with open(exp_dir / "index.csv") as f:
+        assert [r["overrides"] for r in csv.DictReader(f)] == ["", "pause_min_s=0.5"]
+
+
+def test_missing_clip_is_recorded_not_fatal(tmp_path):
+    empty = tmp_path / "aligned_empty"
+    empty.mkdir()
+    run_dir = experiments.run_experiment("missing", empty, FIXTURES / "labels", {},
+                                         experiments_dir=tmp_path / "exp")
+    summary = json.loads((run_dir / "summary.json").read_text())
+    assert summary["n_failed"] == 1 and summary["wer"] is None
+
+
+def test_wav_next_to_aligned_output_enables_prosody(aligned_dir, tmp_path):
+    write_tone_wav(aligned_dir / "fake_whisperx_output.wav", seconds=14.0)
+    run_dir = experiments.run_experiment("prosody", aligned_dir, FIXTURES / "labels", {},
+                                         experiments_dir=tmp_path / "exp")
+    pred = json.loads((run_dir / "predictions" / "fake_whisperx_output" / "01_audio_features.json").read_text())
+    assert pred["metrics"]["pitch_mean_hz"] == pytest.approx(150, rel=0.02)
+
+
+def test_parse_overrides_types():
+    out = experiments.parse_overrides(["pause_min_s=0.25", "rate_mode=articulation",
+                                       "count_discourse_markers=false", "min_words_for_rate=3"])
+    assert out == {"pause_min_s": 0.25, "rate_mode": "articulation",
+                   "count_discourse_markers": False, "min_words_for_rate": 3}
+
+
+def test_parse_overrides_rejects_unknown_key():
+    with pytest.raises(SystemExit):
+        experiments.parse_overrides(["pause_threshold=0.3"])
+
+
+# ---------- asr_dump helpers ----------
+
+def test_shift_times_moves_segments_and_words_but_keeps_nulls():
+    segs = [{"start": 1.0, "end": 2.0, "words": [{"word": "a", "start": 1.0, "end": 1.5}, {"word": "2023"}]}]
+    out = asr_dump.shift_times(segs, 0.25)
+    assert out[0]["start"] == 1.25 and out[0]["words"][0]["start"] == 1.25
+    assert "start" not in out[0]["words"][1]
+
+
+def test_write_wav_roundtrip(tmp_path):
+    audio = np.sin(np.linspace(0, 100, 16000)).astype(np.float32)
+    path = tmp_path / "a.wav"
+    asr_dump.write_wav(audio, path)
+    import wave
+    with wave.open(str(path)) as w:
+        assert w.getframerate() == 16000 and w.getnchannels() == 1 and w.getnframes() == 16000
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_probe_offset_detects_late_audio(tmp_path):
+    import subprocess
+    clip = tmp_path / "late_audio.webm"
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=2:s=64x64:r=10",
+        "-itsoffset", "0.5", "-f", "lavfi", "-i", "sine=d=1.5",
+        "-c:v", "libvpx", "-c:a", "libopus", "-shortest", str(clip),
+    ], check=True)
+    offset, _ = asr_dump.probe_offset_and_duration(clip)
+    assert offset == pytest.approx(0.5, abs=0.05)

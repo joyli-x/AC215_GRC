@@ -62,3 +62,26 @@ def test_frames_written_to_parquet(tone_wav, tmp_path):
     result = s3_prosody.extract(tone_wav)
     path = s3_prosody.write_frames(result.frames, tmp_path)
     assert path.name == "01_audio_frames.parquet" and path.stat().st_size > 0
+
+
+# ---------- position rules for single-word markers ----------
+
+@pytest.mark.parametrize("text, expected", [
+    ("Well, I think it worked", ["Well,"]),          # clause start + comma
+    ("It went well, and we shipped", []),            # "well" ends a clause, not a filler
+    ("So, I led the team", ["So,"]),
+    ("We met daily, so, we stayed aligned", ["so,"]),
+    ("We met daily so that we stayed aligned", []),  # "so that" is real grammar
+    ("I think so, but not sure", []),                # "think" doesn't end a clause
+    ("Basically, we rebuilt it", ["Basically,"]),
+    ("It basically works", []),
+    ("It was, basically, done", ["basically,"]),
+])
+def test_marker_position_rules(text, expected):
+    assert [f.text for f in s4_fillers.detect(_words(text))] == expected
+
+
+def test_context_rules_can_be_switched_off():
+    cfg = AudioConfig(markers_require_context=False)
+    found = s4_fillers.detect(_words("so that it went well"), cfg)
+    assert [f.text for f in found] == ["so", "well"]

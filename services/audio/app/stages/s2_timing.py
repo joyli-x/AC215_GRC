@@ -107,7 +107,9 @@ def find_pauses(words: list[Word], pause_min_s: float, long_pause_s: float) -> l
     """Every gap between consecutive words that is at least pause_min_s long."""
     pauses: list[Pause] = []
     for prev, nxt in zip(words, words[1:]):
-        gap = nxt.start - prev.end
+        # Round to 1 ms first: in floating point, 4.3 - 4.0 = 0.29999999999999982,
+        # which would wrongly miss a gap of exactly pause_min_s.
+        gap = round(nxt.start - prev.end, 3)
         if gap >= pause_min_s:
             pauses.append(
                 Pause(start=prev.end, end=nxt.start, duration=gap, long=gap >= long_pause_s)
@@ -140,6 +142,14 @@ def run(segments: list[dict], config: AudioConfig = CONFIG) -> TimingResult:
     wpm, duration, s_start, s_end = speaking_rate(words, pauses, config.rate_mode)
 
     warnings: list[PipelineWarning] = []
+    if 0 < len(words) < config.min_words_for_rate:
+        wpm = None
+        warnings.append(
+            PipelineWarning(
+                code="TOO_SHORT_FOR_RATE",
+                message=f"Only {len(words)} words; speaking rate not reported.",
+            )
+        )
     if not words:
         warnings.append(PipelineWarning(code="NO_SPEECH", message="No words were transcribed."))
     else:

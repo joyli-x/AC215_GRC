@@ -31,7 +31,27 @@ DISCOURSE_MARKERS: list[tuple[str, ...]] = [
     ("you", "know"),
     ("i", "mean"),
     ("like",),
+    ("basically",),
+    ("so",),
+    ("well",),
 ]
+
+# Words that are only fillers in certain positions, and the rule each must pass.
+# Markers not listed here (e.g. "you know") are always counted.
+#   "comma":        a comma right before or after it, or first word of the answer
+#                   counts:  "it was, like, huge"   "basically, we rebuilt it"
+#                   skips:   "I like Python"        "it basically works"
+#   "clause_start": starts a clause (first word, or the word before ends in , . ? ! ; :)
+#                   AND has a comma after it
+#                   counts:  "So, I led the team"   "Well, I think..."
+#                   skips:   "so that we could"     "it went well, and"   "I think so, but"
+MARKER_RULES: dict[tuple[str, ...], str] = {
+    ("like",): "comma",
+    ("basically",): "comma",
+    ("so",): "clause_start",
+    ("well",): "clause_start",
+}
+_CLAUSE_END = (",", ".", "?", "!", ";", ":")
 
 _NON_LETTERS = re.compile(r"[^a-z']")
 _REPEATS = re.compile(r"(.)\1+")
@@ -45,11 +65,15 @@ def _plain(token: str) -> str:
     return _NON_LETTERS.sub("", token.lower())
 
 
-def _like_is_filler(words: list[Word], i: int) -> bool:
-    """Heuristic: "like," or ", like" is usually a filler; "I like Python" is not."""
-    here = words[i].word
+def _passes_rule(words: list[Word], i: int, n: int, rule: str) -> bool:
+    """Does the marker starting at words[i] (n words long) sit in a filler position?"""
+    here = words[i + n - 1].word          # last word of the marker, with Whisper's punctuation
     before = words[i - 1].word if i > 0 else ""
-    return here.endswith(",") or before.endswith(",") or i == 0
+    if rule == "comma":
+        return i == 0 or here.endswith(",") or before.endswith(",")
+    if rule == "clause_start":
+        return (i == 0 or before.endswith(_CLAUSE_END)) and here.endswith(",")
+    raise ValueError(f"unknown marker rule {rule!r}")
 
 
 def detect(words: list[Word], config: AudioConfig = CONFIG) -> list[Filler]:
@@ -69,7 +93,8 @@ def detect(words: list[Word], config: AudioConfig = CONFIG) -> list[Filler]:
                 n = len(phrase)
                 if tuple(plain[i : i + n]) != phrase:
                     continue
-                if phrase == ("like",) and config.like_requires_comma and not _like_is_filler(words, i):
+                rule = MARKER_RULES.get(phrase)
+                if rule and config.markers_require_context and not _passes_rule(words, i, n, rule):
                     continue
                 span = words[i : i + n]
                 fillers.append(
