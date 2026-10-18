@@ -9,7 +9,7 @@ what a human wrote down by hand, and report how often we got it right.
   pause P / R    same idea for pauses; a detected pause counts as correct if
                  it overlaps a hand-marked pause
 
-Usage (from services/audio/):
+Usage (from src/audio/):
   python eval/audio_eval.py --pred-dir <dir with CLIP.01_audio_features.json> \
                             --labels-dir <labels folder> \
                             --out eval/results.csv

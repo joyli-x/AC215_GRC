@@ -39,9 +39,9 @@ definitions: `templates/README.md`.
 All commands in sections 2 to 4 run from this folder:
 
 ```bash
-cd services/audio
+cd src/audio
 deactivate 2>/dev/null   # if another venv is active (e.g. the repo root's), switch it off
-uv sync                  # creates services/audio/.venv from pyproject.toml + uv.lock
+uv sync                  # creates src/audio/.venv from pyproject.toml + uv.lock
 ```
 
 The first `uv sync` downloads torch and WhisperX (a few GB) and takes several minutes.
@@ -94,7 +94,7 @@ import json, os; from app.pipeline import run_pipeline
 print(json.dumps(run_pipeline('long-pause-test', os.environ['CLIPS'] + '/long_pause.webm'), indent=2))"
 ```
 
-Output goes to `services/audio/data/sessions/long-pause-test/` (ignored by git; deliberately
+Output goes to `src/audio/data/sessions/long-pause-test/` (ignored by git; deliberately
 **not** the repo-root `data/` folder, which DVC tracks):
 
 | File | Contents |
@@ -119,7 +119,7 @@ curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
 
 | Response | Meaning |
 |---|---|
-| `200` | The JSON result (also written to `services/audio/data/sessions/api-test/`) |
+| `200` | The JSON result (also written to `src/audio/data/sessions/api-test/`) |
 | `422` | Bad input: file missing or no audio track (`detail.stage` is `s0_prep`), or a session id with characters other than letters, numbers, `-` and `_` |
 | `500` | A stage failed; `detail.stage` says which |
 
@@ -128,7 +128,7 @@ curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
 *Requires the Dockerfile to end with a `CMD` that starts uvicorn on port 8000.*
 
 ```bash
-# build (from services/audio)
+# build (from src/audio)
 docker build -t audio-service .
 
 # run: mount the schema, a sessions folder and the recordings
@@ -196,7 +196,7 @@ data folder and commit the updated `.dvc` file before running experiments.
 | `StageError: s0_prep: FileNotFoundError` | Clip path is wrong, or `dvc pull` not run | Run `dvc pull`; check `echo $CLIPS`; relative paths start from where you run the command |
 | Experiment says "no committed .dvc files found" | Data not tracked by DVC yet, or the `.dvc` file isn't committed | `dvc add <data folder>`, then commit the `.dvc` file |
 | `StageError: s0_prep: ... '/sessions'` (permission or read-only error) | `SESSIONS_DIR` not set locally, so it tried the container default | Prefix the command with `SESSIONS_DIR=./data/sessions` |
-| VS Code shows import errors for `app...` | Wrong interpreter | Cmd/Ctrl+Shift+P, "Python: Select Interpreter", pick `services/audio/.venv` |
+| VS Code shows import errors for `app...` | Wrong interpreter | Cmd/Ctrl+Shift+P, "Python: Select Interpreter", pick `src/audio/.venv` |
 | `test_experiment_settings_match_the_service` fails | `eval/asr_dump.py` and `s1_transcribe.py` use a different prompt or model | Make them identical, so experiments test what the service runs |
 
 ## 9. Known limitations

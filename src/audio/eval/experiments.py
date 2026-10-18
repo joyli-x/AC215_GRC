@@ -6,7 +6,7 @@ write down everything needed to reproduce it." Every run gets its own
 folder and one line in eval/experiments/index.csv, which is the log you
 show in the slides.
 
-Usage (from services/audio/):
+Usage (from src/audio/):
   # 1. run an experiment on cached WhisperX output (made by eval/asr_dump.py)
   uv run python eval/experiments.py run --name prompt \\
       --aligned-dir eval/aligned/small_en_prompt --labels-dir <labels folder> \\
@@ -47,7 +47,7 @@ SERVICE_ROOT = Path(__file__).resolve().parents[1]
 
 def _find_repo_root(start: Path) -> Path:
     """The folder containing .git, searching upward. Works wherever the team moves this
-    service (services/audio, src/audio, ...). Falls back to two levels up."""
+    service (src/audio, src/audio, ...). Falls back to two levels up."""
     for parent in start.parents:
         if (parent / ".git").exists():
             return parent
