@@ -9,3 +9,4 @@ data/
 
 # Audio cached by asr_dump.py (the JSON next to it IS committed)
 eval/aligned/**/*.wav
+.DS_Store
