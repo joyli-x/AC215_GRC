@@ -5,7 +5,7 @@ Analyzes an input face video with MediaPipe's Face Landmarker. Each video is dec
 ## Structure
 
 ```
-services/visual/
+src/visual/
 ├── scripts/
 │   ├── frames.py
 │   ├── landmarks.py
@@ -52,7 +52,7 @@ Using Google FaceLandmarker, it checks timestamps, frame spacing, detection rate
 - `frame_first.jpg` / `frame_mid.jpg` / `frame_last.jpg`: the face should be **upright**.
 - `contact_sheet.jpg`: green dots on the face, red dots on the irises.
 
-Run all commands from `services/visual/` so imports resolve.
+Run all commands from `src/visual/` so imports resolve.
 
 ## Running the pipeline
 
@@ -120,7 +120,7 @@ Edit `config.py`: `fps`, `window_s`, `model_path`, `out_root`, `min_face_frac`. 
 
 | Error | Cause / fix |
 |---|---|
-| `ModuleNotFoundError: No module named 'frames'` | Sibling imports in `scripts/` need `from scripts.frames import ...` (or a relative import), and you must run from `services/visual/`. |
+| `ModuleNotFoundError: No module named 'frames'` | Sibling imports in `scripts/` need `from scripts.frames import ...` (or a relative import), and you must run from `src/visual/`. |
 | `model not found: ...` | `face_landmarker.task` isn't at the path given. See Setup, and pass `--model`. |
 | No faces detected | Check `frame_*.jpg` for rotation, lighting, and face size in frame. |
 

@@ -1,6 +1,6 @@
 """Shared pytest setup.
 
-Makes `import app...` work when running `pytest` from services/audio/, and
+Makes `import app...` work when running `pytest` from src/audio/, and
 provides reusable test inputs (the fake WhisperX output and a synthetic wav).
 
 Two data locations, on purpose:
@@ -20,11 +20,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-SERVICE_ROOT = Path(__file__).resolve().parents[1]   # this service's folder (services/audio today)
+SERVICE_ROOT = Path(__file__).resolve().parents[1]   # this service's folder (src/audio today)
 
 def _find_repo_root(start: Path) -> Path:
     """The folder containing .git, searching upward. Works wherever the team moves this
-    service (services/audio, src/audio, ...). Falls back to two levels up."""
+    service (src/audio, src/audio, ...). Falls back to two levels up."""
     for parent in start.parents:
         if (parent / ".git").exists():
             return parent

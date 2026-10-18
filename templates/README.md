@@ -27,8 +27,8 @@ major = renamed/removed/retyped field).
 
 | Schema | Producer | Output file | Version |
 |---|---|---|---|
-| `01_audio_features.schema.json` | `services/audio` (Parts 1) | `sessions/{id}/01_audio_features.json` | 1.0.0 |
-| `02_visual_features.schema.json` | `services/visual` (Part 2) | `sessions/{id}/02_visual_features.json` | 1.0.0 |
+| `01_audio_features.schema.json` | `src/audio` (Parts 1) | `sessions/{id}/01_audio_features.json` | 1.0.0 |
+| `02_visual_features.schema.json` | `src/visual` (Part 2) | `sessions/{id}/02_visual_features.json` | 1.0.0 |
 
 Side files (not part of the JSON contract, safe to ignore downstream):
 `01_audio_frames.parquet` (per-10 ms pitch and loudness), `audio_16k.wav`.
