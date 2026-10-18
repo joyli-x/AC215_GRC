@@ -14,6 +14,8 @@ from google import genai
 from google.cloud import storage
 from google.genai import types
 
+import vector_store
+
 
 PROJECT_ID = os.environ.get("GOOGLE_CLOUD_PROJECT", "final215")
 LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
@@ -121,6 +123,30 @@ def _get_bank() -> dict[str, Any]:
             if _bank_payload is None:
                 _bank_payload = _download_bank()
     return _bank_payload
+
+
+_collection = None
+
+
+def _vector_collection():
+    """The ChromaDB collection for the loaded bank, or None when CHROMA_HOST is unset (in-memory mode)."""
+    global _collection
+    if _collection is None:
+        client = vector_store.client_from_env()
+        if client is None:
+            return None
+        # get_collection fails loudly if load_vector_db.py has not been run for this bank version
+        _collection = client.get_collection(vector_store.collection_name(_get_bank()["metadata"]))
+    return _collection
+
+
+def _vector_db_info() -> dict[str, Any]:
+    collection = _vector_collection()
+    if collection is None:
+        return {"backend": "in-memory"}
+    return {"backend": "chromadb", "collection": collection.name, "count": collection.count(),
+            "data_version": collection.metadata.get("data_version"),
+            "data_hash": collection.metadata.get("data_hash")}
 
 
 def _role_vocabulary() -> list[str]:
@@ -232,6 +258,9 @@ def _retrieve(profile: dict[str, Any], exclude_ids: set[str], top_k: int) -> lis
         + "\nSeniority: " + profile["seniority"],
     ]
     query_vectors = _embed_queries(queries)
+    collection = _vector_collection()
+    # With ChromaDB the role gate and the cosine search run in the database; otherwise in memory.
+    db_similarities = vector_store.dense_similarities(collection, query_vectors, roles) if collection else None
     profile_competencies = _token_set(profile["top_competencies"] + profile["gaps_to_probe"])
     profile_roles = set(roles)
     scored = []
@@ -244,7 +273,12 @@ def _retrieve(profile: dict[str, Any], exclude_ids: set[str], top_k: int) -> lis
         # A hard role gate prevents semantically similar questions from unrelated jobs.
         if profile_roles and not (is_generic or role_match):
             continue
-        dense_scores = [_cosine(vector, item) for vector in query_vectors]
+        if db_similarities is not None:
+            if item["question_id"] not in db_similarities:
+                continue
+            dense_scores = db_similarities[item["question_id"]]
+        else:
+            dense_scores = [_cosine(vector, item) for vector in query_vectors]
         dense = 0.5 * dense_scores[0] + 0.3 * dense_scores[1] + 0.2 * dense_scores[2]
         competency = _overlap(profile_competencies, _token_set(item.get("competencies", [])))
         seniority = 1.0 if profile["seniority"] in item.get("seniority", []) else 0.0
@@ -362,7 +396,8 @@ def index():
 def health():
     try:
         metadata = _get_bank()["metadata"]
-        return jsonify({"status": "ok", "project": PROJECT_ID, "bank": metadata, "storage": QUESTION_BANK_URI})
+        return jsonify({"status": "ok", "project": PROJECT_ID, "bank": metadata, "storage": QUESTION_BANK_URI,
+                        "vector_db": _vector_db_info()})
     except Exception as exc:
         app.logger.exception("Question bank health check failed")
         return jsonify({"status": "error", "type": type(exc).__name__}), 500
@@ -402,7 +437,8 @@ def select_questions():
                 "candidate_profile": profile,
                 "questions": selected,
                 "coverage_summary": coverage,
-                "retrieval": {"candidate_count": len(candidates), "hard_role_filter": True},
+                "retrieval": {"candidate_count": len(candidates), "hard_role_filter": True,
+                              "vector_db": _vector_db_info()},
                 "models": {"generation": GENERATION_MODEL, "embedding": EMBEDDING_MODEL},
                 "data_persisted": False,
             }

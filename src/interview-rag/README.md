@@ -141,21 +141,90 @@ gcloud services enable \
 
 ## Install and run tests
 
-Create a virtual environment:
+Dependencies are managed with uv (`pyproject.toml` + `uv.lock`):
 
 ```bash
-cd ~/interview-rag-mvp
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r requirements.txt
+cd src/interview-rag
+uv sync
 ```
 
 Run the fast local contract tests. These mock model calls and do not spend Vertex AI
 tokens:
 
 ```bash
-python3 -m unittest -v test_main.py
+GOOGLE_CLOUD_PROJECT=dummy uv run pytest -v
 ```
+
+## Run in Docker (local)
+
+From the repository root. The container reads a service-account key (role Vertex AI User)
+from `../secrets/` next to the repo; the key never goes into the image or the repo.
+
+```bash
+export GOOGLE_CLOUD_PROJECT=<your-project>      # default: final215
+export GCP_KEY_FILE=<key-file-name>.json        # default: interview-rag-sa.json
+docker compose up -d interview-rag             # API on http://localhost:8090
+curl localhost:8090/health                     # shows the vector DB collection and data version
+```
+
+`docker compose up -d interview-rag` starts three containers in order:
+
+1. `chromadb`: the vector database (ChromaDB 1.5.9).
+2. `interview-rag-loader`: `load_vector_db.py` loads the 1,000 questions into the collection
+   `interview-questions-v1` and exits. It skips the load if that data version is already there.
+3. `interview-rag`: the API. Retrieval queries ChromaDB.
+
+Locally the question bank is read from `data/questions-v1.json.gz` inside the image; on Cloud
+Run, `QUESTION_BANK_URI` points at the `gs://` copy.
+
+## Vector database
+
+Each question is one chunk (questions are short and self-contained, so they are not split).
+`load_vector_db.py` stores, per question:
+
+- the text as the document;
+- its precomputed `gemini-embedding-001` vector (768-d) from the bank file, so loading never
+  calls Vertex AI;
+- metadata: question type, source, competencies, seniority, and one boolean flag per role family
+  (`role__data_scientist: true`) for filtering.
+
+At query time the role gate runs as a ChromaDB metadata filter, and ChromaDB returns the cosine
+distance of every remaining question to each of the three query vectors. The rest of the
+ranking (role, competency, seniority and source weights) is unchanged.
+
+Without `CHROMA_HOST` (for example on Cloud Run) the service falls back to computing cosine
+similarity in memory over the bank file. `tests/test_vector_store.py` checks that both paths
+return the same questions and similarities, and `retrieval_demo.py` repeats that check on a real query.
+
+## Data versioning
+
+`data/MANIFEST.json` records the version name (`questions-v1`), one fingerprint for the whole data
+folder, and the SHA-256 of each file. It is written by the team script:
+
+```bash
+python scripts/make_manifest.py --root src/interview-rag/data --check   # from the repo root
+python scripts/make_manifest.py --root src/interview-rag/data --version questions-v2 --notes "..."
+```
+
+The loader copies the version and fingerprint into the ChromaDB collection, and `/health`, every
+`/v1/questions/select` response and every retrieval demo report them. So each result can be traced to
+the exact data it ran on. If the bank changes, bump the version, which also creates a new collection.
+
+## Retrieval example (MS2)
+
+`retrieval_demo.py` runs the same steps as `POST /v1/questions/select` and records each one:
+the Gemini prompts, the three embedded query texts, the top 20 retrieved questions with their
+scores, and the final selection.
+
+```bash
+docker compose run --rm --no-deps interview-rag python retrieval_demo.py
+# -> outputs/retrieval_demo_<timestamp>.md   readable summary
+#    outputs/retrieval_demo_<timestamp>.json full prompts and raw model responses
+#    outputs/logs/retrieval_demo_<timestamp>.log
+```
+
+Inputs: `examples/airbnb_data_scientist_jd.txt` (a real posting from the public Greenhouse
+Job Board API) and `examples/resume_jordan_lee.md` (fictional).
 
 Run the live Backend Engineer case against Cloud Run. This invokes Vertex AI and may
 incur a small charge:
@@ -287,11 +356,9 @@ most one and prefers past-behavior evidence questions.
 5. The top candidates are given to `gemini-2.5-flash` for constrained reranking.
    Gemini may select only existing question IDs and may not rewrite question text.
 
-For this MVP there is no vector database. The 2.42 MiB gzip JSON object is loaded
-from Cloud Storage once per Cloud Run instance and cached in process memory. This is
-simple and appropriate for 1,000 vectors. A managed vector index becomes useful when
-the bank grows to tens or hundreds of thousands of items or requires frequent online
-updates.
+Locally, similarity search runs in ChromaDB (see "Vector database"). On Cloud Run without a
+ChromaDB instance, the 2.42 MiB gzip JSON is loaded from Cloud Storage once per instance and
+searched in memory, which is fast enough for 1,000 vectors.
 
 ### 3. Answer evaluation
 
@@ -317,7 +384,12 @@ No JD, resume, answer, or evaluation is persisted by the API.
 
 - `main.py`: Flask API and runtime retrieval/evaluation pipeline
 - `build_question_bank.py`: question ingestion, balancing, embedding, and export
-- `test_main.py`: local API contract tests with mocked model calls
+- `tests/test_main.py`: local API contract tests with mocked model calls
+- `retrieval_demo.py`: one documented retrieval flow (see "Retrieval example")
+- `vector_store.py`, `load_vector_db.py`: ChromaDB collection layout, loading and filtered search
+- `tests/test_vector_store.py`: ChromaDB results match the in-memory path
+- `data/MANIFEST.json`: data version and file hashes
 - `run_e2e_test.py`: live test against the private Cloud Run service
-- `examples/backend_engineer_case.json`: synthetic end-to-end test data
-- `requirements.txt`: Python dependencies
+- `examples/`: test inputs (`backend_engineer_case.json`, the Airbnb JD, a fictional résumé)
+- `outputs/`: retrieval demo results and logs
+- `Dockerfile`, `pyproject.toml`, `uv.lock`: container and dependencies (uv)

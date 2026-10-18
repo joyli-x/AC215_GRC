@@ -1,0 +1,21 @@
+{
+  "dataset_version": "questions-v1",
+  "dataset_hash": "b4a0781473baaa94",
+  "created_utc": "2026-10-18T16:09:03+00:00",
+  "notes": "1,000 questions (UCB 387, Beatview 587, Division50 26), gemini-embedding-001 768-d",
+  "file_count": 2,
+  "files": [
+    {
+      "path": "questions-v1.json.gz",
+      "kind": "fixture",
+      "bytes": 2536873,
+      "sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929"
+    },
+    {
+      "path": "questions-v1.json.stats.json",
+      "kind": "fixture",
+      "bytes": 462,
+      "sha256": "3a77a57e703a82f206457d62d6918827a28dc9b2640226b17f3b9e06f90caed2"
+    }
+  ]
+}

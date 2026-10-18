@@ -25,7 +25,7 @@ services:
 
   # ChromaDB Vector Database
   chromadb:
-    image: chromadb/chroma:latest
+    image: chromadb/chroma:1.5.9  # pinned: must match the chromadb client in src/interview-rag
     container_name: mlops-chromadb
     restart: unless-stopped
     environment:
@@ -36,7 +36,8 @@ services:
     volumes:
       - chroma_data:/chroma/chroma
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      # the image has no curl, and Chroma 1.x removed /api/v1; check that the port accepts connections
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -100,6 +101,47 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  # Interview RAG, step 1: load the question bank into ChromaDB, then exit
+  interview-rag-loader:
+    build:
+      context: ./src/interview-rag
+    image: interview-rag:local
+    command: ["python", "load_vector_db.py"]
+    environment:
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+    depends_on:
+      chromadb:
+        condition: service_healthy
+    networks:
+      - mlops-network
+
+  # Interview RAG, step 2: question selection + answer evaluation (Gemini on Vertex AI)
+  interview-rag:
+    image: interview-rag:local
+    container_name: interview-rag
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT:-final215}
+      - GOOGLE_CLOUD_LOCATION=${GOOGLE_CLOUD_LOCATION:-global}
+      - GOOGLE_APPLICATION_CREDENTIALS=/secrets/${GCP_KEY_FILE:-interview-rag-sa.json}
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+    ports:
+      - "${INTERVIEW_RAG_PORT:-8090}:8080"
+    volumes:
+      # service-account key kept outside the repo (default: ../secrets next to the repo)
+      - ${GCP_SECRETS_DIR:-../secrets}:/secrets:ro
+      - ./src/interview-rag/outputs:/app/outputs
+    depends_on:
+      interview-rag-loader:
+        condition: service_completed_successfully
+    networks:
+      - mlops-network
 
 volumes:
   postgres_data:
