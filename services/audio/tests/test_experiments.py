@@ -142,3 +142,54 @@ def test_experiment_settings_match_the_service():
     from app.stages import s1_transcribe
     assert asr_dump.DEFAULT_PROMPT == s1_transcribe.INITIAL_PROMPT
     assert asr_dump.DEFAULT_MODEL == s1_transcribe.MODEL_NAME
+
+
+# ---------- DVC data versioning ----------
+
+DVC_DIR_FILE = """outs:
+- md5: 3f2a91c0aa11bb22cc33dd44ee55ff66.dir
+  size: 4823112
+  nfiles: 2
+  hash: md5
+  path: clips
+"""
+
+
+def test_parse_dvc_file_reads_outs():
+    outs = experiments.parse_dvc_file(DVC_DIR_FILE)
+    assert outs == [{"md5": "3f2a91c0aa11bb22cc33dd44ee55ff66.dir", "size": "4823112",
+                     "nfiles": "2", "path": "clips"}]
+
+
+def test_parse_dvc_file_ignores_other_sections():
+    text = "deps:\n- md5: aaa\n  path: raw.csv\n" + DVC_DIR_FILE + "meta:\n  owner: team\n"
+    assert [o["path"] for o in experiments.parse_dvc_file(text)] == ["clips"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_data_version_records_committed_dvc_files(tmp_path, monkeypatch):
+    import subprocess
+    repo = tmp_path / "repo"
+    (repo / "data").mkdir(parents=True)
+    (repo / "data" / "clips.dvc").write_text(DVC_DIR_FILE)
+    run = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)  # noqa: E731
+    run("init", "-q")
+    run("add", ".")
+    run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "track clips")
+    monkeypatch.setattr(experiments, "REPO_ROOT", repo)
+
+    data = experiments.data_version(repo / "labels")
+    assert data["tool"] == "dvc" and len(data["datasets"]) == 1
+    d = data["datasets"][0]
+    assert d["dvc_file"] == "data/clips.dvc" and d["md5"].startswith("3f2a91c0")
+    assert d["dvc_file_commit"] and d["dvc_file_uncommitted"] is False
+    assert experiments.dataset_version_label(data) == "clips@3f2a91c0"
+
+    (repo / "data" / "clips.dvc").write_text(DVC_DIR_FILE.replace("3f2a", "9999"))
+    assert experiments.data_version(repo / "labels")["datasets"][0]["dvc_file_uncommitted"] is True
+
+
+def test_data_version_without_dvc_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiments, "REPO_ROOT", tmp_path)   # not a git repo, no .dvc files
+    data = experiments.data_version(tmp_path / "labels")
+    assert data["datasets"] == [] and "note" in data

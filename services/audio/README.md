@@ -52,15 +52,18 @@ The first `uv sync` downloads torch and WhisperX (a few GB) and takes several mi
 uv run pytest
 ```
 
-Expected: **82 passed, 2 skipped** in a few seconds. The skipped tests run the real
-WhisperX model and only run when asked:
+Expected: **88 passed, 1 skipped** in a few seconds. Test inputs live in `tests/testdata/`
+and are committed, so the suite runs on a fresh clone without `dvc pull`.
+
+The skipped test runs the real WhisperX model on the team's recordings and only runs when
+asked (see section 4 for `$CLIPS`):
 
 ```bash
-RUN_WHISPERX=1 uv run pytest tests/test_whisperx_slow.py -s
+RUN_WHISPERX=1 AUDIO_CLIPS_DIR="$CLIPS" uv run pytest tests/test_whisperx_slow.py -s
 ```
 
-This transcribes every webm in `fixtures/clips/` and prints each transcript, word count,
-WPM and filler count. The first run downloads the Whisper and alignment models.
+It prints each clip's transcript, word count, WPM and filler count. The first run downloads
+the Whisper and alignment models.
 
 | Test file | What it checks |
 |---|---|
@@ -75,15 +78,24 @@ WPM and filler count. The first run downloads the Whisper and alignment models.
 
 ## 4. Run the service locally
 
+**Get the recordings.** They're versioned with DVC (the repo-root `data/` folder, tracked by
+`data.dvc`), not git. From the repo root run `dvc pull`, then set `CLIPS` once per terminal
+to the folder inside `data/` holding the `.webm` files:
+
+```bash
+export CLIPS="$(cd ../../data/<clips folder> && pwd)"
+```
+
 **On one clip, from Python:**
 
 ```bash
-SESSIONS_DIR=../../data/sessions uv run python -c "
-import json; from app.pipeline import run_pipeline
-print(json.dumps(run_pipeline('long-pause-test', '../../fixtures/clips/long_pause.webm'), indent=2))"
+SESSIONS_DIR=./data/sessions uv run python -c "
+import json, os; from app.pipeline import run_pipeline
+print(json.dumps(run_pipeline('long-pause-test', os.environ['CLIPS'] + '/long_pause.webm'), indent=2))"
 ```
 
-Output goes to `data/sessions/long-pause-test/` at the repo root:
+Output goes to `services/audio/data/sessions/long-pause-test/` (ignored by git; deliberately
+**not** the repo-root `data/` folder, which DVC tracks):
 
 | File | Contents |
 |---|---|
@@ -94,7 +106,7 @@ Output goes to `data/sessions/long-pause-test/` at the repo root:
 **As an API (how the job queue calls it):**
 
 ```bash
-SESSIONS_DIR=../../data/sessions uv run uvicorn app.api:app --port 8001
+SESSIONS_DIR=./data/sessions uv run uvicorn app.api:app --port 8001
 ```
 
 In a second terminal:
@@ -102,12 +114,12 @@ In a second terminal:
 ```bash
 curl localhost:8001/health
 curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
-     -d '{"session_id": "api-test", "media_path": "../../fixtures/clips/long_pause.webm"}'
+     -d "{\"session_id\": \"api-test\", \"media_path\": \"$CLIPS/long_pause.webm\"}"
 ```
 
 | Response | Meaning |
 |---|---|
-| `200` | The JSON result (also written to `data/sessions/api-test/`) |
+| `200` | The JSON result (also written to `services/audio/data/sessions/api-test/`) |
 | `422` | Bad input: file missing or no audio track (`detail.stage` is `s0_prep`), or a session id with characters other than letters, numbers, `-` and `_` |
 | `500` | A stage failed; `detail.stage` says which |
 
@@ -119,11 +131,11 @@ curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
 # build (from services/audio)
 docker build -t audio-service .
 
-# run: mount the schema, the shared sessions folder and the test clips
+# run: mount the schema, a sessions folder and the recordings
 docker run --rm -p 8001:8000 \
   -v "$(pwd)/../../templates:/app/templates:ro" \
-  -v "$(pwd)/../../data/sessions:/sessions" \
-  -v "$(pwd)/../../fixtures:/fixtures:ro" \
+  -v "$(pwd)/data/sessions:/sessions" \
+  -v "$CLIPS:/clips:ro" \
   -e SCHEMA_DIR=/app/templates -e SESSIONS_DIR=/sessions \
   audio-service
 ```
@@ -132,7 +144,7 @@ Then call it the same way, but with the clip's path **inside the container**:
 
 ```bash
 curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
-     -d '{"session_id": "docker-test", "media_path": "/fixtures/clips/long_pause.webm"}'
+     -d '{"session_id": "docker-test", "media_path": "/clips/long_pause.webm"}'
 ```
 
 ## 6. Configuration
@@ -147,25 +159,33 @@ curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
 
 ## 7. Experiments and data versioning
 
+Recordings and their hand labels are versioned with **DVC**: git stores a small `.dvc`
+receipt (with an md5 fingerprint of the data), and the files themselves live in the DVC
+remote. Every experiment records each committed `.dvc` file's md5 and the git commit that
+last changed it, so `git checkout <commit> && dvc pull` recovers the exact data a result
+came from.
+
 ```bash
-# 1. fingerprint the test data (repo root)
-python scripts/make_manifest.py --version v1 --notes "what changed"
-python scripts/make_manifest.py --check          # later: has the data changed?
+# 0. get the data (repo root), and set CLIPS / LABELS for this terminal
+dvc pull
+export CLIPS="$(cd ../../data/<clips folder> && pwd)" LABELS="$(cd ../../data/<labels folder> && pwd)"
 
-# 2. transcribe every clip once per setting (needs WhisperX; Colab or this venv)
+# 1. transcribe every clip once per setting (needs WhisperX; Colab or this venv)
 #    (uses the service's model and prompt by default; add --model small.en to compare sizes)
-uv run python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/base_prompt
-uv run python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/base_noprompt --no-prompt
+uv run python eval/asr_dump.py --clips-dir "$CLIPS" --out-dir eval/aligned/base_prompt
+uv run python eval/asr_dump.py --clips-dir "$CLIPS" --out-dir eval/aligned/base_noprompt --no-prompt
 
-# 3. grade against hand labels and log the run (seconds, no GPU)
-uv run python eval/experiments.py run --name prompt   --aligned-dir eval/aligned/base_prompt
-uv run python eval/experiments.py run --name noprompt --aligned-dir eval/aligned/base_noprompt
+# 2. grade against hand labels and log the run (seconds, no GPU)
+uv run python eval/experiments.py run --name prompt   --aligned-dir eval/aligned/base_prompt   --labels-dir "$LABELS"
+uv run python eval/experiments.py run --name noprompt --aligned-dir eval/aligned/base_noprompt --labels-dir "$LABELS"
 uv run python eval/experiments.py list
 ```
 
-Hand labels live in `fixtures/labels/CLIP.labels.json`. Only `"clip"` is required; any of
-`"transcript"`, `"fillers"`, `"pauses"` left out is reported as not measured. Each run is
-saved in `eval/experiments/{run_id}/` and summarised in `eval/EXPERIMENTS.md`.
+Label files are named `CLIP.labels.json`. Only `"clip"` is required; any of `"transcript"`,
+`"fillers"`, `"pauses"` left out is reported as not measured. Each run is saved in
+`eval/experiments/{run_id}/` (with `data.json` holding the DVC versions) and summarised in
+`eval/EXPERIMENTS.md`. After adding or changing recordings or labels, run `dvc add` on the
+data folder and commit the updated `.dvc` file before running experiments.
 
 ## 8. Troubleshooting
 
@@ -173,8 +193,9 @@ saved in `eval/experiments/{run_id}/` and summarised in `eval/EXPERIMENTS.md`.
 |---|---|---|
 | `VIRTUAL_ENV=... does not match the project environment` | Another venv is active | `deactivate`; harmless either way |
 | `No such file or directory: 'templates/01_audio_features...'` | Schema not found | Run from inside the repo, or set `SCHEMA_DIR` |
-| `StageError: s0_prep: FileNotFoundError` | Clip path is wrong | Paths are relative to where you run the command |
-| `StageError: s0_prep: ... '/sessions'` (permission or read-only error) | `SESSIONS_DIR` not set locally, so it tried the container default | Prefix the command with `SESSIONS_DIR=../../data/sessions` |
+| `StageError: s0_prep: FileNotFoundError` | Clip path is wrong, or `dvc pull` not run | Run `dvc pull`; check `echo $CLIPS`; relative paths start from where you run the command |
+| Experiment says "no committed .dvc files found" | Data not tracked by DVC yet, or the `.dvc` file isn't committed | `dvc add <data folder>`, then commit the `.dvc` file |
+| `StageError: s0_prep: ... '/sessions'` (permission or read-only error) | `SESSIONS_DIR` not set locally, so it tried the container default | Prefix the command with `SESSIONS_DIR=./data/sessions` |
 | VS Code shows import errors for `app...` | Wrong interpreter | Cmd/Ctrl+Shift+P, "Python: Select Interpreter", pick `services/audio/.venv` |
 | `test_experiment_settings_match_the_service` fails | `eval/asr_dump.py` and `s1_transcribe.py` use a different prompt or model | Make them identical, so experiments test what the service runs |
 

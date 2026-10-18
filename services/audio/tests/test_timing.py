@@ -89,11 +89,23 @@ def test_invalid_rate_mode_raises():
 
 # ---------- on the shared fake fixture ----------
 
+# Settings are spelled out so these tests don't depend on config.py's defaults.
+FAKE_CFG = dict(pause_min_s=0.3, long_pause_s=3.0)
+
+
 def test_fake_fixture_expected_numbers(fake_whisperx):
-    result = s2_timing.run(fake_whisperx["segments"], AudioConfig(pause_min_s=0.3, long_pause_s=3.0))
+    result = s2_timing.run(fake_whisperx["segments"], AudioConfig(**FAKE_CFG, rate_mode="speech"))
     assert len(result.words) == 24
     assert sum(w.interpolated for w in result.words) == 1
     assert len(result.pauses) == 4
     assert sum(p.long for p in result.pauses) == 1
     assert result.speech_start_s == 0.82 and result.speech_end_s == 12.90
+    # speech rate: 24 words over the whole 12.08 s span, pauses included
     assert result.speaking_rate_wpm == pytest.approx(24 / 12.08 * 60, rel=1e-3)
+
+
+def test_fake_fixture_articulation_rate(fake_whisperx):
+    result = s2_timing.run(fake_whisperx["segments"], AudioConfig(**FAKE_CFG, rate_mode="articulation"))
+    # articulation rate: same 24 words over 12.08 s minus 5.47 s of pauses = 6.61 s of talking
+    assert result.rate_mode == "articulation"
+    assert result.speaking_rate_wpm == pytest.approx(24 / 6.61 * 60, rel=1e-3)

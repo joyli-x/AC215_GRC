@@ -1,3 +1,13 @@
+# Project specific
+debug_out/
+*.jpg
+.DS_Store
+*.task
+*.parquet
+config.json
+out/
+tmp_out/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -220,3 +230,4 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 tmp_sessions/
+/fixtures

@@ -2,10 +2,17 @@
 
 Makes `import app...` work when running `pytest` from services/audio/, and
 provides reusable test inputs (the fake WhisperX output and a synthetic wav).
+
+Two data locations, on purpose:
+  FIXTURES   = tests/testdata/   small, hand-made test inputs; committed with the tests, so
+                                 the suite runs on a fresh clone with no `dvc pull`
+  RECORDINGS = $AUDIO_CLIPS_DIR  real team recordings, versioned with DVC; only the opt-in
+                                 real-model test (test_whisperx_slow.py) uses them
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import wave
 from pathlib import Path
@@ -13,11 +20,22 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-SERVICE_ROOT = Path(__file__).resolve().parents[1]   # services/audio
-REPO_ROOT = SERVICE_ROOT.parents[1]
+SERVICE_ROOT = Path(__file__).resolve().parents[1]   # this service's folder (services/audio today)
+
+def _find_repo_root(start: Path) -> Path:
+    """The folder containing .git, searching upward. Works wherever the team moves this
+    service (services/audio, src/audio, ...). Falls back to two levels up."""
+    for parent in start.parents:
+        if (parent / ".git").exists():
+            return parent
+    return start.parents[1]
+
+
+REPO_ROOT = _find_repo_root(SERVICE_ROOT)
 sys.path.insert(0, str(SERVICE_ROOT))
 
-FIXTURES = REPO_ROOT / "fixtures"
+FIXTURES = Path(__file__).resolve().parent / "testdata"
+RECORDINGS = Path(os.environ["AUDIO_CLIPS_DIR"]) if os.environ.get("AUDIO_CLIPS_DIR") else None
 
 
 @pytest.fixture

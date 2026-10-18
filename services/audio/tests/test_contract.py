@@ -2,7 +2,7 @@
 
 These run Person B's stages on the fake WhisperX fixture. Once Person A's
 container works, add a test that runs the whole pipeline on a real clip
-from fixtures/clips/ (mark it slow, since it loads WhisperX).
+is in test_whisperx_slow.py (opt-in, since it loads WhisperX).
 """
 import json
 

@@ -60,7 +60,7 @@ Side files (not part of the JSON contract, safe to ignore downstream):
 
 | Decision | Value | Status |
 |---|---|---|
-| Pause | Any gap between one word's end and the next word's start that is **≥ 0.3 s** (`pause_min_s`) | rejected |
+| Pause | Any gap between one word's end and the next word's start that is **≥ 0.3 s** (`pause_min_s`) **Note: Pauses are reported for information and feedback only. The evaluator must not penalize them.** | accepted |
 | Long pause | A pause **≥ 3.0 s** (`long_pause_s`), flagged `long: true` | accepted |
 | Leading / trailing silence | Ignored: not counted as pauses, not counted in WPM | accepted |
 | Speaking rate | **Speech rate**: words ÷ (last word end − first word start) × 60. Includes pauses, since pauses are reported separately. | accepted |

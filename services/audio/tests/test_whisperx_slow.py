@@ -1,6 +1,7 @@
-"""The real model on a real clip. Slow (loads WhisperX), so it only runs when asked:
+"""The real model on real clips. Slow (loads WhisperX), so it only runs when asked:
 
-    RUN_WHISPERX=1 uv run pytest tests/test_whisperx_slow.py -s
+    dvc pull                                    # get the team's recordings first
+    RUN_WHISPERX=1 AUDIO_CLIPS_DIR=<folder with .webm clips> uv run pytest tests/test_whisperx_slow.py -s
 
 Use it after changing s1, the model size or the prompt, and as evidence that the
 baseline model runs end to end.
@@ -10,12 +11,12 @@ import os
 
 import pytest
 
-from conftest import FIXTURES
+from conftest import RECORDINGS
 
-pytestmark = pytest.mark.skipif(os.environ.get("RUN_WHISPERX") != "1",
-                                reason="set RUN_WHISPERX=1 to run the real model")
+pytestmark = pytest.mark.skipif(os.environ.get("RUN_WHISPERX") != "1" or RECORDINGS is None,
+                                reason="set RUN_WHISPERX=1 and AUDIO_CLIPS_DIR to run the real model")
 
-CLIPS = sorted((FIXTURES / "clips").glob("*.webm")) if (FIXTURES / "clips").exists() else []
+CLIPS = sorted(RECORDINGS.glob("*.webm")) if RECORDINGS and RECORDINGS.exists() else []
 
 
 @pytest.mark.parametrize("clip", CLIPS, ids=[c.stem for c in CLIPS])

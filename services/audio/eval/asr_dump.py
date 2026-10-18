@@ -9,9 +9,9 @@ Runs anywhere WhisperX is installed: Google Colab (GPU), Person A's
 container, or a laptop (CPU, slower). Needs ffmpeg/ffprobe.
 
 Usage:
-  python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/small_en_prompt
-  python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/small_en_noprompt --no-prompt
-  python eval/asr_dump.py ... --model base.en          # compare model sizes
+  python eval/asr_dump.py --clips-dir <clips folder> --out-dir eval/aligned/base_prompt
+  python eval/asr_dump.py --clips-dir <clips folder> --out-dir eval/aligned/base_noprompt --no-prompt
+  python eval/asr_dump.py ... --model small.en         # compare model sizes
 
 Output folder:
   {clip}.json      WhisperX aligned segments, times shifted to MEDIA time

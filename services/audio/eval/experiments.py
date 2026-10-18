@@ -9,7 +9,7 @@ show in the slides.
 Usage (from services/audio/):
   # 1. run an experiment on cached WhisperX output (made by eval/asr_dump.py)
   uv run python eval/experiments.py run --name prompt \\
-      --aligned-dir eval/aligned/small_en_prompt \\
+      --aligned-dir eval/aligned/small_en_prompt --labels-dir <labels folder> \\
       --description "small.en with disfluency prompt, default thresholds"
 
   # same ASR output, different threshold: takes seconds, no GPU
@@ -25,7 +25,7 @@ Each run writes eval/experiments/{timestamp}_{name}/:
   config.json       every AudioConfig value used (after --set overrides)
   asr_run_info.json model, prompt, versions from asr_dump.py
   environment.json  library versions + git commit
-  data.json         dataset version from fixtures/MANIFEST.json
+  data.json         which DVC-tracked data version was in the repo (md5 from each .dvc file)
   predictions/      the audio JSON produced for each clip
 """
 from __future__ import annotations
@@ -44,7 +44,17 @@ from importlib import metadata
 from pathlib import Path
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = SERVICE_ROOT.parents[1]
+
+def _find_repo_root(start: Path) -> Path:
+    """The folder containing .git, searching upward. Works wherever the team moves this
+    service (services/audio, src/audio, ...). Falls back to two levels up."""
+    for parent in start.parents:
+        if (parent / ".git").exists():
+            return parent
+    return start.parents[1]
+
+
+REPO_ROOT = _find_repo_root(SERVICE_ROOT)
 sys.path.insert(0, str(SERVICE_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -86,13 +96,16 @@ def config_to_dict(cfg: AudioConfig) -> dict:
 
 # ---------------------------------------------------------------- provenance
 
+def _git(*args: str) -> str | None:
+    try:
+        return subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def environment() -> dict:
-    def git(*args):
-        try:
-            return subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True,
-                                  text=True, check=True).stdout.strip()
-        except (OSError, subprocess.CalledProcessError):
-            return None
+    git = _git
 
     pkgs = {}
     for pkg in ("praat-parselmouth", "numpy", "pandas", "pydantic", "jsonschema", "jiwer"):
@@ -117,23 +130,70 @@ def _rel(path: Path) -> str:
         return str(path)
 
 
-def data_version(labels_dir: Path) -> dict:
-    manifest_path = REPO_ROOT / "fixtures" / "MANIFEST.json"
-    if not manifest_path.exists():
-        return {"dataset_version": None, "note": "no fixtures/MANIFEST.json; run scripts/make_manifest.py"}
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    # make_manifest.py lives in the repo-root scripts/ folder, added to the path just above;
-    # the type checker can't follow that, so we tell it this import is intentional.
-    sys.path.insert(0, str(REPO_ROOT / "scripts"))
-    import make_manifest  # pyright: ignore[reportMissingImports]
+def parse_dvc_file(text: str) -> list[dict]:
+    """Read the "outs" entries of a .dvc file (md5, path, size, nfiles), no YAML library needed.
 
-    current = make_manifest.dataset_hash(make_manifest.scan())
-    return {
-        "dataset_version": manifest["dataset_version"],
-        "dataset_hash": manifest["dataset_hash"],
-        "matches_manifest": current == manifest["dataset_hash"],
-        "labels_dir": _rel(labels_dir),
-    }
+    A .dvc file is DVC's small text receipt for a tracked folder or file, e.g.
+        outs:
+        - md5: 3f2a...dir
+          size: 4823112
+          nfiles: 12
+          hash: md5
+          path: clips
+    """
+    outs: list[dict] = []
+    current: dict | None = None
+    in_outs = False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith((" ", "-")):          # a top-level key
+            in_outs = line.startswith("outs:")
+            continue
+        if not in_outs:
+            continue
+        item = line.strip()
+        if item.startswith("- "):
+            current = {}
+            outs.append(current)
+            item = item[2:]
+        key, sep, value = item.partition(":")
+        if current is not None and sep and key.strip() in ("md5", "path", "size", "nfiles"):
+            current[key.strip()] = value.strip()
+    return outs
+
+
+def data_version(labels_dir: Path) -> dict:
+    """Which version of the DVC-tracked data was in the repo for this run.
+
+    Records, for every committed .dvc file: what it tracks, its md5 (DVC's fingerprint of
+    the data), the git commit that last changed it, and whether it has uncommitted edits.
+    The md5 + commit pin the exact data: `git checkout <commit> && dvc pull` gets it back.
+    """
+    listed = _git("ls-files", "*.dvc") or ""
+    datasets = []
+    for rel in filter(None, listed.splitlines()):
+        path = REPO_ROOT / rel
+        if not path.exists():
+            continue
+        for out in parse_dvc_file(path.read_text(encoding="utf-8")):
+            datasets.append({
+                "dvc_file": rel,
+                "path": out.get("path"),
+                "md5": out.get("md5"),
+                "nfiles": out.get("nfiles"),
+                "dvc_file_commit": _git("log", "-1", "--format=%h", "--", rel),
+                "dvc_file_uncommitted": bool(_git("status", "--porcelain", "--", rel)),
+            })
+    result: dict = {"tool": "dvc", "datasets": datasets, "labels_dir": _rel(labels_dir)}
+    if not datasets:
+        result["note"] = "no committed .dvc files found; data version not recorded"
+    return result
+
+
+def dataset_version_label(data: dict) -> str:
+    """Short form for index.csv, e.g. "clips@3f2a91c0"."""
+    return ";".join(f"{d['path']}@{(d['md5'] or '')[:8]}" for d in data.get("datasets", []))
 
 
 # ---------------------------------------------------------------- running
@@ -242,7 +302,7 @@ def run_experiment(name: str, aligned_dir: Path, labels_dir: Path, overrides: di
             "asr_model": asr_info.get("asr", {}).get("model"),
             "initial_prompt": bool(asr_info.get("asr", {}).get("initial_prompt")) if asr_info else None,
             "overrides": ";".join(f"{k}={v}" for k, v in overrides.items()),
-            "dataset_version": data.get("dataset_version"),
+            "dataset_version": dataset_version_label(data),
             "git_commit": (env["git_commit"] or "")[:8] + ("+dirty" if env["git_dirty"] else ""),
             **summary,
         })
@@ -250,8 +310,8 @@ def run_experiment(name: str, aligned_dir: Path, labels_dir: Path, overrides: di
     print(f"\n{run_id}")
     for k, v in summary.items():
         print(f"  {k:17} {v}")
-    if data.get("matches_manifest") is False:
-        print("  WARNING: fixtures changed since MANIFEST.json; bump the dataset version.")
+    if any(d["dvc_file_uncommitted"] for d in data.get("datasets", [])):
+        print("  WARNING: a .dvc file has uncommitted changes; commit it so this run's data is reproducible.")
     return run_dir
 
 
@@ -276,7 +336,8 @@ def main() -> None:
     run = sub.add_parser("run", help="run one experiment")
     run.add_argument("--name", required=True)
     run.add_argument("--aligned-dir", type=Path, required=True)
-    run.add_argument("--labels-dir", type=Path, default=REPO_ROOT / "fixtures" / "labels")
+    run.add_argument("--labels-dir", type=Path, required=True,
+                     help="folder of CLIP.labels.json files (in the team's DVC-tracked data)")
     run.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                      help="override an AudioConfig value, e.g. --set pause_min_s=0.25")
     run.add_argument("--description", default="")
