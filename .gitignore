@@ -231,3 +231,4 @@ __marimo__/
 .streamlit/secrets.toml
 tmp_sessions/
 /fixtures
+/data
