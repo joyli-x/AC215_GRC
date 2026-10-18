@@ -14,8 +14,9 @@ import pytest
 EVAL_DIR = Path(__file__).resolve().parents[1] / "eval"
 sys.path.insert(0, str(EVAL_DIR))
 
-import asr_dump  # noqa: E402
-import experiments  # noqa: E402
+# eval/ is added to the path just above; the type checker can't follow that.
+import asr_dump  # noqa: E402  # pyright: ignore[reportMissingImports]
+import experiments  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 from conftest import FIXTURES, write_tone_wav  # noqa: E402
 
@@ -121,3 +122,74 @@ def test_probe_offset_detects_late_audio(tmp_path):
     ], check=True)
     offset, _ = asr_dump.probe_offset_and_duration(clip)
     assert offset == pytest.approx(0.5, abs=0.05)
+
+
+def test_unlabelled_parts_are_not_measured_not_zero(aligned_dir, tmp_path):
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    # Typed transcript + fillers only; no pauses (no Audacity).
+    full = json.loads((FIXTURES / "labels" / "fake_whisperx_output.labels.json").read_text())
+    (labels / "fake_whisperx_output.labels.json").write_text(json.dumps(
+        {"clip": full["clip"], "transcript": full["transcript"], "fillers": full["fillers"]}))
+    run_dir = experiments.run_experiment("nopauses", aligned_dir, labels, {}, experiments_dir=tmp_path / "exp")
+    summary = json.loads((run_dir / "summary.json").read_text())
+    assert summary["wer"] == 0.0 and summary["filler_recall"] == 1.0
+    assert summary["pause_precision"] is None and summary["pause_recall"] is None
+
+
+def test_experiment_settings_match_the_service():
+    # Experiments must measure the same setup the service runs.
+    from app.stages import s1_transcribe
+    assert asr_dump.DEFAULT_PROMPT == s1_transcribe.INITIAL_PROMPT
+    assert asr_dump.DEFAULT_MODEL == s1_transcribe.MODEL_NAME
+
+
+# ---------- DVC data versioning ----------
+
+DVC_DIR_FILE = """outs:
+- md5: 3f2a91c0aa11bb22cc33dd44ee55ff66.dir
+  size: 4823112
+  nfiles: 2
+  hash: md5
+  path: clips
+"""
+
+
+def test_parse_dvc_file_reads_outs():
+    outs = experiments.parse_dvc_file(DVC_DIR_FILE)
+    assert outs == [{"md5": "3f2a91c0aa11bb22cc33dd44ee55ff66.dir", "size": "4823112",
+                     "nfiles": "2", "path": "clips"}]
+
+
+def test_parse_dvc_file_ignores_other_sections():
+    text = "deps:\n- md5: aaa\n  path: raw.csv\n" + DVC_DIR_FILE + "meta:\n  owner: team\n"
+    assert [o["path"] for o in experiments.parse_dvc_file(text)] == ["clips"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_data_version_records_committed_dvc_files(tmp_path, monkeypatch):
+    import subprocess
+    repo = tmp_path / "repo"
+    (repo / "data").mkdir(parents=True)
+    (repo / "data" / "clips.dvc").write_text(DVC_DIR_FILE)
+    run = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)  # noqa: E731
+    run("init", "-q")
+    run("add", ".")
+    run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "track clips")
+    monkeypatch.setattr(experiments, "REPO_ROOT", repo)
+
+    data = experiments.data_version(repo / "labels")
+    assert data["tool"] == "dvc" and len(data["datasets"]) == 1
+    d = data["datasets"][0]
+    assert d["dvc_file"] == "data/clips.dvc" and d["md5"].startswith("3f2a91c0")
+    assert d["dvc_file_commit"] and d["dvc_file_uncommitted"] is False
+    assert experiments.dataset_version_label(data) == "clips@3f2a91c0"
+
+    (repo / "data" / "clips.dvc").write_text(DVC_DIR_FILE.replace("3f2a", "9999"))
+    assert experiments.data_version(repo / "labels")["datasets"][0]["dvc_file_uncommitted"] is True
+
+
+def test_data_version_without_dvc_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiments, "REPO_ROOT", tmp_path)   # not a git repo, no .dvc files
+    data = experiments.data_version(tmp_path / "labels")
+    assert data["datasets"] == [] and "note" in data

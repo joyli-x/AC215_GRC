@@ -47,6 +47,7 @@ def test_fake_fixture_fillers(fake_whisperx):
 def test_pitch_of_known_tone(tone_wav):
     result = s3_prosody.extract(tone_wav)
     assert result.pitch_mean_hz == pytest.approx(150.0, rel=0.02)
+    assert result.pitch_std_semitones is not None
     assert result.pitch_std_semitones < 0.5          # a steady tone is "monotone"
     assert result.energy_mean_db is not None
     assert result.voiced_ratio > 0.8

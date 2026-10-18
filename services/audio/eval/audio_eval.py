@@ -11,10 +11,10 @@ what a human wrote down by hand, and report how often we got it right.
 
 Usage (from services/audio/):
   python eval/audio_eval.py --pred-dir <dir with CLIP.01_audio_features.json> \
-                            --labels-dir ../../fixtures/labels \
+                            --labels-dir <labels folder> \
                             --out eval/results.csv
 
-Label file format (fixtures/labels/CLIP.labels.json). Only "clip" is required;
+Label file format (CLIP.labels.json, kept with the team's DVC-tracked data). Only "clip" is required;
 leave out any part you didn't label and it is reported as "-" (not measured):
   {"clip": "CLIP",
    "transcript": "exactly what was said including um and uh",   <- just type it

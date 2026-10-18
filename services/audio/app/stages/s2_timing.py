@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.config import CONFIG, AudioConfig
+from app.config import CONFIG, AudioConfig, RateMode
 from app.models import Pause, PipelineWarning, Word
 
 
@@ -36,8 +36,15 @@ class TimingResult:
     speech_end_s: float | None
     speaking_duration_s: float
     speaking_rate_wpm: float | None
-    rate_mode: str
+    rate_mode: RateMode
     warnings: list[PipelineWarning] = field(default_factory=list)
+
+    @property
+    def speech_bounds(self) -> tuple[float, float] | None:
+        """(first word start, last word end), or None if nobody spoke. Used by s3."""
+        if self.speech_start_s is None or self.speech_end_s is None:
+            return None
+        return (self.speech_start_s, self.speech_end_s)
 
 
 def _has_times(w: dict) -> bool:
@@ -62,7 +69,7 @@ def _fill_segment(raw_words: list[dict], seg_start: float, seg_end: float) -> li
                     word=str(w.get("word", "")).strip(),
                     start=float(w["start"]),
                     end=float(w["end"]),
-                    score=w.get("score"),
+                    score=float(w["score"]) if w.get("score") is not None else None,
                 )
             )
             prev_end = float(w["end"])

@@ -9,9 +9,9 @@ Runs anywhere WhisperX is installed: Google Colab (GPU), Person A's
 container, or a laptop (CPU, slower). Needs ffmpeg/ffprobe.
 
 Usage:
-  python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/small_en_prompt
-  python eval/asr_dump.py --clips-dir ../../fixtures/clips --out-dir eval/aligned/small_en_noprompt --no-prompt
-  python eval/asr_dump.py ... --model base.en          # compare model sizes
+  python eval/asr_dump.py --clips-dir <clips folder> --out-dir eval/aligned/base_prompt
+  python eval/asr_dump.py --clips-dir <clips folder> --out-dir eval/aligned/base_noprompt --no-prompt
+  python eval/asr_dump.py ... --model small.en         # compare model sizes
 
 Output folder:
   {clip}.json      WhisperX aligned segments, times shifted to MEDIA time
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import subprocess
 import time
@@ -29,10 +30,15 @@ import wave
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-DEFAULT_PROMPT = "Um, uh, so, like, I mean, you know, I, uh, think that, um..."
+# Must stay identical to app/stages/s1_transcribe.INITIAL_PROMPT, so experiments
+# measure the same setup the service runs (a test checks this).
+DEFAULT_PROMPT = "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, yeah."
+# Same rule as s1_transcribe.MODEL_NAME, so experiments default to the model the service runs.
+DEFAULT_MODEL = os.environ.get("WHISPER_MODEL", "base")
 MEDIA_EXTS = {".webm", ".mp4", ".m4a", ".wav", ".mov", ".mkv"}
 SAMPLE_RATE = 16000
 
@@ -87,8 +93,8 @@ def write_wav(audio: np.ndarray, path: Path, sr: int = SAMPLE_RATE) -> None:
         w.writeframes(pcm.tobytes())
 
 
-def versions() -> dict:
-    out = {"python": platform.python_version()}
+def versions() -> dict[str, str | None]:
+    out: dict[str, str | None] = {"python": platform.python_version()}
     for pkg in ("whisperx", "faster-whisper", "ctranslate2", "torch", "transformers"):
         try:
             out[pkg] = metadata.version(pkg)
@@ -106,7 +112,7 @@ def align_model_name(language: str) -> str | None:
     return DEFAULT_ALIGN_MODELS_TORCH.get(language) or DEFAULT_ALIGN_MODELS_HF.get(language)
 
 
-def to_jsonable(obj):
+def to_jsonable(obj: Any) -> Any:
     """WhisperX sometimes returns numpy numbers; make everything plain JSON."""
     if isinstance(obj, dict):
         return {k: to_jsonable(v) for k, v in obj.items()}
@@ -121,7 +127,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--clips-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--model", default="small.en")
+    ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--device", default="auto", help="cuda, cpu, or auto")
     ap.add_argument("--compute-type", default=None, help="default: float16 on GPU, int8 on CPU")
     ap.add_argument("--batch-size", type=int, default=8)

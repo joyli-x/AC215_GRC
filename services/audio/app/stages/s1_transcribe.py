@@ -2,8 +2,6 @@
 import logging
 import os
 
-import whisperx
-
 log = logging.getLogger(__name__)
 
 DEVICE = "cpu"
@@ -19,11 +17,19 @@ _align_model = None
 _align_meta = None
 
 
+def _whisperx():
+    # Imported here, not at the top, so the rest of the service (and its tests)
+    # can load without pulling in torch + WhisperX until we actually transcribe.
+    import whisperx
+    return whisperx
+
+
 def load_models():
     """Call once at startup, not per request."""
     global _asr_model, _align_model, _align_meta
     if _asr_model is not None:
         return
+    whisperx = _whisperx()
     log.info("loading whisper model %s", MODEL_NAME)
     _asr_model = whisperx.load_model(
         MODEL_NAME, DEVICE, compute_type=COMPUTE_TYPE, language=LANGUAGE,
@@ -38,6 +44,9 @@ def load_models():
 def transcribe_and_align(wav_path):
     """Returns {"language", "segments": [{start,end,text,words:[...]}]} in wav time."""
     load_models()
+    if _asr_model is None or _align_model is None:
+        raise RuntimeError("WhisperX models failed to load")
+    whisperx = _whisperx()
     audio = whisperx.load_audio(wav_path)
     result = _asr_model.transcribe(audio, batch_size=8, language=LANGUAGE)
     aligned = whisperx.align(

@@ -23,7 +23,7 @@ We adapt pretrained models rather than training from scratch.
 | Batch size | 8 | `asr_dump.py --batch-size` |
 | `pause_min_s` | 0.3 | `app/config.py` |
 | `long_pause_s` | 3.0 | `app/config.py` |
-| `rate_mode` | speech | `app/config.py` |
+| `rate_mode` | articulation (pauses excluded, so thinking time is not penalised) | `app/config.py` |
 | `min_words_for_rate` | 5 | `app/config.py` |
 | Filler matching | keyword list; "like" only next to a comma | `app/stages/s4_fillers.py` |
 
@@ -33,8 +33,9 @@ We adapt pretrained models rather than training from scratch.
 |---|---|---|
 | *v1* | *N team-recorded browser clips (webm), ~X s each: normal answer, many fillers, long pauses, ...* | *hand-marked transcript, pauses, fillers (Audacity)* |
 
-Fingerprints for every file are in `fixtures/MANIFEST.json`. Every experiment records which
-version it used in `data.json`.
+Recordings and labels are versioned with DVC. Every experiment's `data.json` records the md5
+of each committed `.dvc` file and the git commit that last changed it, and `index.csv` shows
+it as e.g. `clips@3f2a91c0`.
 
 ## Experiments
 

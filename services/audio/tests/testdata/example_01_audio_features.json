@@ -1,0 +1,248 @@
+{
+  "schema_version": "1.0.0",
+  "session_id": "demo",
+  "duration_s": 14.0,
+  "transcript": "Um, so I worked on a project in 2023 where, like, we built a dashboard. I mean, I led the backend team. Uh, yeah.",
+  "words": [
+    {
+      "word": "Um,",
+      "start": 0.82,
+      "end": 1.1,
+      "score": 0.71,
+      "interpolated": false
+    },
+    {
+      "word": "so",
+      "start": 1.38,
+      "end": 1.55,
+      "score": 0.88,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 1.6,
+      "end": 1.68,
+      "score": 0.93,
+      "interpolated": false
+    },
+    {
+      "word": "worked",
+      "start": 1.7,
+      "end": 2.02,
+      "score": 0.91,
+      "interpolated": false
+    },
+    {
+      "word": "on",
+      "start": 2.05,
+      "end": 2.15,
+      "score": 0.95,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 2.17,
+      "end": 2.22,
+      "score": 0.89,
+      "interpolated": false
+    },
+    {
+      "word": "project",
+      "start": 2.25,
+      "end": 2.7,
+      "score": 0.94,
+      "interpolated": false
+    },
+    {
+      "word": "in",
+      "start": 2.74,
+      "end": 2.84,
+      "score": 0.9,
+      "interpolated": false
+    },
+    {
+      "word": "2023",
+      "start": 2.84,
+      "end": 3.6,
+      "score": null,
+      "interpolated": true
+    },
+    {
+      "word": "where,",
+      "start": 3.6,
+      "end": 3.85,
+      "score": 0.87,
+      "interpolated": false
+    },
+    {
+      "word": "like,",
+      "start": 4.3,
+      "end": 4.52,
+      "score": 0.82,
+      "interpolated": false
+    },
+    {
+      "word": "we",
+      "start": 4.6,
+      "end": 4.7,
+      "score": 0.92,
+      "interpolated": false
+    },
+    {
+      "word": "built",
+      "start": 4.72,
+      "end": 4.98,
+      "score": 0.93,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 5.0,
+      "end": 5.04,
+      "score": 0.85,
+      "interpolated": false
+    },
+    {
+      "word": "dashboard.",
+      "start": 5.06,
+      "end": 5.4,
+      "score": 0.9,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 6.6,
+      "end": 6.7,
+      "score": 0.94,
+      "interpolated": false
+    },
+    {
+      "word": "mean,",
+      "start": 6.72,
+      "end": 6.98,
+      "score": 0.9,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 7.3,
+      "end": 7.38,
+      "score": 0.91,
+      "interpolated": false
+    },
+    {
+      "word": "led",
+      "start": 7.4,
+      "end": 7.62,
+      "score": 0.92,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 7.64,
+      "end": 7.72,
+      "score": 0.95,
+      "interpolated": false
+    },
+    {
+      "word": "backend",
+      "start": 7.75,
+      "end": 8.15,
+      "score": 0.3,
+      "interpolated": false
+    },
+    {
+      "word": "team.",
+      "start": 8.18,
+      "end": 8.5,
+      "score": 0.93,
+      "interpolated": false
+    },
+    {
+      "word": "Uh,",
+      "start": 12.0,
+      "end": 12.25,
+      "score": 0.65,
+      "interpolated": false
+    },
+    {
+      "word": "yeah.",
+      "start": 12.4,
+      "end": 12.9,
+      "score": 0.88,
+      "interpolated": false
+    }
+  ],
+  "metrics": {
+    "speech_start_s": 0.82,
+    "speech_end_s": 12.9,
+    "speaking_duration_s": 12.08,
+    "rate_mode": "speech",
+    "speaking_rate_wpm": 119.205,
+    "pauses": [
+      {
+        "start": 3.85,
+        "end": 4.3,
+        "duration": 0.45,
+        "long": false
+      },
+      {
+        "start": 5.4,
+        "end": 6.6,
+        "duration": 1.2,
+        "long": false
+      },
+      {
+        "start": 6.98,
+        "end": 7.3,
+        "duration": 0.32,
+        "long": false
+      },
+      {
+        "start": 8.5,
+        "end": 12.0,
+        "duration": 3.5,
+        "long": true
+      }
+    ],
+    "pause_count": 4,
+    "long_pause_count": 1,
+    "pitch_mean_hz": null,
+    "pitch_std_semitones": null,
+    "energy_mean_db": null,
+    "filler_words": [
+      {
+        "text": "Um,",
+        "start": 0.82,
+        "end": 1.1,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "like,",
+        "start": 4.3,
+        "end": 4.52,
+        "kind": "discourse_marker"
+      },
+      {
+        "text": "I mean,",
+        "start": 6.6,
+        "end": 6.98,
+        "kind": "discourse_marker"
+      },
+      {
+        "text": "Uh,",
+        "start": 12.0,
+        "end": 12.25,
+        "kind": "filled_pause"
+      }
+    ],
+    "filler_count": 4
+  },
+  "low_confidence_segments": [],
+  "warnings": [
+    {
+      "code": "PROSODY_UNAVAILABLE",
+      "message": "Pitch/energy extraction failed."
+    }
+  ]
+}

@@ -15,11 +15,13 @@ from app.stages import s1_transcribe
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    s1_transcribe.load_models()  # load once at startup, not per request
+    # Load WhisperX once when the server starts, so the first request isn't slow.
+    s1_transcribe.load_models()
     yield
 
 
 app = FastAPI(title="audio-service", lifespan=lifespan)
+
 
 class AnalyzeRequest(BaseModel):
     # Letters, numbers, - and _ only, so a session id can't escape the sessions folder ("../x").
