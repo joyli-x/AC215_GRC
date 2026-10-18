@@ -1,11 +1,7 @@
 """
-recompile: aggregate per-frame features (v2) and per-frame lighting into fixed time windows.
-
-    win = recompile.run(feat, light, cfg)       # flat DataFrame, one row per window
-
-"Face absent" is kept separate from "feature is low": measurements are NaN unless the window
-has enough usable face frames, and lighting fractions are over frames that have a face.
+aggregate per-frame features and per-frame lighting into fixed time windows.
 """
+
 import numpy as np
 import pandas as pd
 

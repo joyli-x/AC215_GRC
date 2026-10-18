@@ -1,19 +1,11 @@
 """
-evaluate: per-frame features from the raw v1 output.
+per-frame features from the raw landmarks output.
 
-    feat = evaluate.run(v1_df, cfg, aspect=1920/1080)   # flat DataFrame, one row per v1 row
-
-Conventions (all in the IMAGE frame, un-mirrored video):
+Conventions:
     yaw    > 0  nose points toward image-right        (degrees)
     pitch  > 0  nose points up
     roll   > 0  top of head tilts toward image-right  (clockwise on screen)
     eye_h  > 0  iris is toward image-right, eye_v > 0 iris is up (fractions of half eye width)
-
-Head pose comes from MediaPipe's facial transformation matrix, assuming its camera space is
-OpenGL-like (x right, y up, the frontal face looks along +z). Cross-checks the yaw/pitch
-signs against nose position and raises a quality flag if they look flipped.
-
-Every NaN means "not measurable in this frame", never "low value".
 """
 import numpy as np
 import pandas as pd
@@ -35,23 +27,30 @@ NUMERIC = ["face_cx", "face_cy", "face_w", "face_h", "out_frac",
 
 def head_pose(M):
     """(yaw, pitch, roll) in degrees from a 4x4 transform (scale is removed)."""
-    R = np.asarray(M, dtype=float)[:3, :3]
-    R = R / (np.linalg.norm(R, axis=0, keepdims=True) + 1e-12)
-    yaw = np.degrees(np.arctan2(R[0, 2], R[2, 2]))                 # azimuth of the nose direction
-    pitch = np.degrees(np.arctan2(R[1, 2], np.hypot(R[0, 2], R[2, 2])))   # elevation of the nose
-    roll = np.degrees(np.arctan2(R[0, 1], R[1, 1]))                # tilt of the "up" vector
+    M = np.asarray(M, dtype=float)
+    R = M[:3, :3]
+    
+    U, _, Vt = np.linalg.svd(R)
+    R = U @ Vt
+    if np.linalg.det(R) < 0:
+        R[:, 2] *= -1  # Handle coordinate reflection if present
+    
+    pitch = np.degrees(np.arcsin(np.clip(R[1, 2], -1.0, 1.0)))
+    yaw = np.degrees(np.arctan2(R[0, 2], R[2, 2]))
+    roll = np.degrees(np.arctan2(-R[0, 1], R[0, 0]))
+    
     return float(yaw), float(pitch), float(roll)
 
 
 def _eye(P, e):
-    """(h, v, openness) for one eye. P is in units where x and y are equal length."""
+    """(h, v, openness) for one eye."""
     cl, cr = P[e["left"]], P[e["right"]]
     axis = cr - cl
     width = np.linalg.norm(axis)
     if width < 1e-9:
         return np.nan, np.nan, np.nan
-    u = axis / width                          # along the eye, roll-invariant
-    n = np.array([u[1], -u[0]])               # "up" in image coordinates (y points down)
+    u = axis / width
+    n = np.array([u[1], -u[0]])
     mid = (cl + cr) / 2
     lid = (P[e["top"]] + P[e["bottom"]]) / 2
     h = float(np.dot(P[e["iris"]] - mid, u) / (width / 2))
@@ -89,7 +88,7 @@ def run(lm_df, cfg, aspect=None):
             row.update(yaw=yaw, pitch=pitch, roll=roll,
                        nose_off_x=(pts[NOSE, 0] - cx) / fw, nose_off_y=(pts[NOSE, 1] - cy) / fh)
 
-            P = pts[:, :2] * np.array([aspect, 1.0])      # equal-length axes for angle geometry
+            P = pts[:, :2] * np.array([aspect, 1.0])
             eyes = [_eye(P, e) for e in EYES]
             row["eye_open"] = float(np.nanmean([e[2] for e in eyes]))
             if all(e[2] >= ear_min for e in eyes):         # skip blinks / closed eyes
@@ -97,8 +96,7 @@ def run(lm_df, cfg, aspect=None):
                 v = np.mean([e[1] for e in eyes])
                 eye_yaw = np.degrees(np.arcsin(np.clip(gain * h, -1, 1)))
                 eye_pitch = np.degrees(np.arcsin(np.clip(gain * v, -1, 1)))
-                # where the face sits relative to the optical axis: someone at the right edge
-                # must look left to look at the lens
+                
                 bx = np.degrees(np.arctan((cx - 0.5) * 2 * tan_h))
                 by = np.degrees(np.arctan((0.5 - cy) * 2 * tan_v))
                 yaw_err = yaw + eye_yaw + bx
@@ -110,5 +108,5 @@ def run(lm_df, cfg, aspect=None):
         rows.append(row)
 
     feat = pd.DataFrame(rows)
-    bs = pd.DataFrame(bs_rows).add_prefix("bs_")           # empty dict rows become NaN
+    bs = pd.DataFrame(bs_rows).add_prefix("bs_") # deal with empty dict rows
     return pd.concat([feat, bs], axis=1)

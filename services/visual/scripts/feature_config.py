@@ -1,14 +1,11 @@
 """
-Defaults for others. Each stage reads settings with get(cfg, key): if your Config
-dataclass has the field it wins, otherwise the default below is used. So you can start
-without touching config.py and promote a value into it when you want to tune it.
+Config() overrides.
 """
 
 DEFAULTS = dict(
-    # already in your Config (kept here as fallbacks)
     fps=10,
     window_s=2.0,
-    min_face_frac=0.5,       # window is face_visible if >= this fraction of frames are usable
+    min_face_frac=0.7,       # window is face_visible if >= this fraction of frames are usable
 
     # frame usability
     frame_aspect=16 / 9,     # width / height; pipeline passes the real value from the video
