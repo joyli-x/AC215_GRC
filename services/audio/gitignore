@@ -1,0 +1,11 @@
+# Local-only files for the audio service (never commit these)
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+
+# Session outputs from local runs
+data/
+
+# Audio cached by asr_dump.py (the JSON next to it IS committed)
+eval/aligned/**/*.wav

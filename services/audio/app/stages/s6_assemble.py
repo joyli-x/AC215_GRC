@@ -17,6 +17,7 @@ import math
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
@@ -49,7 +50,7 @@ def _validator(schema_path: str) -> Draft202012Validator:
     return Draft202012Validator(schema)
 
 
-def _round(obj):
+def _round(obj: Any) -> Any:
     if isinstance(obj, float):
         # NaN/infinity are not valid JSON and would slip past the schema
         # (they count as "number"). Treat them as "couldn't measure" -> null.

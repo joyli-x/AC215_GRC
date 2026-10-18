@@ -122,8 +122,10 @@ def data_version(labels_dir: Path) -> dict:
     if not manifest_path.exists():
         return {"dataset_version": None, "note": "no fixtures/MANIFEST.json; run scripts/make_manifest.py"}
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    # make_manifest.py lives in the repo-root scripts/ folder, added to the path just above;
+    # the type checker can't follow that, so we tell it this import is intentional.
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
-    import make_manifest
+    import make_manifest  # pyright: ignore[reportMissingImports]
 
     current = make_manifest.dataset_hash(make_manifest.scan())
     return {
@@ -146,7 +148,7 @@ def predict_clip(aligned_path: Path, cfg: AudioConfig, out_dir: Path) -> dict:
     prosody = None
     wav = aligned_path.with_suffix(".wav")
     if wav.exists():
-        bounds = (timing.speech_start_s, timing.speech_end_s) if timing.words else None
+        bounds = timing.speech_bounds
         prosody = s3_prosody.extract(wav, cfg, offset_s=aligned.get("audio_offset_s", 0.0),
                                      speech_bounds=bounds)
 

@@ -11,6 +11,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
+
+RateMode = Literal["speech", "articulation"]
 
 
 SCHEMA_FILE_NAME = "01_audio_features.schema.json"
@@ -45,8 +48,8 @@ class AudioConfig:
 
     # --- s2 timing ---
     pause_min_s: float = 0.3            # DECIDE: shortest gap that counts as a pause
-    long_pause_s: float = 3.0           # DECIDE: gaps at least this long are flagged long=True
-    rate_mode: str = "speech"           # DECIDE: "speech" (includes pauses) or "articulation" (excludes them)
+    long_pause_s: float = 1.5           # DECIDE: gaps at least this long are flagged long=True
+    rate_mode: RateMode = "articulation"           # DECIDE: "speech" (includes pauses) or "articulation" (excludes them)
     unaligned_warn_ratio: float = 0.05  # warn if more than 5% of words had to be interpolated
     min_words_for_rate: int = 5         # DECIDE: below this, WPM is null (1 word in 0.3 s is not "200 WPM")
 

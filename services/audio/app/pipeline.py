@@ -5,9 +5,8 @@ Order: s0 prep -> s1 transcribe -> (shift to media time) -> s2 timing
 
 Owners: Person A = s0, s1, s5 and this orchestration file.
         Person B = s2, s3, s4, s6.
-s1 and s5 are still stubs. Everything else is real, so even now the output
-is valid against schemas/01_audio_features.schema.json (with a NO_SPEECH
-warning, because the s1 stub returns no words).
+All stages are real. Output is validated against the frozen audio schema
+in s6 before it is written.
 """
 from __future__ import annotations
 
@@ -17,8 +16,7 @@ import wave
 from pathlib import Path
 
 from app.config import CONFIG, AudioConfig
-from app.models import LowConfidenceSegment, Word
-from app.stages import s2_timing, s3_prosody, s4_fillers, s6_assemble
+from app.stages import s1_transcribe, s2_timing, s3_prosody, s4_fillers, s5_confidence, s6_assemble
 from app.stages.s0_prep import prep_audio
 
 log = logging.getLogger(__name__)
@@ -39,21 +37,6 @@ def _stage(name, fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except Exception as e:
         raise StageError(name, e) from e
-
-
-# ---------- stubs: Person A replaces these ----------
-
-def s1_transcribe_stub(wav_path: str) -> dict:
-    """Replace with stages/s1_transcribe.py: WhisperX transcribe + align.
-    Must return WhisperX's aligned dict: {"segments": [{"start", "end", "text", "words": [...]}]}
-    with times in WAV time (the pipeline shifts them below)."""
-    return {"segments": []}
-
-
-def s5_confidence_stub(words: list[Word], config: AudioConfig) -> list[LowConfidenceSegment]:
-    """Replace with stages/s5_confidence.py. Flag words with score < config.low_conf_score
-    OR interpolated=True, merging neighbours into spans."""
-    return []
 
 
 # ---------- helpers ----------
@@ -105,7 +88,7 @@ def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG)
     offset = audio_offset_s(prep)
     log.info("session %s: audio offset %.3fs", session_id, offset)
 
-    aligned = _stage("s1_transcribe", s1_transcribe_stub, prep["wav_path"])
+    aligned = _stage("s1_transcribe", s1_transcribe.transcribe_and_align, prep["wav_path"])
     segments = shift_to_media_time(aligned["segments"], offset)
 
     timing = _stage("s2_timing", s2_timing.run, segments, config)
@@ -113,14 +96,14 @@ def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG)
 
     # Prosody is optional: if it fails, s6 adds PROSODY_UNAVAILABLE instead of crashing.
     try:
-        bounds = (timing.speech_start_s, timing.speech_end_s) if timing.words else None
+        bounds = timing.speech_bounds
         prosody = s3_prosody.extract(prep["wav_path"], config, offset_s=offset, speech_bounds=bounds)
         s3_prosody.write_frames(prosody.frames, out_dir)
     except Exception:
         log.exception("s3_prosody failed; continuing without pitch/energy")
         prosody = None
 
-    low_conf = _stage("s5_confidence", s5_confidence_stub, timing.words, config)
+    low_conf = _stage("s5_confidence", s5_confidence.flag_low_confidence, timing.words, config)
 
     data = _stage("s6_assemble", s6_assemble.build, session_id, media_duration_s(prep, offset),
                   timing, fillers, prosody, low_conf, config=config)

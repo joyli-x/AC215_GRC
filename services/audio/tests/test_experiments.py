@@ -14,8 +14,9 @@ import pytest
 EVAL_DIR = Path(__file__).resolve().parents[1] / "eval"
 sys.path.insert(0, str(EVAL_DIR))
 
-import asr_dump  # noqa: E402
-import experiments  # noqa: E402
+# eval/ is added to the path just above; the type checker can't follow that.
+import asr_dump  # noqa: E402  # pyright: ignore[reportMissingImports]
+import experiments  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 from conftest import FIXTURES, write_tone_wav  # noqa: E402
 
@@ -121,3 +122,23 @@ def test_probe_offset_detects_late_audio(tmp_path):
     ], check=True)
     offset, _ = asr_dump.probe_offset_and_duration(clip)
     assert offset == pytest.approx(0.5, abs=0.05)
+
+
+def test_unlabelled_parts_are_not_measured_not_zero(aligned_dir, tmp_path):
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    # Typed transcript + fillers only; no pauses (no Audacity).
+    full = json.loads((FIXTURES / "labels" / "fake_whisperx_output.labels.json").read_text())
+    (labels / "fake_whisperx_output.labels.json").write_text(json.dumps(
+        {"clip": full["clip"], "transcript": full["transcript"], "fillers": full["fillers"]}))
+    run_dir = experiments.run_experiment("nopauses", aligned_dir, labels, {}, experiments_dir=tmp_path / "exp")
+    summary = json.loads((run_dir / "summary.json").read_text())
+    assert summary["wer"] == 0.0 and summary["filler_recall"] == 1.0
+    assert summary["pause_precision"] is None and summary["pause_recall"] is None
+
+
+def test_experiment_settings_match_the_service():
+    # Experiments must measure the same setup the service runs.
+    from app.stages import s1_transcribe
+    assert asr_dump.DEFAULT_PROMPT == s1_transcribe.INITIAL_PROMPT
+    assert asr_dump.DEFAULT_MODEL == s1_transcribe.MODEL_NAME

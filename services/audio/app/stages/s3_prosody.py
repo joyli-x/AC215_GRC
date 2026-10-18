@@ -79,17 +79,18 @@ def extract(
     span = frames
     if speech_bounds is not None:
         lo, hi = speech_bounds
-        span = frames[(frames.time_s >= lo) & (frames.time_s <= hi)]
+        span = frames.loc[(frames["time_s"] >= lo) & (frames["time_s"] <= hi)]
 
-    voiced = span[span.voiced]
+    voiced = span.loc[span["voiced"]]
     voiced_ratio = float(len(voiced) / len(span)) if len(span) else 0.0
 
-    pitch_mean = float(voiced.f0_hz.mean()) if len(voiced) else None
+    f0 = voiced["f0_hz"].to_numpy(dtype=float)
+    pitch_mean = float(f0.mean()) if len(f0) else None
     pitch_std_st = None
-    if len(voiced) >= 2:
-        semitones = 12.0 * np.log2(voiced.f0_hz / np.median(voiced.f0_hz))
+    if len(f0) >= 2:
+        semitones = 12.0 * np.log2(f0 / np.median(f0))
         pitch_std_st = float(semitones.std(ddof=0))
-    energy_db = float(np.nanmean(voiced.intensity_db)) if len(voiced) else None
+    energy_db = float(np.nanmean(voiced["intensity_db"].to_numpy(dtype=float))) if len(voiced) else None
 
     warnings: list[PipelineWarning] = []
     if voiced_ratio < config.min_voiced_ratio:
