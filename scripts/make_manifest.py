@@ -8,6 +8,7 @@ which data an experiment was run on.
 Usage (from the repo root, no extra packages needed):
   python scripts/make_manifest.py --version v1 --notes "5 team clips, first labels"
   python scripts/make_manifest.py --check        # exit code 1 if data changed
+  python scripts/make_manifest.py --root src/interview-rag/data --version questions-v1   # another data folder
 
 Rule: if the data changes, you must bump the version (v1 -> v2). The script
 refuses to overwrite a manifest with the same version but different content.
@@ -75,20 +76,24 @@ def main() -> int:
     ap.add_argument("--version", help="dataset version name to write, e.g. v1")
     ap.add_argument("--notes", default="", help="what changed in this version")
     ap.add_argument("--check", action="store_true", help="verify files match the manifest")
+    ap.add_argument("--root", type=Path, default=FIXTURES,
+                    help="data folder to fingerprint, relative to the repo root (default: fixtures)")
     args = ap.parse_args()
 
-    files = scan()
+    root = args.root if args.root.is_absolute() else REPO_ROOT / args.root
+    manifest_path = root / "MANIFEST.json"
+    files = scan(root)
     current = dataset_hash(files)
-    existing = load_manifest()
+    existing = load_manifest(manifest_path)
 
     if args.check:
         if existing is None:
             print("No MANIFEST.json yet. Create one with --version v1.")
             return 1
         if existing["dataset_hash"] == current:
-            print(f"OK: fixtures match dataset {existing['dataset_version']} ({current}).")
+            print(f"OK: {root.relative_to(REPO_ROOT)} matches dataset {existing['dataset_version']} ({current}).")
             return 0
-        print(f"MISMATCH: fixtures changed since {existing['dataset_version']}:")
+        print(f"MISMATCH: {root.relative_to(REPO_ROOT)} changed since {existing['dataset_version']}:")
         print("\n".join(diff(existing["files"], files)))
         print("Bump the version: python scripts/make_manifest.py --version vN --notes '...'")
         return 1
@@ -108,8 +113,8 @@ def main() -> int:
         "file_count": len(files),
         "files": files,
     }
-    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {MANIFEST.relative_to(REPO_ROOT)}: {args.version}, {len(files)} files, hash {current}")
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {manifest_path.relative_to(REPO_ROOT)}: {args.version}, {len(files)} files, hash {current}")
     return 0
 
 
