@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+.env
+data/
+tests/
+eval/aligned/
+eval/experiments/
+examples/
+*.wav
+*.webm
+*.mp4
