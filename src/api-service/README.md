@@ -1,0 +1,71 @@
+# api-service
+
+The front desk of the app. It serves the web page and is the only service the browser talks to.
+Behind it, it calls three services over the compose network:
+
+| Service | Address inside compose | Used for |
+|---|---|---|
+| `audio` (`src/audio`) | `http://audio:8000` | transcript, pace, fillers, pauses, pitch |
+| `visual` (`src/visual`) | `http://visual:8000` | gaze, head pose, expression, video quality per 2 s window |
+| `interview-rag` (`src/interview-rag`) | `http://interview-rag:8080` | picking questions, grading the answer |
+
+## Flow
+
+1. **Questions.** The page sends the job description and résumé to `POST /questions`, which forwards them to RAG
+   `/v1/questions/select` and returns 4 questions from the bank.
+2. **Answer.** The user records an answer to one question and uploads it to `POST /analyze`.
+3. **Analyze.** `POST /analyze`:
+   - saves the upload as `/sessions/<session_id>/<session_id>.<ext>` (the shared folder that audio and visual also mount);
+   - sends `{session_id, media_path}` to audio and visual at the same time;
+   - builds `delivery_signals` from both results;
+   - sends the transcript, the question and `delivery_signals` to RAG `/v1/answers/evaluate`;
+   - returns everything as one JSON object and also saves it as `/sessions/<session_id>/result.json`.
+
+## Endpoints
+
+| Request | What it does |
+|---|---|
+| `GET /` | the web page (`static/index.html`, based on Elaine's visual page) |
+| `GET /health` | `{"ok": true, "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}` |
+| `GET /sample` | a saved real result (`static/sample.json`), for demos without uploading |
+| `POST /questions` | JSON `{job_description, resume_text, num_questions}` → RAG question selection |
+| `POST /analyze` | multipart: `video` (required), `session_id`, `question_id`, `question_text` (optional) |
+
+`POST /analyze` response:
+
+```json
+{
+  "session_id": "s20261019T031500_ab12cd",
+  "question": {"question_id": "...", "question_text": "..."},
+  "visual": { "...": "visual.json from src/visual" },
+  "audio": { "...": "01_audio_features from src/audio" },
+  "delivery_signals": {"speaking_rate_wpm": 144, "filler_count": 6, "gaze_on_camera_ratio_mean": 0.71, "...": "..."},
+  "evaluation": { "...": "RAG /v1/answers/evaluate response, or null when no question was chosen" }
+}
+```
+
+If audio or visual fails, the response is `502` with `{"detail": "<service> service failed: ..."}`.
+
+## Run
+
+From the repo root (the RAG service needs a GCP key in `../secrets`, see `src/interview-rag/README.md`):
+
+```bash
+docker compose up -d --build api-service   # also starts audio, visual, interview-rag, chromadb
+open http://localhost:8000
+docker compose logs -f api-service audio visual
+docker compose down
+```
+
+The first start of `audio` downloads the Whisper models (cached in the `audio_models` volume afterwards).
+Uploads and results appear in `./sessions/` on your machine (git-ignored).
+
+## Tests
+
+```bash
+cd src/api-service
+uv sync
+uv run pytest
+```
+
+The tests replace the three services with fakes, so no other container needs to be running.

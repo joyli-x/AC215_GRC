@@ -232,3 +232,6 @@ __marimo__/
 tmp_sessions/
 /fixtures
 /data
+
+# api-service uploads and results (docker compose)
+sessions/
