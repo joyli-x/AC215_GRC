@@ -177,6 +177,8 @@ volumes:
     driver: local
   chroma_data:
     driver: local
+  whisper_cache:
+    driver: local
 
 networks:
   mlops-network:
