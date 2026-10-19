@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interview Practice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #F3F2EE; --surface: #FFFFFF; --ink: #1B1F2A; --mid: #5B6270;
+  --line: #B9BDC6; --fill: #E4E5E8; --accent: #2F54D6; --danger: #B3261E;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); }
+[hidden] { display: none !important; }
+button { font: inherit; cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;
+  padding: 0 32px; min-height: 64px; background: var(--surface); border-bottom: 1.5px solid var(--ink); }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 18px; }
+nav { display: flex; gap: 8px; }
+nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 16px; color: var(--mid); }
+nav button[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.tag { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; margin-left: 4px; }
+.pill { display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--ink); border-radius: 999px;
+  padding: 6px 14px; font-family: var(--mono); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.pill.down .dot { background: transparent; border: 2px solid var(--danger); }
+
+main { max-width: 1120px; margin: 0 auto; padding: 40px 32px 64px; }
+.card { background: var(--surface); border: 1.5px solid var(--ink); border-radius: 12px; padding: 28px; }
+.stack { display: flex; flex-direction: column; gap: 22px; }
+h1 { margin: 0; font-size: 32px; font-weight: 600; }
+h2 { margin: 0; font-size: 18px; font-weight: 600; }
+p { margin: 0; line-height: 1.5; }
+.muted { color: var(--mid); }
+.small { font-size: 13px; }
+.mono { font-family: var(--mono); }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+
+.narrow { max-width: 720px; margin: 0 auto; }
+.dropzone { border: 2px dashed #8B91A0; border-radius: 12px; background: var(--paper); padding: 40px 24px;
+  display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.dropzone.over { border-color: var(--accent); background: #E9EDFB; }
+.btn { min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1.5px solid var(--ink); background: var(--surface); color: var(--ink); font-weight: 500; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; min-height: 48px; padding: 0 28px; }
+.btn.primary:disabled { background: var(--fill); border-color: var(--line); color: var(--mid); }
+.btn.link { border-color: transparent; background: none; text-decoration: underline; }
+.btn.later { border-style: dashed; border-color: var(--line); color: var(--mid); background: none; }
+label { font-weight: 500; }
+input[type=text] { min-height: 44px; width: 100%; border: 1.5px solid #8B91A0; border-radius: 8px; padding: 0 14px; font: inherit; }
+textarea { width: 100%; min-height: 160px; border: 1.5px solid #8B91A0; border-radius: 8px; padding: 10px 14px; font: inherit; line-height: 1.5; resize: vertical; }
+.cols { display: flex; flex-wrap: wrap; gap: 16px; }
+.cols > * { flex: 1 1 300px; }
+.qbox { border: 1.5px solid var(--ink); border-radius: 8px; padding: 14px 16px; background: var(--paper); }
+.qlist { display: flex; flex-direction: column; gap: 12px; }
+.qitem { border: 1.5px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.scores td:first-child { font-family: var(--sans); }
+ul.plain { margin: 0; padding-left: 20px; line-height: 1.5; }
+.error { border: 1.5px solid var(--danger); border-radius: 8px; padding: 12px 16px; color: var(--danger); background: #FDF1F0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--ink); border-radius: 999px; padding: 4px 12px; font-size: 14px; }
+.chip.soft { border-color: var(--line); color: var(--mid); }
+
+.bar { height: 12px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--fill); overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+.bar.indeterminate > i { width: 38%; animation: slide 1.3s ease-in-out infinite alternate; }
+@keyframes slide { from { margin-left: 0; } to { margin-left: 62%; } }
+@media (prefers-reduced-motion: reduce) { .bar.indeterminate > i { animation: none; margin-left: 31%; } }
+
+.tiles { display: flex; flex-wrap: wrap; gap: 16px; }
+.tile { flex: 1 1 220px; background: var(--surface); border: 1.5px solid var(--ink); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 6px; }
+.tile .v { font-family: var(--mono); font-size: 28px; font-weight: 500; }
+.tile .v.sm { font-size: 18px; line-height: 1.5; }
+
+.timeline { display: flex; align-items: stretch; gap: 6px; min-width: 520px; height: 140px; }
+.cell { flex: 1 1 0; position: relative; display: flex; align-items: flex-end; border: 1.5px solid var(--line); border-radius: 6px; background: var(--paper); overflow: hidden; }
+.cell .b { width: 100%; background: var(--ink); border-radius: 4px 4px 0 0; }
+.cell.null { border: 1.5px dashed #8B91A0; align-items: center; justify-content: center; color: var(--mid); font-family: var(--mono); }
+.cell.flag { border: 2px solid var(--ink); }
+.cell .f { position: absolute; top: 8px; left: 50%; margin-left: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; padding: 10px 12px; border-bottom: 1.5px solid var(--ink); font-weight: 600; }
+td { padding: 12px; border-bottom: 1px solid var(--fill); font-family: var(--mono); }
+td.na { color: var(--mid); }
+.placeholder { border: 1.5px dashed var(--line); border-radius: 8px; padding: 36px 16px; text-align: center; color: var(--mid); }
+.banner { border: 1.5px dashed #8B91A0; border-radius: 8px; padding: 10px 14px; background: var(--surface); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#1B1F2A" stroke-width="1.8"><rect x="3" y="3" width="22" height="22" rx="4"/><circle cx="14" cy="12" r="4"/><path d="M7 23c1-4 4-6 7-6s6 2 7 6"/></svg>
+    Interview Practice
+  </div>
+  <nav aria-label="Main">
+    <button type="button" data-view="questions" aria-current="page">1 · Questions</button>
+    <button type="button" data-view="upload">2 · Answer</button>
+    <button type="button" data-view="sessions">Sessions <span class="tag">later</span></button>
+  </nav>
+  <div class="pill" id="pill" role="status"><span class="dot"></span><span id="pill-text">API · checking</span></div>
+</header>
+
+<main>
+
+<!-- 0 · Questions -->
+<section id="view-questions" class="card stack" aria-labelledby="qs-h">
+  <div class="stack" style="gap:8px">
+    <h1 id="qs-h">Get interview questions</h1>
+    <p class="muted">Paste a job description and your résumé. The question bank picks behavioral questions for this role.</p>
+  </div>
+  <div id="q-err" class="error" role="alert" hidden></div>
+  <div class="cols">
+    <div class="stack" style="gap:6px"><label for="jd">Job description</label><textarea id="jd" placeholder="Paste the job posting"></textarea></div>
+    <div class="stack" style="gap:6px"><label for="cv">Résumé</label><textarea id="cv" placeholder="Paste your résumé as text"></textarea></div>
+  </div>
+  <div class="row" style="gap:16px">
+    <button type="button" class="btn primary" id="q-go">Get questions</button>
+    <button type="button" class="btn link" id="q-skip">Skip, just analyze a video</button>
+    <span class="small muted" id="q-status" aria-live="polite"></span>
+  </div>
+  <div class="qlist" id="q-list"></div>
+</section>
+
+<!-- 1 · Upload -->
+<section id="view-upload" class="card stack" aria-labelledby="up-h" hidden>
+  <div class="stack" style="gap:8px">
+    <h1 id="up-h">Record your answer, then upload it</h1>
+    <p class="muted">Upload a short clip with one face. You get feedback on what you said, how you said it (pace, fillers, pauses), and gaze, head pose and expression for each time window.</p>
+  </div>
+  <div class="qbox stack" style="gap:6px" id="up-q">
+    <span class="small muted">Question</span>
+    <p id="up-q-text"></p>
+    <span class="small muted" id="up-q-none">No question chosen: you get speech and face results, but no content feedback. <button type="button" class="btn link" id="up-q-pick" style="min-height:0;padding:0">Choose a question</button></span>
+  </div>
+  <div id="err" class="error" role="alert" hidden></div>
+  <div class="dropzone" id="drop">
+    <svg aria-hidden="true" width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="#5B6270" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 30V10"/><path d="M13 18l9-9 9 9"/><path d="M8 34h28"/></svg>
+    <div class="row" style="justify-content:center">
+      <span>Drag and drop a video, or</span>
+      <button type="button" class="btn" id="choose">Choose file</button>
+    </div>
+    <input id="file" type="file" accept=".mp4,.mov,.webm,.mkv,.avi,video/*" hidden>
+    <span class="mono small muted" id="file-hint">.mp4 .mov .webm .mkv .avi · up to 500 MB</span>
+  </div>
+  <div class="stack" style="gap:6px">
+    <label for="sid">Session ID <span class="muted" style="font-weight:400">(optional)</span></label>
+    <input id="sid" type="text" placeholder="e.g. abc123" autocomplete="off" maxlength="64">
+    <span class="small muted">Letters, digits, - and _ only. Generated if left empty.</span>
+  </div>
+  <div class="row" style="justify-content:space-between; border:1.5px dashed var(--line); border-radius:8px; padding:12px 16px; color:var(--mid)">
+    <span>Advanced settings: window length, frame rate</span><span class="tag">placeholder</span>
+  </div>
+  <div class="row" style="gap:16px">
+    <button type="button" class="btn primary" id="go" disabled>Analyze</button>
+    <button type="button" class="btn link" id="sample">Try a sample result</button>
+    <span class="small muted">Analyze stays disabled until a file is chosen.</span>
+  </div>
+</section>
+
+<!-- 2 · Processing -->
+<section id="view-processing" class="card stack narrow" aria-labelledby="pr-h" hidden>
+  <h1 id="pr-h" style="font-size:28px">Analyzing your video</h1>
+  <div class="row mono small"><span class="chip" id="pr-file"></span></div>
+  <div class="stack" style="gap:8px">
+    <div class="bar" id="bar" role="progressbar" aria-label="Analysis progress"><i id="bar-i"></i></div>
+    <span class="mono small muted" id="stage" aria-live="polite">Uploading…</span>
+  </div>
+  <p class="small muted">Per-step progress is a placeholder: the server replies once, when the whole analysis is finished.</p>
+  <div class="row" style="justify-content:flex-end; border-top:1.5px solid var(--fill); padding-top:18px">
+    <button type="button" class="btn" id="cancel">Cancel</button>
+  </div>
+</section>
+
+<!-- 3 · Results -->
+<section id="view-results" class="stack" aria-labelledby="re-h" hidden>
+  <div class="row" style="justify-content:space-between; align-items:flex-end">
+    <div class="stack" style="gap:8px">
+      <h1 id="re-h">Results</h1>
+      <div class="row mono small"><span class="chip" id="re-sid"></span><span class="chip soft" id="re-fps"></span></div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="again">New analysis</button>
+      <button type="button" class="btn later" disabled>Export CSV · later</button>
+      <button type="button" class="btn primary" id="dl" style="min-height:44px">Download JSON</button>
+    </div>
+  </div>
+  <div class="banner small muted" id="re-sample" hidden>Sample data. This is not from your video.</div>
+
+  <section class="card stack" aria-labelledby="ans-h" style="gap:12px">
+    <h2 id="ans-h">Your answer</h2>
+    <div class="qbox" id="re-q" hidden></div>
+    <p id="re-transcript" class="mono small"></p>
+  </section>
+
+  <section class="card stack" aria-labelledby="c-h" style="gap:14px">
+    <h2 id="c-h">Content feedback</h2>
+    <div id="re-content"></div>
+  </section>
+
+  <h2>Speech</h2>
+  <div class="tiles" aria-label="Speech summary">
+    <div class="tile"><span class="muted">Speaking rate</span><span class="v" id="t-wpm">–</span><span class="small muted">words per minute</span></div>
+    <div class="tile"><span class="muted">Fillers</span><span class="v" id="t-fill">–</span><span class="small muted">um, uh, like…</span></div>
+    <div class="tile"><span class="muted">Pauses</span><span class="v" id="t-pause">–</span><span class="small muted" id="t-pause-n">long pauses in brackets</span></div>
+    <div class="tile"><span class="muted">Pitch variation</span><span class="v" id="t-pitch">–</span><span class="small muted">semitones (std)</span></div>
+  </div>
+
+  <h2>Face and gaze</h2>
+
+  <section class="card row" aria-labelledby="q-h" style="padding:18px 24px; gap:16px">
+    <h2 id="q-h" style="font-size:16px">Video quality</h2>
+    <div class="row" id="re-flags" style="gap:8px"></div>
+    <span class="small muted" id="re-flags-note" style="flex:1 1 260px"></span>
+  </section>
+
+  <div class="tiles" aria-label="Summary">
+    <div class="tile"><span class="muted">Face visible</span><span class="v" id="t-face">–</span><span class="small muted">windows with a usable face</span></div>
+    <div class="tile"><span class="muted">Gaze on camera</span><span class="v" id="t-gaze">–</span><span class="small muted">mean over visible windows</span></div>
+    <div class="tile"><span class="muted">Head pose, median</span><span class="v sm" id="t-pose">–</span></div>
+    <div class="tile"><span class="muted">Expression variation</span><span class="v" id="t-expr">–</span><span class="small muted">0 = still, 1 = very lively</span></div>
+  </div>
+
+  <section class="card stack" aria-labelledby="tl-h" style="gap:14px">
+    <div class="row" style="justify-content:space-between"><h2 id="tl-h">Timeline</h2><span class="mono small muted">one cell per window</span></div>
+    <div class="scroll"><div class="timeline" id="timeline"></div></div>
+    <div class="row small muted" style="gap:20px">
+      <span>bar height = gaze on camera</span><span>dashed = face not visible (null)</span><span>dot = quality flag</span>
+    </div>
+  </section>
+
+  <section class="card stack" aria-labelledby="w-h" style="gap:14px">
+    <h2 id="w-h">Windows</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th scope="col">Time</th><th scope="col">Face visible</th><th scope="col">Gaze on camera</th><th scope="col">Yaw / pitch / roll</th><th scope="col">Expression</th><th scope="col">Quality</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <span class="small muted">A dash means "not measurable" (for example, no face in the window). It is never shown as zero.</span>
+  </section>
+
+  <section class="card stack" style="gap:12px">
+    <div class="row" style="justify-content:space-between"><h2>Charts</h2><span class="tag">placeholder</span></div>
+    <div class="placeholder">Gaze, head pose and expression charts are not built yet. The data is in the table above.</div>
+  </section>
+</section>
+
+<!-- 4 · Sessions placeholder -->
+<section id="view-sessions" class="card stack" aria-labelledby="se-h" hidden>
+  <div class="row"><h1 id="se-h">Sessions</h1><span class="tag" style="font-size:12px">placeholder · not in this version</span></div>
+  <div class="placeholder">No saved sessions yet. Results are shown once and are not stored in this version.</div>
+</section>
+
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const EXT = [".mp4", ".mov", ".webm", ".mkv", ".avi"];
+const MAX_MB = 500;
+let file = null, xhr = null, lastResult = null, question = null;
+
+/* ---------- views ---------- */
+function show(name) {
+  for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
+  const tab = name === "processing" || name === "results" ? "upload" : name;
+  for (const b of document.querySelectorAll("nav button")) {
+    if (b.dataset.view === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+}
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+
+/* ---------- backend health ---------- */
+async function pollHealth() {
+  const pill = $("pill");
+  try {
+    const r = await fetch("/health");
+    const j = await r.json();
+    const down = Object.entries(j.services || {}).filter(([, v]) => v !== "ok").map(([k]) => k);
+    pill.classList.toggle("down", down.length > 0);
+    $("pill-text").textContent = down.length ? "API · " + down.join(", ") + " down" : "API · ok" + (j.mode === "stub" ? " · demo" : "");
+  } catch (e) {
+    pill.classList.add("down");
+    $("pill-text").textContent = "API · unreachable";
+  }
+}
+pollHealth();
+setInterval(pollHealth, 10000);
+
+/* ---------- questions: POST /questions ---------- */
+function pickQuestion(q) {
+  question = q;
+  $("up-q-text").textContent = q ? q.question_text : "";
+  $("up-q-text").hidden = !q;
+  $("up-q-none").hidden = !!q;
+  show("upload");
+}
+$("q-skip").addEventListener("click", () => pickQuestion(null));
+$("up-q-pick").addEventListener("click", () => show("questions"));
+$("q-go").addEventListener("click", async () => {
+  const err = $("q-err"); err.hidden = true;
+  const jd = $("jd").value.trim(), cv = $("cv").value.trim();
+  if (!jd || !cv) { err.textContent = "Paste both the job description and the résumé."; err.hidden = false; return; }
+  $("q-go").disabled = true; $("q-status").textContent = "Picking questions… about a minute";
+  try {
+    const r = await fetch("/questions", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4 }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "The server rejected the request (" + r.status + ").");
+    const list = $("q-list"); list.replaceChildren();
+    j.questions.forEach((q) => {
+      const item = el("div", "qitem");
+      item.append(el("p", "", q.question_text));
+      if (q.selection_reason) item.append(el("span", "small muted", q.selection_reason));
+      const b = el("button", "btn", "Answer this"); b.type = "button"; b.style.alignSelf = "flex-start";
+      b.addEventListener("click", () => pickQuestion(q));
+      item.append(b); list.append(item);
+    });
+    $("q-status").textContent = (j.candidate_profile && j.candidate_profile.role_families ? "Role: " + j.candidate_profile.role_families.join(", ") : "");
+  } catch (e) { err.textContent = e.message || "Could not reach the server."; err.hidden = false; $("q-status").textContent = ""; }
+  finally { $("q-go").disabled = false; }
+});
+pickQuestion(null); show("questions");
+
+/* ---------- file choice ---------- */
+function showError(msg) { const e = $("err"); e.textContent = msg; e.hidden = !msg; }
+
+function setFile(f) {
+  showError("");
+  file = null;
+  $("go").disabled = true;
+  $("file-hint").textContent = ".mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB";
+  if (!f) return;
+  const ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
+  if (!EXT.includes(ext)) return showError("Unsupported file type '" + ext + "'. Use one of " + EXT.join(", ") + ".");
+  if (f.size > MAX_MB * 1024 * 1024) return showError("That file is larger than " + MAX_MB + " MB.");
+  file = f;
+  $("file-hint").textContent = f.name + " · " + (f.size / 1048576).toFixed(1) + " MB";
+  $("go").disabled = false;
+}
+$("choose").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => setFile(e.target.files[0]));
+const drop = $("drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
+
+/* ---------- backend call: POST /analyze ---------- */
+function setStage(text, pct) {
+  $("stage").textContent = text;
+  const bar = $("bar");
+  if (pct === null) { bar.classList.add("indeterminate"); bar.removeAttribute("aria-valuenow"); }
+  else { bar.classList.remove("indeterminate"); $("bar-i").style.width = pct + "%"; bar.setAttribute("aria-valuenow", Math.round(pct)); }
+}
+function fail(msg) { showError(msg); show("upload"); }
+function detailText(resp, status) {
+  if (resp && typeof resp.detail === "string") return resp.detail;
+  return "The server rejected the request (" + status + ").";
+}
+
+function analyze() {
+  if (!file) return;
+  const sid = $("sid").value.trim();
+  if (sid && !/^[A-Za-z0-9_-]{1,64}$/.test(sid)) return showError("Session ID can only use letters, digits, - and _ (max 64).");
+  const fd = new FormData();
+  fd.append("video", file);
+  if (sid) fd.append("session_id", sid);
+  if (question) { fd.append("question_id", question.question_id || ""); fd.append("question_text", question.question_text); }
+
+  showError("");
+  $("pr-file").textContent = file.name;
+  setStage("Uploading… 0%", 0);
+  show("processing");
+
+  xhr = new XMLHttpRequest();
+  xhr.open("POST", "/analyze");
+  xhr.responseType = "json";
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) setStage("Uploading… " + Math.round((e.loaded / e.total) * 100) + "%", (e.loaded / e.total) * 100); };
+  xhr.upload.onload = () => setStage("Analyzing… longer videos take longer", null);
+  xhr.onload = () => {
+    if (xhr.status === 200 && xhr.response) { lastResult = xhr.response; renderResults(lastResult); show("results"); }
+    else fail(detailText(xhr.response, xhr.status));
+  };
+  xhr.onerror = () => fail("Could not reach the server.");
+  xhr.onabort = () => show("upload");
+  xhr.send(fd);
+}
+$("go").addEventListener("click", analyze);
+$("cancel").addEventListener("click", () => { if (xhr) xhr.abort(); });
+$("again").addEventListener("click", () => { setFile(null); $("file").value = ""; show("upload"); });
+
+$("sample").addEventListener("click", async () => {
+  try { const r = await fetch("/sample"); lastResult = await r.json(); renderResults(lastResult); show("results"); }
+  catch (e) { showError("Could not load the sample result."); }
+});
+
+/* ---------- results ---------- */
+const nums = (xs) => xs.filter((x) => typeof x === "number" && !Number.isNaN(x));
+const mean = (xs) => { xs = nums(xs); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+const median = (xs) => { xs = nums(xs).sort((a, b) => a - b); if (!xs.length) return null; const m = xs.length >> 1; return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2; };
+const fmt = (x, d) => (x === null || x === undefined ? "—" : x.toFixed(d));
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+const isOk = (flags) => !flags || flags.every((f) => f === "ok");
+
+function renderContent(r) {
+  const box = $("re-content"); box.replaceChildren();
+  const ev = r.evaluation && r.evaluation.evaluation;
+  if (!ev) { box.append(el("div", "placeholder", r.question && r.question.question_text ? "No speech found, so the answer was not graded." : "No question was chosen, so the answer was not graded.")); return; }
+  const rubric = r.evaluation.rubric || {};
+  const t = el("table", "scores"); t.style.minWidth = "0";
+  t.innerHTML = "<thead><tr><th>Dimension</th><th>Score (1–5)</th></tr></thead>";
+  const tb = el("tbody");
+  Object.entries(ev.scores || {}).forEach(([k, v]) => {
+    const tr = el("tr"); const d = el("td", "", k.replace(/_/g, " ")); d.title = rubric[k] || "";
+    tr.append(d, el("td", "", String(v))); tb.append(tr);
+  });
+  t.append(tb); box.append(t);
+  const list = (title, xs) => {
+    if (!xs || !xs.length) return;
+    box.append(el("h2", "", title)); const ul = el("ul", "plain");
+    xs.forEach((x) => ul.append(el("li", "", x))); box.append(ul);
+  };
+  list("Strengths", ev.strengths);
+  list("What to improve", ev.content_feedback);
+  list("Delivery", ev.delivery_feedback);
+  if (ev.retry_instruction) list("Try again", [ev.retry_instruction]);
+  if (ev.recommended_follow_up) list("Likely follow-up question", [ev.recommended_follow_up]);
+  box.querySelectorAll("h2").forEach((h) => { h.style.fontSize = "16px"; h.style.marginTop = "16px"; });
+}
+
+function renderResults(r) {
+  const v = r.visual || r, a = r.audio || {}, m = a.metrics || {};
+  const W = v.windows || [];
+  $("re-sid").textContent = "session " + r.session_id;
+  $("re-fps").textContent = "fps_analyzed " + v.fps_analyzed;
+  $("re-sample").hidden = !r.sample;
+
+  const q = r.question && r.question.question_text;
+  $("re-q").hidden = !q; $("re-q").textContent = q || "";
+  $("re-transcript").textContent = a.transcript ? "“" + a.transcript.trim() + "”" : "No transcript.";
+  renderContent(r);
+  const num = (x, d) => (typeof x === "number" ? x.toFixed(d) : "—");
+  $("t-wpm").textContent = num(m.speaking_rate_wpm, 0);
+  $("t-fill").textContent = num(m.filler_count, 0);
+  $("t-pause").textContent = num(m.pause_count, 0) + (typeof m.long_pause_count === "number" ? " (" + m.long_pause_count + ")" : "");
+  $("t-pitch").textContent = num(m.pitch_std_semitones, 1);
+
+  const flags = $("re-flags"); flags.replaceChildren();
+  if (isOk(v.quality_flags)) { flags.append(el("span", "chip soft", "No quality issues flagged")); $("re-flags-note").textContent = ""; }
+  else {
+    v.quality_flags.forEach((f) => flags.append(el("span", "chip", "⚠ " + f)));
+    $("re-flags-note").textContent = "Measurements are less certain for flagged windows.";
+  }
+
+  const visible = W.filter((w) => w.face_visible);
+  $("t-face").textContent = visible.length + " of " + W.length;
+  $("t-gaze").textContent = fmt(mean(W.map((w) => w.gaze_on_camera_ratio)), 2);
+  const pose = (k) => median(W.map((w) => (w.head_pose ? w.head_pose[k] : null)));
+  const yaw = pose("yaw"), pitch = pose("pitch"), roll = pose("roll");
+  $("t-pose").textContent = yaw === null ? "—" : "yaw " + fmt(yaw, 1) + "° · pitch " + fmt(pitch, 1) + "° · roll " + fmt(roll, 1) + "°";
+  $("t-expr").textContent = fmt(mean(W.map((w) => w.expression_variation)), 2);
+
+  const tl = $("timeline"); tl.replaceChildren();
+  const rows = $("rows"); rows.replaceChildren();
+  W.forEach((w) => {
+    const label = w.start.toFixed(1) + "–" + w.end.toFixed(1) + " s";
+    const flagged = !isOk(w.quality_flags);
+    const cell = el("div", "cell" + (w.gaze_on_camera_ratio === null ? " null" : "") + (flagged ? " flag" : ""));
+    cell.title = label + (flagged ? " · " + w.quality_flags.join(", ") : "");
+    if (w.gaze_on_camera_ratio === null) cell.textContent = "—";
+    else { const b = el("div", "b"); b.style.height = Math.round(w.gaze_on_camera_ratio * 100) + "%"; cell.append(b); }
+    if (flagged) cell.append(el("span", "f"));
+    tl.append(cell);
+
+    const p = w.head_pose;
+    const tr = el("tr");
+    const add = (text, na) => tr.append(el("td", na ? "na" : "", text));
+    add(label);
+    add(w.face_visible ? "yes" : "no", !w.face_visible);
+    add(fmt(w.gaze_on_camera_ratio, 2), w.gaze_on_camera_ratio === null);
+    add(p ? fmt(p.yaw, 1) + " / " + fmt(p.pitch, 1) + " / " + fmt(p.roll, 1) : "—", !p);
+    add(fmt(w.expression_variation, 2), w.expression_variation === null);
+    add(w.quality_flags.join(", "));
+    rows.append(tr);
+  });
+}
+
+$("dl").addEventListener("click", () => {
+  if (!lastResult) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(lastResult, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = (lastResult.session_id || "result") + ".json";
+  document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>

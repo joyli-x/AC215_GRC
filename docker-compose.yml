@@ -44,63 +44,70 @@ services:
     networks:
       - mlops-network
 
-  # API Service
+  # Front desk: serves the web page (static/index.html) and calls audio, visual and interview-rag.
+  # Open http://localhost:8000
   api-service:
     build:
       context: ./src/api-service
-      dockerfile: Dockerfile
-    container_name: mlops-api-service
+    container_name: api-service
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-mlops_user}:${POSTGRES_PASSWORD:-change_this_password}@postgres:5432/${POSTGRES_DB:-mlops_db}
-      - CHROMA_HOST=chromadb
-      - CHROMA_PORT=8000
+      - AUDIO_URL=http://audio:8000
+      - VISUAL_URL=http://visual:8000
+      - RAG_URL=http://interview-rag:8080
     ports:
       - "${API_PORT:-8000}:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      chromadb:
-        condition: service_healthy
     volumes:
-      - ./src/api-service:/app
+      # uploads and results, one folder per session; shared with audio and visual
+      - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
+    depends_on:
+      - audio
+      - visual
+      - interview-rag
     networks:
       - mlops-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
 
-  # MCP Server
-  mcp-server:
+  # Speech analysis (WhisperX). Reads the upload from /sessions, writes its outputs next to it.
+  audio:
     build:
-      context: ./src/mcp-server
-      dockerfile: Dockerfile
-    container_name: mlops-mcp-server
+      context: ./src/audio
+    container_name: audio-service
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      - MCP_PORT=8080
-      - API_SERVICE_URL=http://api-service:8000
+      - SCHEMA_DIR=/app/templates
+      - SESSIONS_DIR=/sessions
     ports:
-      - "${MCP_PORT:-8080}:8080"
-    depends_on:
-      - api-service
+      - "${AUDIO_PORT:-8002}:8000"
     volumes:
-      - ./src/mcp-server:/app
+      - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
+      # s6_assemble validates against templates/01_audio_features.schema.json
+      - ./templates:/app/templates:ro
+      - ./data/clips:/clips:ro
+      # keep downloaded Whisper / alignment models between restarts
+      - whisper_cache:/root/.cache
     networks:
       - mlops-network
     healthcheck:
-      test: ["CMD", "pgrep", "-f", "python.*server.py"]
+      # the image has no curl; Python's built-in client works instead
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      start_period: 180s
+
+  # Face analysis (MediaPipe Face Landmarker). Reads the upload from /sessions.
+  visual:
+    build:
+      context: ./src/visual
+    container_name: visual
+    restart: unless-stopped
+    volumes:
+      - ${SESSIONS_HOST_DIR:-./sessions}:/sessions:ro
+    networks:
+      - mlops-network
 
   # Interview RAG, step 1: load the question bank into ChromaDB, then exit
   interview-rag-loader:
@@ -133,35 +140,6 @@ services:
       - CHROMA_PORT=8000
     ports:
       - "${INTERVIEW_RAG_PORT:-8090}:8080"
-
-  # Audio Service (Part 1): transcription + speech features
-  audio:
-    build:
-      context: ./src/audio
-    container_name: audio-service
-    restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      - SCHEMA_DIR=/app/templates
-      - SESSIONS_DIR=/sessions
-    ports:
-      - "${AUDIO_PORT:-8002}:8000"
-    volumes:
-      - ./templates:/app/templates:ro      
-      - ./sessions:/sessions               
-      - ./data/clips:/clips:ro            
-      - whisper_cache:/root/.cache        
-    networks:
-      - mlops-network
-    healthcheck:
-      # the image has no curl; Python's built-in client works instead
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 180s                 
     volumes:
       # service-account key kept outside the repo (default: ../secrets next to the repo)
       - ${GCP_SECRETS_DIR:-../secrets}:/secrets:ro

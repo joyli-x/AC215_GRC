@@ -1,0 +1,452 @@
+{
+ "session_id": "e2e_umms",
+ "question": {
+  "question_id": "beatview_3c2614c2cfc3",
+  "question_text": "Walk me through a data science project from the original business question to what happened after it was delivered. What was your part?"
+ },
+ "visual": {
+  "session_id": "e2e_umms",
+  "fps_analyzed": 10,
+  "windows": [
+   {
+    "start": 0.0,
+    "end": 2.0,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 0.95,
+    "head_pose": {
+     "yaw": -5.2,
+     "pitch": 1.0,
+     "roll": 0.6
+    },
+    "expression_variation": 0.3,
+    "quality_flags": [
+     "backlit"
+    ]
+   },
+   {
+    "start": 2.0,
+    "end": 4.0,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 0.94,
+    "head_pose": {
+     "yaw": -7.9,
+     "pitch": 1.7,
+     "roll": 1.1
+    },
+    "expression_variation": 0.57,
+    "quality_flags": [
+     "backlit"
+    ]
+   },
+   {
+    "start": 4.0,
+    "end": 6.0,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 0.73,
+    "head_pose": {
+     "yaw": -9.1,
+     "pitch": 0.1,
+     "roll": 1.3
+    },
+    "expression_variation": 0.36,
+    "quality_flags": [
+     "backlit"
+    ]
+   },
+   {
+    "start": 6.0,
+    "end": 8.0,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 0.75,
+    "head_pose": {
+     "yaw": -10.9,
+     "pitch": -0.1,
+     "roll": 1.2
+    },
+    "expression_variation": 0.24,
+    "quality_flags": [
+     "backlit"
+    ]
+   },
+   {
+    "start": 8.0,
+    "end": 10.0,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 0.42,
+    "head_pose": {
+     "yaw": -6.5,
+     "pitch": -1.8,
+     "roll": 1.2
+    },
+    "expression_variation": 0.36,
+    "quality_flags": [
+     "backlit"
+    ]
+   },
+   {
+    "start": 10.0,
+    "end": 12.0,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 0.55,
+    "head_pose": {
+     "yaw": -5.6,
+     "pitch": 14.3,
+     "roll": 2.2
+    },
+    "expression_variation": 0.43,
+    "quality_flags": [
+     "backlit"
+    ]
+   },
+   {
+    "start": 12.0,
+    "end": 14.0,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 0.4,
+    "head_pose": {
+     "yaw": -2.8,
+     "pitch": 5.6,
+     "roll": -0.1
+    },
+    "expression_variation": 0.48,
+    "quality_flags": [
+     "backlit"
+    ]
+   },
+   {
+    "start": 14.0,
+    "end": 14.5,
+    "face_visible": true,
+    "face_frac": 1.0,
+    "gaze_on_camera_ratio": 1.0,
+    "head_pose": {
+     "yaw": -4.3,
+     "pitch": 3.5,
+     "roll": -0.1
+    },
+    "expression_variation": 0.08,
+    "quality_flags": [
+     "backlit",
+     "partial_window"
+    ]
+   }
+  ],
+  "quality_flags": [
+   "backlit"
+  ]
+ },
+ "audio": {
+  "schema_version": "1.0.0",
+  "session_id": "e2e_umms",
+  "duration_s": 14.477,
+  "transcript": "Um, my favorite class, um, is, um... Machine Learning Operations, because, um, Pablo's is my favorite professor.",
+  "words": [
+   {
+    "word": "Um,",
+    "start": 0.683,
+    "end": 0.843,
+    "score": 0.908,
+    "interpolated": false
+   },
+   {
+    "word": "my",
+    "start": 1.164,
+    "end": 1.324,
+    "score": 0.984,
+    "interpolated": false
+   },
+   {
+    "word": "favorite",
+    "start": 1.384,
+    "end": 1.724,
+    "score": 0.866,
+    "interpolated": false
+   },
+   {
+    "word": "class,",
+    "start": 1.784,
+    "end": 2.425,
+    "score": 0.851,
+    "interpolated": false
+   },
+   {
+    "word": "um,",
+    "start": 2.805,
+    "end": 3.005,
+    "score": 0.863,
+    "interpolated": false
+   },
+   {
+    "word": "is,",
+    "start": 3.706,
+    "end": 3.946,
+    "score": 0.905,
+    "interpolated": false
+   },
+   {
+    "word": "um...",
+    "start": 3.966,
+    "end": 5.588,
+    "score": 0.592,
+    "interpolated": false
+   },
+   {
+    "word": "Machine",
+    "start": 8.25,
+    "end": 8.631,
+    "score": 0.849,
+    "interpolated": false
+   },
+   {
+    "word": "Learning",
+    "start": 8.651,
+    "end": 8.931,
+    "score": 0.772,
+    "interpolated": false
+   },
+   {
+    "word": "Operations,",
+    "start": 9.011,
+    "end": 9.872,
+    "score": 0.797,
+    "interpolated": false
+   },
+   {
+    "word": "because,",
+    "start": 10.092,
+    "end": 10.813,
+    "score": 0.821,
+    "interpolated": false
+   },
+   {
+    "word": "um,",
+    "start": 11.373,
+    "end": 11.574,
+    "score": 0.773,
+    "interpolated": false
+   },
+   {
+    "word": "Pablo's",
+    "start": 12.154,
+    "end": 12.615,
+    "score": 0.683,
+    "interpolated": false
+   },
+   {
+    "word": "is",
+    "start": 12.675,
+    "end": 12.775,
+    "score": 0.752,
+    "interpolated": false
+   },
+   {
+    "word": "my",
+    "start": 12.815,
+    "end": 12.975,
+    "score": 0.853,
+    "interpolated": false
+   },
+   {
+    "word": "favorite",
+    "start": 13.055,
+    "end": 13.435,
+    "score": 0.827,
+    "interpolated": false
+   },
+   {
+    "word": "professor.",
+    "start": 13.455,
+    "end": 13.996,
+    "score": 0.867,
+    "interpolated": false
+   }
+  ],
+  "metrics": {
+   "speech_start_s": 0.683,
+   "speech_end_s": 13.996,
+   "speaking_duration_s": 8.109,
+   "rate_mode": "articulation",
+   "speaking_rate_wpm": 125.786,
+   "pauses": [
+    {
+     "start": 0.843,
+     "end": 1.164,
+     "duration": 0.321,
+     "long": false
+    },
+    {
+     "start": 2.425,
+     "end": 2.805,
+     "duration": 0.38,
+     "long": false
+    },
+    {
+     "start": 3.005,
+     "end": 3.706,
+     "duration": 0.701,
+     "long": false
+    },
+    {
+     "start": 5.588,
+     "end": 8.25,
+     "duration": 2.662,
+     "long": true
+    },
+    {
+     "start": 10.813,
+     "end": 11.373,
+     "duration": 0.56,
+     "long": false
+    },
+    {
+     "start": 11.574,
+     "end": 12.154,
+     "duration": 0.58,
+     "long": false
+    }
+   ],
+   "pause_count": 6,
+   "long_pause_count": 1,
+   "pitch_mean_hz": 187.878,
+   "pitch_std_semitones": 4.21,
+   "energy_mean_db": 61.485,
+   "filler_words": [
+    {
+     "text": "Um,",
+     "start": 0.683,
+     "end": 0.843,
+     "kind": "filled_pause"
+    },
+    {
+     "text": "um,",
+     "start": 2.805,
+     "end": 3.005,
+     "kind": "filled_pause"
+    },
+    {
+     "text": "um...",
+     "start": 3.966,
+     "end": 5.588,
+     "kind": "filled_pause"
+    },
+    {
+     "text": "um,",
+     "start": 11.373,
+     "end": 11.574,
+     "kind": "filled_pause"
+    }
+   ],
+   "filler_count": 4
+  },
+  "low_confidence_segments": [],
+  "warnings": []
+ },
+ "delivery_signals": {
+  "speaking_rate_wpm": 125.786,
+  "filler_count": 4,
+  "pause_count": 6,
+  "long_pause_count": 1,
+  "pitch_std_semitones": 4.21,
+  "gaze_on_camera_ratio_mean": 0.72,
+  "face_visible_ratio": 1.0,
+  "video_quality_flags": [
+   "backlit"
+  ]
+ },
+ "evaluation": {
+  "data_persisted": false,
+  "evaluation": {
+   "content_feedback": [
+    "The answer completely misses the question. The interviewer asked about a data science project you worked on, from the business question to its delivery and your specific part.",
+    "Instead of describing a project, you talked about 'my favorite class' and 'Pablo's is my favorite professor'."
+   ],
+   "delivery_feedback": [
+    "You used a high number of filler words ('um') for such a short response, which can indicate hesitation or uncertainty.",
+    "There were several pauses and one long pause, suggesting you were unsure how to answer the question.",
+    "Your video quality was flagged as 'backlit', which can make it difficult for the interviewer to see your face clearly."
+   ],
+   "evidence": [
+    {
+     "dimension": "relevance",
+     "explanation": "The answer discusses a 'favorite class' instead of a data science project.",
+     "quote": "my favorite class",
+     "verified_in_answer": true
+    },
+    {
+     "dimension": "relevance",
+     "explanation": "This is mentioned as a class, not a project the candidate worked on.",
+     "quote": "Machine Learning Operations",
+     "verified_in_answer": true
+    },
+    {
+     "dimension": "relevance",
+     "explanation": "The reason given for liking the class is about a professor, not project work.",
+     "quote": "Pablo's is my favorite professor",
+     "verified_in_answer": true
+    },
+    {
+     "dimension": "specificity",
+     "explanation": "While a specific class name, it lacks project-specific details like constraints, decisions, or tools.",
+     "quote": "Machine Learning Operations",
+     "verified_in_answer": true
+    },
+    {
+     "dimension": "specificity",
+     "explanation": "A specific name, but not in the context of a project stakeholder or decision-maker.",
+     "quote": "Pablo's",
+     "verified_in_answer": true
+    },
+    {
+     "dimension": "concision",
+     "explanation": "While short, the answer is entirely off-topic and filled with filler words, failing to address the question concisely.",
+     "quote": "Um, my favorite class, um, is, um... Machine Learning Operations, because, um, Pablo's is my favorite professor.",
+     "verified_in_answer": true
+    }
+   ],
+   "evidence_validation": {
+    "discarded_count": 4,
+    "verified_count": 6
+   },
+   "highest_priority_weakness": "relevance",
+   "recommended_follow_up": null,
+   "retry_instruction": "Please describe a data science project you worked on, starting from the business problem, detailing your specific contributions, and explaining the outcome.",
+   "scores": {
+    "concision": 1,
+    "evidence": 1,
+    "individual_contribution": 1,
+    "reflection": 1,
+    "relevance": 1,
+    "specificity": 1,
+    "structure": 1
+   },
+   "strengths": [],
+   "uncertainty": [
+    "Unverified evidence citations were removed for: structure, individual_contribution, evidence, reflection"
+   ]
+  },
+  "model": "gemini-2.5-flash",
+  "question": {
+   "competencies": [
+    "problem_framing_and_business_impact"
+   ],
+   "question_id": "beatview_3c2614c2cfc3",
+   "question_text": "Walk me through a data science project from the original business question to what happened after it was delivered. What was your part?"
+  },
+  "rubric": {
+   "concision": "Stays focused and avoids repeated setup, filler, and unrelated side stories.",
+   "evidence": "Supports claims with observable outcomes, metrics when available, and exact answer evidence.",
+   "individual_contribution": "Clearly distinguishes the candidate's own decisions and actions from the team's work.",
+   "reflection": "Explains learning, what would change next time, or how later behavior improved.",
+   "relevance": "Directly answers the question and demonstrates the targeted competency.",
+   "specificity": "Uses concrete constraints, decisions, stakeholders, tools, and details instead of generic claims.",
+   "structure": "Uses a clear chronological STAR-like structure with enough context but no confusing jumps."
+  }
+ }
+}
