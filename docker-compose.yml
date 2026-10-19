@@ -133,6 +133,35 @@ services:
       - CHROMA_PORT=8000
     ports:
       - "${INTERVIEW_RAG_PORT:-8090}:8080"
+
+  # Audio Service (Part 1): transcription + speech features
+  audio:
+    build:
+      context: ./src/audio
+    container_name: audio-service
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - SCHEMA_DIR=/app/templates
+      - SESSIONS_DIR=/sessions
+    ports:
+      - "${AUDIO_PORT:-8002}:8000"
+    volumes:
+      - ./templates:/app/templates:ro      
+      - ./sessions:/sessions               
+      - ./data/clips:/clips:ro            
+      - whisper_cache:/root/.cache        
+    networks:
+      - mlops-network
+    healthcheck:
+      # the image has no curl; Python's built-in client works instead
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s                 
     volumes:
       # service-account key kept outside the repo (default: ../secrets next to the repo)
       - ${GCP_SECRETS_DIR:-../secrets}:/secrets:ro
