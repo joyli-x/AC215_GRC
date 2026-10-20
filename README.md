@@ -98,10 +98,14 @@ cached in the `whisper_cache` volume after that.
 | `02_questions_response.json` | 4 questions, the extracted candidate profile, and the vector-DB version used |
 | `03_analyze_response.json` | output for one answer: audio, visual, `delivery_signals`, and the RAG evaluation |
 | `04_pipeline_run.log` | the container logs for that run (api-service, audio, visual) |
-| `compose_ps.txt` | the running containers |
+| `compose_ps.txt`, `running_instances.png` | the running containers (MS2 deliverable 1) |
 
 The RAG service also has its own retrieval examples in `src/interview-rag/outputs/` (query → retrieved
 questions → reranked result), with the prompts and raw model responses.
+
+## App mock-up
+
+`docs/mockup/` has a screenshot of every screen of the working app, from the same kind of run, and design notes.
 
 ## Data and model versions
 
@@ -145,6 +149,7 @@ src/visual/          face/gaze service
 src/interview-rag/   question selection + answer grading
 templates/           JSON contracts between the services
 scripts/             data-manifest tooling
-docs/evidence/       sample run: inputs, outputs, logs
+docs/evidence/       sample run: inputs, outputs, logs, running containers
+docs/mockup/         screenshots of the app
 docker-compose.yml   the whole app
 ```
