@@ -1,15 +1,409 @@
 {
-  "session_id": "abc123",
-  "transcript": "So in my last internship I led a team of three...",
+  "schema_version": "1.0.0",
+  "session_id": "long_pause",
+  "duration_s": 26.61,
+  "transcript": "My favorite class that I took in college was this machine learning class, um, where you learned a lot about, like, the methods that people, um, nowadays, use, such as, uh, Kenya's neighbor, uh, linear regression, or, um, random forest.",
   "words": [
-    {"word": "So", "start": 0.00, "end": 0.18, "confidence": 0.97}
+    {
+      "word": "My",
+      "start": 0.895,
+      "end": 1.155,
+      "score": 0.898,
+      "interpolated": false
+    },
+    {
+      "word": "favorite",
+      "start": 1.255,
+      "end": 1.696,
+      "score": 0.867,
+      "interpolated": false
+    },
+    {
+      "word": "class",
+      "start": 1.736,
+      "end": 2.036,
+      "score": 0.899,
+      "interpolated": false
+    },
+    {
+      "word": "that",
+      "start": 2.056,
+      "end": 2.256,
+      "score": 0.939,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 2.336,
+      "end": 2.416,
+      "score": 0.994,
+      "interpolated": false
+    },
+    {
+      "word": "took",
+      "start": 2.497,
+      "end": 2.737,
+      "score": 0.91,
+      "interpolated": false
+    },
+    {
+      "word": "in",
+      "start": 2.817,
+      "end": 2.897,
+      "score": 0.99,
+      "interpolated": false
+    },
+    {
+      "word": "college",
+      "start": 2.997,
+      "end": 3.618,
+      "score": 0.869,
+      "interpolated": false
+    },
+    {
+      "word": "was",
+      "start": 3.878,
+      "end": 4.278,
+      "score": 0.825,
+      "interpolated": false
+    },
+    {
+      "word": "this",
+      "start": 4.298,
+      "end": 4.999,
+      "score": 0.889,
+      "interpolated": false
+    },
+    {
+      "word": "machine",
+      "start": 6.56,
+      "end": 6.901,
+      "score": 0.768,
+      "interpolated": false
+    },
+    {
+      "word": "learning",
+      "start": 6.921,
+      "end": 7.241,
+      "score": 0.859,
+      "interpolated": false
+    },
+    {
+      "word": "class,",
+      "start": 7.301,
+      "end": 7.761,
+      "score": 0.893,
+      "interpolated": false
+    },
+    {
+      "word": "um,",
+      "start": 8.542,
+      "end": 8.682,
+      "score": 0.727,
+      "interpolated": false
+    },
+    {
+      "word": "where",
+      "start": 8.742,
+      "end": 9.303,
+      "score": 0.651,
+      "interpolated": false
+    },
+    {
+      "word": "you",
+      "start": 11.145,
+      "end": 11.505,
+      "score": 0.959,
+      "interpolated": false
+    },
+    {
+      "word": "learned",
+      "start": 11.645,
+      "end": 12.005,
+      "score": 0.739,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 12.466,
+      "end": 12.526,
+      "score": 0.928,
+      "interpolated": false
+    },
+    {
+      "word": "lot",
+      "start": 12.606,
+      "end": 12.906,
+      "score": 0.845,
+      "interpolated": false
+    },
+    {
+      "word": "about,",
+      "start": 12.986,
+      "end": 13.347,
+      "score": 0.926,
+      "interpolated": false
+    },
+    {
+      "word": "like,",
+      "start": 13.407,
+      "end": 13.647,
+      "score": 0.895,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 13.927,
+      "end": 14.047,
+      "score": 0.993,
+      "interpolated": false
+    },
+    {
+      "word": "methods",
+      "start": 14.107,
+      "end": 14.688,
+      "score": 0.825,
+      "interpolated": false
+    },
+    {
+      "word": "that",
+      "start": 14.748,
+      "end": 14.928,
+      "score": 0.657,
+      "interpolated": false
+    },
+    {
+      "word": "people,",
+      "start": 14.948,
+      "end": 15.509,
+      "score": 0.849,
+      "interpolated": false
+    },
+    {
+      "word": "um,",
+      "start": 15.989,
+      "end": 16.069,
+      "score": 0.196,
+      "interpolated": false
+    },
+    {
+      "word": "nowadays,",
+      "start": 16.109,
+      "end": 16.89,
+      "score": 0.908,
+      "interpolated": false
+    },
+    {
+      "word": "use,",
+      "start": 17.23,
+      "end": 17.491,
+      "score": 0.876,
+      "interpolated": false
+    },
+    {
+      "word": "such",
+      "start": 18.111,
+      "end": 18.371,
+      "score": 0.902,
+      "interpolated": false
+    },
+    {
+      "word": "as,",
+      "start": 18.672,
+      "end": 18.892,
+      "score": 0.872,
+      "interpolated": false
+    },
+    {
+      "word": "uh,",
+      "start": 18.912,
+      "end": 18.972,
+      "score": 0.333,
+      "interpolated": false
+    },
+    {
+      "word": "Kenya's",
+      "start": 19.753,
+      "end": 20.313,
+      "score": 0.611,
+      "interpolated": false
+    },
+    {
+      "word": "neighbor,",
+      "start": 20.373,
+      "end": 20.874,
+      "score": 0.852,
+      "interpolated": false
+    },
+    {
+      "word": "uh,",
+      "start": 20.894,
+      "end": 21.835,
+      "score": 0.645,
+      "interpolated": false
+    },
+    {
+      "word": "linear",
+      "start": 21.975,
+      "end": 22.355,
+      "score": 0.845,
+      "interpolated": false
+    },
+    {
+      "word": "regression,",
+      "start": 22.375,
+      "end": 23.276,
+      "score": 0.842,
+      "interpolated": false
+    },
+    {
+      "word": "or,",
+      "start": 23.596,
+      "end": 23.957,
+      "score": 0.774,
+      "interpolated": false
+    },
+    {
+      "word": "um,",
+      "start": 24.637,
+      "end": 24.757,
+      "score": 0.704,
+      "interpolated": false
+    },
+    {
+      "word": "random",
+      "start": 24.797,
+      "end": 25.078,
+      "score": 0.633,
+      "interpolated": false
+    },
+    {
+      "word": "forest.",
+      "start": 25.098,
+      "end": 25.678,
+      "score": 0.846,
+      "interpolated": false
+    }
   ],
   "metrics": {
-    "speaking_rate_wpm": 142,
-    "pauses": [{"start": 4.2, "end": 5.1, "duration": 0.9}],
-    "filler_words": [{"word": "um", "time": 7.3}],
-    "pitch_mean_hz": 180,
-    "energy_mean": 0.62
+    "speech_start_s": 0.895,
+    "speech_end_s": 25.678,
+    "speaking_duration_s": 16.616,
+    "rate_mode": "articulation",
+    "speaking_rate_wpm": 144.439,
+    "pauses": [
+      {
+        "start": 4.999,
+        "end": 6.56,
+        "duration": 1.561,
+        "long": true
+      },
+      {
+        "start": 7.761,
+        "end": 8.542,
+        "duration": 0.781,
+        "long": false
+      },
+      {
+        "start": 9.303,
+        "end": 11.145,
+        "duration": 1.842,
+        "long": true
+      },
+      {
+        "start": 12.005,
+        "end": 12.466,
+        "duration": 0.461,
+        "long": false
+      },
+      {
+        "start": 15.509,
+        "end": 15.989,
+        "duration": 0.48,
+        "long": false
+      },
+      {
+        "start": 16.89,
+        "end": 17.23,
+        "duration": 0.34,
+        "long": false
+      },
+      {
+        "start": 17.491,
+        "end": 18.111,
+        "duration": 0.62,
+        "long": false
+      },
+      {
+        "start": 18.371,
+        "end": 18.672,
+        "duration": 0.301,
+        "long": false
+      },
+      {
+        "start": 18.972,
+        "end": 19.753,
+        "duration": 0.781,
+        "long": false
+      },
+      {
+        "start": 23.276,
+        "end": 23.596,
+        "duration": 0.32,
+        "long": false
+      },
+      {
+        "start": 23.957,
+        "end": 24.637,
+        "duration": 0.68,
+        "long": false
+      }
+    ],
+    "pause_count": 11,
+    "long_pause_count": 2,
+    "pitch_mean_hz": 212.921,
+    "pitch_std_semitones": 3.629,
+    "energy_mean_db": 61.165,
+    "filler_words": [
+      {
+        "text": "um,",
+        "start": 8.542,
+        "end": 8.682,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "like,",
+        "start": 13.407,
+        "end": 13.647,
+        "kind": "discourse_marker"
+      },
+      {
+        "text": "um,",
+        "start": 15.989,
+        "end": 16.069,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "uh,",
+        "start": 18.912,
+        "end": 18.972,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "uh,",
+        "start": 20.894,
+        "end": 21.835,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "um,",
+        "start": 24.637,
+        "end": 24.757,
+        "kind": "filled_pause"
+      }
+    ],
+    "filler_count": 6
   },
-  "low_confidence_segments": [{"start": 12.1, "end": 13.0}]
+  "low_confidence_segments": [],
+  "warnings": []
 }

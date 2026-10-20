@@ -1,6 +1,6 @@
 """ASR and audio-feature evaluation (the MS2 "ASR and audio-feature evaluation" deliverable).
 
-In plain terms: for each test clip, compare what our pipeline produced with
+For each test clip, compare what our pipeline produced with
 what a human wrote down by hand, and report how often we got it right.
 
   WER            word error rate of the transcript (lower is better; 0.10 = 10% of words wrong)
@@ -36,7 +36,7 @@ FILLER_TOLERANCE_S = 0.5   # a predicted filler matches a label within this many
 
 def normalize(text: str) -> str:
     """Lowercase and drop punctuation so "Um," and "um" count as the same word.
-    DECIDE: whether numbers are written as digits ("2023") or words in labels.
+    Labels write numbers as digits ("2023"), as Whisper usually does.
     """
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]", " ", text.lower())).strip()
 

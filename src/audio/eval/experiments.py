@@ -1,6 +1,6 @@
 """Experiment runner + log (the MS2 "experiment logs" deliverable for audio).
 
-In plain terms: an experiment = "take saved WhisperX output, run our audio
+An experiment = "take saved WhisperX output, run our audio
 stages with some settings, grade the result against the hand labels, and
 write down everything needed to reproduce it." Every run gets its own
 folder and one line in eval/experiments/index.csv, which is the log you

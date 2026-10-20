@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "01_audio_features.schema.json",
   "title": "Audio features (Part 1: Speech & Audio)",
-  "description": "DRAFT proposal by Person B. Reconcile with the team's frozen schema before use. All times are float seconds from media start (see schemas/README.md).",
+  "description": "Output contract for the audio service (v1.0.0). All times are float seconds from the start of the uploaded media; see templates/README.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "session_id", "duration_s", "transcript", "words", "metrics", "low_confidence_segments", "warnings"],

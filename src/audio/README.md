@@ -1,8 +1,9 @@
-# Audio service (Part 1: Speech & Audio)
+# Audio service
 
-Turns one recorded interview answer (webm/mp4) into one validated JSON of speech
-measurements: transcript with word timings, speaking rate, pauses, filler words,
-pitch and loudness, and spans where the transcription may be unreliable.
+Takes one recorded interview answer (webm/mp4) and returns a JSON of speech measurements:
+the transcript with word timings, speaking rate, pauses, filler words, pitch and loudness, and
+the stretches where the transcription might be unreliable. Every output is checked against
+`templates/01_audio_features.schema.json` before it is written.
 
 ```
 upload ──► s0 prep ──► s1 transcribe ──► s2 timing ──► s4 fillers ──► s3 prosody ──► s5 confidence ──► s6 assemble
@@ -22,187 +23,162 @@ upload ──► s0 prep ──► s1 transcribe ──► s2 timing ──► s
 | Orchestration + API | `app/pipeline.py`, `app/api.py` |
 | Evaluation + experiments | `eval/` |
 
-Output contract: `templates/01_audio_features.schema.json` (repo root). Units, timebase and
-definitions: `templates/README.md`.
-
----
+Units, the shared timebase and the definitions behind each number are in `templates/README.md`.
 
 ## 1. Prerequisites
 
-- **uv** (Python package manager): `curl -LsSf https://astral.sh/uv/install.sh | sh`
-- **ffmpeg** (audio conversion): `brew install ffmpeg` (macOS) or `sudo apt install ffmpeg` (Linux)
-- **Python 3.10 to 3.12** (uv installs it automatically if missing)
-- **Docker Desktop**, only for the container steps in section 5
+- **uv**: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- **ffmpeg**: `brew install ffmpeg` (macOS) or `sudo apt install ffmpeg` (Linux)
+- **Python 3.10–3.12** (uv installs it if missing)
+- **Docker Desktop**, for section 5
+- **DVC** (`uv tool install "dvc[gs]"`) and read access to `gs://ac215_grc`, only for the
+  recordings in sections 4 and 7
 
 ## 2. Set up
 
-All commands in sections 2 to 4 run from this folder:
+Run everything in sections 2–4 and 7 from this folder:
 
 ```bash
 cd src/audio
-deactivate 2>/dev/null   # if another venv is active (e.g. the repo root's), switch it off
-uv sync                  # creates src/audio/.venv from pyproject.toml + uv.lock
+uv sync
 ```
 
-The first `uv sync` downloads torch and WhisperX (a few GB) and takes several minutes.
+The first `uv sync` downloads torch and WhisperX (a few GB). If another virtual environment is
+active, run `deactivate` first.
 
-## 3. Run the tests
+## 3. Tests
 
 ```bash
 uv run pytest
 ```
 
-Expected: **88 passed, 1 skipped** in a few seconds. Test inputs live in `tests/testdata/`
-and are committed, so the suite runs on a fresh clone without `dvc pull`.
-
-The skipped test runs the real WhisperX model on the team's recordings and only runs when
-asked (see section 4 for `$CLIPS`):
+Expected: **89 passed, 1 skipped**, in a few seconds. Test inputs are in `tests/testdata/`, so
+the suite runs on a fresh clone without `dvc pull`. The skipped test runs the real model on
+real recordings and only runs when asked:
 
 ```bash
-RUN_WHISPERX=1 AUDIO_CLIPS_DIR="$CLIPS" uv run pytest tests/test_whisperx_slow.py -s
+RUN_WHISPERX=1 AUDIO_CLIPS_DIR=../../data/clips uv run pytest tests/test_whisperx_slow.py -s
 ```
-
-It prints each clip's transcript, word count, WPM and filler count. The first run downloads
-the Whisper and alignment models.
 
 | Test file | What it checks |
 |---|---|
 | `test_timing.py` | Word cleanup, pauses, speaking rate |
-| `test_fillers_prosody.py` | Filler detection rules, pitch and loudness on a known tone |
-| `test_confidence.py` | Low-confidence spans (s5) |
+| `test_fillers_prosody.py` | Filler rules; pitch and loudness on a known tone |
+| `test_confidence.py` | Low-confidence spans |
 | `test_contract.py` | Output matches the schema; invalid output is rejected |
-| `test_edge_cases.py` | Messy input, empty answers, NaN, reruns, wrong schema folder |
-| `test_pipeline_api.py` | A real webm through the API to a valid JSON (fake s1, so it's fast) |
+| `test_edge_cases.py` | Messy input, empty answers, NaN, reruns, a missing schema |
+| `test_pipeline_api.py` | A real webm through the API to a valid JSON (transcription faked for speed) |
 | `test_experiments.py` | Experiment logging and data-version tracking |
 | `test_whisperx_slow.py` | The real model on real clips (opt-in) |
 
-## 4. Run the service locally
+## 4. Run it locally
 
-**Get the recordings.** They're versioned with DVC (the repo-root `data/` folder, tracked by
-`data.dvc`), not git. From the repo root run `dvc pull`, then set `CLIPS` once per terminal
-to the folder inside `data/` holding the `.webm` files:
+The recordings are tracked with DVC, not git. From the repo root run `dvc pull` once; the clips
+land in `data/clips/`.
 
-```bash
-export CLIPS="$(cd ../../data/<clips folder> && pwd)"
-```
-
-**On one clip, from Python:**
+**One clip, from Python:**
 
 ```bash
 SESSIONS_DIR=./data/sessions uv run python -c "
-import json, os; from app.pipeline import run_pipeline
-print(json.dumps(run_pipeline('long-pause-test', os.environ['CLIPS'] + '/long_pause.webm'), indent=2))"
+import json; from app.pipeline import run_pipeline
+print(json.dumps(run_pipeline('long-pause-test', '../../data/clips/long_pause.webm'), indent=2))"
 ```
 
-Output goes to `src/audio/data/sessions/long-pause-test/` (ignored by git; deliberately
-**not** the repo-root `data/` folder, which DVC tracks):
+Results go to `src/audio/data/sessions/long-pause-test/` (git-ignored, and separate from the
+DVC-tracked `data/` at the repo root):
 
 | File | Contents |
 |---|---|
-| `01_audio_features.json` | The result (the contract other services read) |
+| `01_audio_features.json` | The result other services read |
 | `01_audio_frames.parquet` | Pitch and loudness every 10 ms |
-| `audio_16k.wav` | The converted audio WhisperX heard |
+| `audio_16k.wav` | The converted audio the model heard |
 
-**As an API (how the job queue calls it):**
+**As an API** (the same endpoint `api-service` calls):
 
 ```bash
-SESSIONS_DIR=./data/sessions uv run uvicorn app.api:app --port 8001
+SESSIONS_DIR=./data/sessions uv run uvicorn app.api:app --port 8002
 ```
 
-In a second terminal:
+Then, in a second terminal:
 
 ```bash
-curl localhost:8001/health
-curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
-     -d "{\"session_id\": \"api-test\", \"media_path\": \"$CLIPS/long_pause.webm\"}"
+curl localhost:8002/health
+curl -X POST localhost:8002/analyze -H "Content-Type: application/json" \
+     -d '{"session_id": "api-test", "media_path": "../../data/clips/long_pause.webm"}'
 ```
 
 | Response | Meaning |
 |---|---|
-| `200` | The JSON result (also written to `src/audio/data/sessions/api-test/`) |
-| `422` | Bad input: file missing or no audio track (`detail.stage` is `s0_prep`), or a session id with characters other than letters, numbers, `-` and `_` |
-| `500` | A stage failed; `detail.stage` says which |
+| `200` | The JSON result (also written to `data/sessions/api-test/`) |
+| `422` | Bad input: missing file or no audio track (`detail.stage` is `s0_prep`), or a session id with characters other than letters, numbers, `-` and `_` |
+| `500` | A stage failed; `detail.stage` names it |
 
 ## 5. Run in Docker
 
-*Requires the Dockerfile to end with a `CMD` that starts uvicorn on port 8000.*
+The service is the `audio` entry in the repo's `docker-compose.yml`. From the repo root:
 
 ```bash
-# build (from src/audio)
-docker build -t audio-service .
-
-# run: mount the schema, a sessions folder and the recordings
-docker run --rm -p 8001:8000 \
-  -v "$(pwd)/../../templates:/app/templates:ro" \
-  -v "$(pwd)/data/sessions:/sessions" \
-  -v "$CLIPS:/clips:ro" \
-  -e SCHEMA_DIR=/app/templates -e SESSIONS_DIR=/sessions \
-  audio-service
-```
-
-Then call it the same way, but with the clip's path **inside the container**:
-
-```bash
-curl -X POST localhost:8001/analyze -H "Content-Type: application/json" \
+docker compose up -d --build audio
+curl localhost:8002/health
+curl -X POST localhost:8002/analyze -H "Content-Type: application/json" \
      -d '{"session_id": "docker-test", "media_path": "/clips/long_pause.webm"}'
 ```
+
+Inside the container, the schema is mounted at `/app/templates`, sessions at `/sessions`
+(`./sessions` on your machine) and the recordings at `/clips`. The image installs from
+`uv.lock` (`uv sync --frozen`) and uses CPU-only torch. The first start downloads the Whisper
+and alignment models, which are then kept in the `whisper_cache` volume. To run the whole app
+instead, see the root README (`docker compose up -d --build`).
 
 ## 6. Configuration
 
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
-| `SESSIONS_DIR` | environment variable | `/sessions` | Where session folders are written |
-| `SCHEMA_DIR` | environment variable | nearest `templates/` or `schemas/` folder | Where the audio schema is |
-| `WHISPER_MODEL` | environment variable | `base` | Whisper model size (`base.en`, `small.en`, ...) |
-| `HF_TOKEN` | `.env` file (never committed) | none | Only if WhisperX's voice-activity model asks for it |
-| `pause_min_s`, `long_pause_s`, `rate_mode`, `min_words_for_rate`, filler switches, `low_conf_score` | `app/config.py` | see file | Measurement rules; keep in sync with `templates/README.md` |
+| `SESSIONS_DIR` | env var | `/sessions` | Where session folders are written |
+| `SCHEMA_DIR` | env var | nearest `templates/` folder | Where the schema is |
+| `WHISPER_MODEL` | env var | `base` | Whisper model size (`base.en`, `small.en`, ...) |
+| `HF_TOKEN` | `.env` (never committed) | none | Only if the voice-activity model asks for it |
+| Pause, speaking-rate, filler and confidence rules | `app/config.py` | see file | Keep in sync with `templates/README.md` |
 
-## 7. Experiments and data versioning
+## 7. Experiments
 
-Recordings and their hand labels are versioned with **DVC**: git stores a small `.dvc`
-receipt (with an md5 fingerprint of the data), and the files themselves live in the DVC
-remote. Every experiment records each committed `.dvc` file's md5 and the git commit that
-last changed it, so `git checkout <commit> && dvc pull` recovers the exact data a result
-came from.
+Transcription is the slow step, so `asr_dump.py` runs the model once per setting and saves the
+result; `experiments.py` then scores those saved transcripts against hand labels in seconds and
+logs each run.
 
 ```bash
-# 0. get the data (repo root), and set CLIPS / LABELS for this terminal
-dvc pull
-export CLIPS="$(cd ../../data/<clips folder> && pwd)" LABELS="$(cd ../../data/<labels folder> && pwd)"
-
-# 1. transcribe every clip once per setting (needs WhisperX; Colab or this venv)
-#    (uses the service's model and prompt by default; add --model small.en to compare sizes)
-uv run python eval/asr_dump.py --clips-dir "$CLIPS" --out-dir eval/aligned/base_prompt
-uv run python eval/asr_dump.py --clips-dir "$CLIPS" --out-dir eval/aligned/base_noprompt --no-prompt
-
-# 2. grade against hand labels and log the run (seconds, no GPU)
-uv run python eval/experiments.py run --name prompt   --aligned-dir eval/aligned/base_prompt   --labels-dir "$LABELS"
-uv run python eval/experiments.py run --name noprompt --aligned-dir eval/aligned/base_noprompt --labels-dir "$LABELS"
+uv run python eval/asr_dump.py --clips-dir ../../data/clips --out-dir eval/aligned/base_prompt
+uv run python eval/asr_dump.py --clips-dir ../../data/clips --out-dir eval/aligned/base_noprompt --no-prompt
+uv run python eval/experiments.py run --name prompt   --aligned-dir eval/aligned/base_prompt   --labels-dir eval/labels
+uv run python eval/experiments.py run --name noprompt --aligned-dir eval/aligned/base_noprompt --labels-dir eval/labels
 uv run python eval/experiments.py list
 ```
 
-Label files are named `CLIP.labels.json`. Only `"clip"` is required; any of `"transcript"`,
-`"fillers"`, `"pauses"` left out is reported as not measured. Each run is saved in
-`eval/experiments/{run_id}/` (with `data.json` holding the DVC versions) and summarised in
-`eval/EXPERIMENTS.md`. After adding or changing recordings or labels, run `dvc add` on the
-data folder and commit the updated `.dvc` file before running experiments.
+Labels are in `eval/labels/` (one `CLIP.labels.json` per recording: the transcript as spoken and
+the rough time of each filler). Each run is saved in `eval/experiments/{run_id}/` with its
+settings, library versions, git commit and DVC data version (`data@d75ab114`). Results and next
+steps are written up in `eval/EXPERIMENTS.md`. So far: the disfluency prompt takes filler recall
+from 0% to 73% on our labelled clips, so it stays on in the service.
 
 ## 8. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `VIRTUAL_ENV=... does not match the project environment` | Another venv is active | `deactivate`; harmless either way |
-| `No such file or directory: 'templates/01_audio_features...'` | Schema not found | Run from inside the repo, or set `SCHEMA_DIR` |
-| `StageError: s0_prep: FileNotFoundError` | Clip path is wrong, or `dvc pull` not run | Run `dvc pull`; check `echo $CLIPS`; relative paths start from where you run the command |
-| Experiment says "no committed .dvc files found" | Data not tracked by DVC yet, or the `.dvc` file isn't committed | `dvc add <data folder>`, then commit the `.dvc` file |
-| `StageError: s0_prep: ... '/sessions'` (permission or read-only error) | `SESSIONS_DIR` not set locally, so it tried the container default | Prefix the command with `SESSIONS_DIR=./data/sessions` |
-| VS Code shows import errors for `app...` | Wrong interpreter | Cmd/Ctrl+Shift+P, "Python: Select Interpreter", pick `src/audio/.venv` |
-| `test_experiment_settings_match_the_service` fails | `eval/asr_dump.py` and `s1_transcribe.py` use a different prompt or model | Make them identical, so experiments test what the service runs |
+| `VIRTUAL_ENV=... does not match the project environment` | Another venv is active | `deactivate` (harmless either way) |
+| `No such file or directory: 'templates/01_audio_features...'` | Schema not found | Run inside the repo, or set `SCHEMA_DIR` |
+| `StageError: s0_prep: FileNotFoundError` | Wrong clip path, or `dvc pull` not run | Run `dvc pull`; relative paths start from where you run the command |
+| `StageError: s0_prep: ... '/sessions'` | `SESSIONS_DIR` not set locally | Prefix the command with `SESSIONS_DIR=./data/sessions` |
+| Long `torchcodec is not installed correctly` warning | pyannote looks for its own audio decoder | Harmless: audio is decoded with ffmpeg instead |
+| VS Code import errors for `app...` | Wrong interpreter | "Python: Select Interpreter" → `src/audio/.venv` |
+| `test_experiment_settings_match_the_service` fails | `eval/asr_dump.py` and `s1_transcribe.py` use a different prompt or model | Make them match, so experiments test what the service runs |
 
 ## 9. Known limitations
 
-- Filler detection matches words in the transcript, so it misses "um"s that Whisper leaves out.
-- Each word's `score` is the alignment model's match score, not Whisper's confidence that the word is correct.
-- A pause next to a word that couldn't be aligned (often a number) is hidden, because that word's time is estimated across the gap.
-- Loudness (dB) depends on the microphone, so compare within one recording, not between users.
+- Filler detection reads the transcript, so it misses fillers Whisper leaves out (recall 0.73
+  with the prompt on our clips).
+- A word's `score` is the alignment model's match score, not Whisper's confidence that the word
+  is right.
+- A pause next to a word that couldn't be aligned (often a number) is hidden, because that word's
+  timing is estimated across the gap.
+- Loudness (dB) depends on the microphone: compare within a recording, not between users.
 - The model runs on CPU, which is slow for long recordings.

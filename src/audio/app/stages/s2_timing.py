@@ -1,6 +1,6 @@
 """Stage 2 - timing: clean word timestamps, find pauses, compute speaking rate.
 
-In plain terms: WhisperX tells us when each word starts and ends. A pause is
+WhisperX tells us when each word starts and ends. A pause is
 the silence between one word ending and the next one starting. Speaking rate
 is how many words per minute the person said.
 
@@ -9,7 +9,7 @@ Input:  WhisperX aligned segments (list of dicts with "words").
         audio offset from s0 before calling this stage).
 Output: TimingResult (clean words, pauses, WPM, warnings).
 
-Speaking-rate definition (DECIDE as a team, then keep this docstring in sync):
+Speaking-rate definition:
   - "speech" rate       = words / (last word end - first word start) * 60
                           -> includes pauses; reflects overall pacing.
   - "articulation" rate = words / (that same span - total pause time) * 60

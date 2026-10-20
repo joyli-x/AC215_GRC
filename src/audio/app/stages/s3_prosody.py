@@ -1,6 +1,6 @@
 """Stage 3 - prosody: pitch and loudness from the audio signal.
 
-In plain terms: WhisperX only knows *what* was said. This stage measures
+WhisperX only knows *what* was said. This stage measures
 *how* it sounded: how high or low the voice was (pitch, in Hz), how much it
 moved up and down (pitch variation, in semitones; low = monotone), and how
 loud it was (intensity, in dB). It reads the same audio_16k.wav that WhisperX
