@@ -3,8 +3,6 @@
 Order: s0 prep -> s1 transcribe -> (shift to media time) -> s2 timing
        -> s4 fillers -> s3 prosody -> s5 confidence -> s6 assemble + write
 
-Owners: Person A = s0, s1, s5 and this orchestration file.
-        Person B = s2, s3, s4, s6.
 All stages are real. Output is validated against the frozen audio schema
 in s6 before it is written.
 """

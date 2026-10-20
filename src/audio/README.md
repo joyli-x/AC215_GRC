@@ -10,17 +10,17 @@ upload ──► s0 prep ──► s1 transcribe ──► s2 timing ──► s
            16 kHz wav  alignment         WPM           like ...       loudness        spans              write JSON
 ```
 
-| Stage | File | Owner |
-|---|---|---|
-| s0 prep | `app/stages/s0_prep.py` | Person A |
-| s1 transcribe | `app/stages/s1_transcribe.py` | Person A |
-| s2 timing | `app/stages/s2_timing.py` | Person B |
-| s3 prosody | `app/stages/s3_prosody.py` | Person B |
-| s4 fillers | `app/stages/s4_fillers.py` | Person B |
-| s5 confidence | `app/stages/s5_confidence.py` | Person A |
-| s6 assemble | `app/stages/s6_assemble.py` | Person B |
-| Orchestration + API | `app/pipeline.py`, `app/api.py` | Person A |
-| Evaluation + experiments | `eval/` | Person B |
+| Stage | File |
+|---|---|
+| s0 prep | `app/stages/s0_prep.py` |
+| s1 transcribe | `app/stages/s1_transcribe.py` |
+| s2 timing | `app/stages/s2_timing.py` |
+| s3 prosody | `app/stages/s3_prosody.py` |
+| s4 fillers | `app/stages/s4_fillers.py` |
+| s5 confidence | `app/stages/s5_confidence.py` |
+| s6 assemble | `app/stages/s6_assemble.py` |
+| Orchestration + API | `app/pipeline.py`, `app/api.py` |
+| Evaluation + experiments | `eval/` |
 
 Output contract: `templates/01_audio_features.schema.json` (repo root). Units, timebase and
 definitions: `templates/README.md`.

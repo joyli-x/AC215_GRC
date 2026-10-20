@@ -1,8 +1,7 @@
 """Contract tests: inputs in -> JSON out that matches the frozen schema.
 
-These run Person B's stages on the fake WhisperX fixture. Once Person A's
-container works, add a test that runs the whole pipeline on a real clip
-is in test_whisperx_slow.py (opt-in, since it loads WhisperX).
+These run s2-s6 on the fake WhisperX fixture. The test that runs the whole
+pipeline on a real clip is in test_whisperx_slow.py (opt-in, since it loads WhisperX).
 """
 import json
 

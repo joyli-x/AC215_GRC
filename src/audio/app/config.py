@@ -1,10 +1,8 @@
 """Tunable settings for the audio service.
 
-Person B's section covers timing (s2), prosody (s3), fillers (s4), and
-assembly (s6). Person A adds model/ASR settings in their own section.
-
-Every value marked DECIDE is a team decision. Once decided, record the final
-value in schemas/README.md so the evaluator and frontend read outputs the same way.
+Grouped by stage: timing (s2), prosody (s3), fillers (s4), confidence (s5).
+When a value changes, update templates/README.md too, so the evaluator and
+frontend read the outputs the same way.
 """
 from __future__ import annotations
 
@@ -47,11 +45,11 @@ class AudioConfig:
     schema_dir: Path = field(default_factory=_default_schema_dir)
 
     # --- s2 timing ---
-    pause_min_s: float = 0.3            # DECIDE: shortest gap that counts as a pause
-    long_pause_s: float = 1.5           # DECIDE: gaps at least this long are flagged long=True
-    rate_mode: RateMode = "articulation"           # DECIDE: "speech" (includes pauses) or "articulation" (excludes them)
+    pause_min_s: float = 0.3            # shortest gap that counts as a pause
+    long_pause_s: float = 1.5           # gaps at least this long are flagged long=True
+    rate_mode: RateMode = "articulation"           # "speech" (includes pauses) or "articulation" (excludes them)
     unaligned_warn_ratio: float = 0.05  # warn if more than 5% of words had to be interpolated
-    min_words_for_rate: int = 5         # DECIDE: below this, WPM is null (1 word in 0.3 s is not "200 WPM")
+    min_words_for_rate: int = 5         # below this, WPM is null (1 word in 0.3 s is not "200 WPM")
 
     # --- s3 prosody ---
     pitch_floor_hz: float = 75.0        # Praat's usual adult-speech range
@@ -60,11 +58,11 @@ class AudioConfig:
     min_voiced_ratio: float = 0.10      # warn if under 10% of speech frames are voiced
 
     # --- s4 fillers ---
-    count_discourse_markers: bool = True  # DECIDE: count "like", "you know", "I mean"?
+    count_discourse_markers: bool = True  # count "like", "you know", "I mean"?
     markers_require_context: bool = True  # apply MARKER_RULES in s4 (False = count every like/so/well)
 
-    # --- s5 confidence (Person A owns this stage) ---
-    low_conf_score: float = 0.5           # DECIDE with Person A
+    # --- s5 confidence ---
+    low_conf_score: float = 0.5           # words below this alignment score are flagged as unclear
 
 
 CONFIG = AudioConfig()

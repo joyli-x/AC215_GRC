@@ -212,7 +212,7 @@ def predict_clip(aligned_path: Path, cfg: AudioConfig, out_dir: Path) -> dict:
         prosody = s3_prosody.extract(wav, cfg, offset_s=aligned.get("audio_offset_s", 0.0),
                                      speech_bounds=bounds)
 
-    # low_confidence_segments come from Person A's s5; not graded here.
+    # low_confidence_segments come from s5; not graded here.
     data = s6_assemble.build(clip, aligned["duration_s"], timing, fillers, prosody, [], config=cfg)
     s6_assemble.write(data, out_dir / clip)
     return data

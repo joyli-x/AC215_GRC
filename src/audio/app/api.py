@@ -1,6 +1,6 @@
-"""HTTP entry point for the audio service (Person A).
+"""HTTP entry point for the audio service.
 
-Person 5's job queue calls POST /analyze with a session id and the path of
+The api-service calls POST /analyze with a session id and the path of
 the uploaded recording in shared storage. Interface: schemas/README.md section 6.
 """
 import logging

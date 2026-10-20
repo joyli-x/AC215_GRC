@@ -1,4 +1,4 @@
-"""Tests for Person A's s5: flag unclear words and merge neighbours into spans."""
+"""Tests for s5: flag unclear words and merge neighbours into spans."""
 from app.config import AudioConfig
 from app.models import Word
 from app.stages import s5_confidence

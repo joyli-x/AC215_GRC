@@ -5,7 +5,7 @@ the silence between one word ending and the next one starting. Speaking rate
 is how many words per minute the person said.
 
 Input:  WhisperX aligned segments (list of dicts with "words").
-        Times must already be in media time (Person A's pipeline adds the
+        Times must already be in media time (the pipeline adds the
         audio offset from s0 before calling this stage).
 Output: TimingResult (clean words, pauses, WPM, warnings).
 
@@ -143,7 +143,7 @@ def speaking_rate(
 
 
 def run(segments: list[dict], config: AudioConfig = CONFIG) -> TimingResult:
-    """Entry point Person A's pipeline calls."""
+    """Entry point the pipeline calls."""
     words = normalize_words(segments)
     pauses = find_pauses(words, config.pause_min_s, config.long_pause_s)
     wpm, duration, s_start, s_end = speaking_rate(words, pauses, config.rate_mode)

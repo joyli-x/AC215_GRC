@@ -6,7 +6,7 @@ each one happened.
 
 KNOWN LIMITATION (state this in the README and slides): Whisper tends to
 delete disfluencies, so this only finds the fillers that survived
-transcription. Person A's disfluency initial_prompt helps, but recall will
+transcription. The disfluency initial_prompt in s1 helps, but recall will
 still be well below 100%. Measure it with eval/audio_eval.py. Options (b)
 dedicated disfluency model and (c) acoustic detection are future work.
 
