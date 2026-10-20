@@ -1,9 +1,0 @@
-whisperx
-fastapi
-uvicorn[standard]
-praat-parselmouth
-numpy
-pandas
-pyarrow
-pydantic
-jsonschema

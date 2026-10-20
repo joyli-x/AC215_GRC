@@ -1,0 +1,13 @@
+{
+  "python": "3.12.14",
+  "packages": {
+    "praat-parselmouth": "0.4.7",
+    "numpy": "2.5.4",
+    "pandas": "3.0.6",
+    "pydantic": "2.14.1",
+    "jsonschema": "4.26.0",
+    "jiwer": "4.0.0"
+  },
+  "git_commit": "2fd874e6f6b3109af8db850e39d065d61ea3b238",
+  "git_dirty": true
+}

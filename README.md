@@ -114,7 +114,7 @@ questions → reranked result), with the prompts and raw model responses.
 | `interview-rag` | Question bank, 1,000 human-written questions (UC Berkeley, Beatview, Division50) | `src/interview-rag/data/MANIFEST.json`: `questions-v1`, hash `b4a0781473baaa94`. The loader writes this into the ChromaDB collection, and every `/questions` response reports it. |
 | `interview-rag` | Models | `gemini-embedding-001` (768-d) for embeddings, `gemini-2.5-flash` for profile, rerank and grading |
 | `audio` | Labeled evaluation clips | DVC: `data.dvc` in git, files in `gs://ac215_grc` (`dvc pull`). Each experiment run records the `.dvc` md5 (`src/audio/eval/EXPERIMENTS.md`). |
-| `audio` | Models | Whisper `small.en` via WhisperX, wav2vec2 alignment, Praat (pinned in `src/audio/uv.lock`) |
+| `audio` | Models | Whisper `base` via WhisperX, wav2vec2 alignment, Praat (pinned in `src/audio/uv.lock`) |
 | `visual` | Model | MediaPipe `face_landmarker` float16 v1, downloaded at image build time |
 | `api-service` | none | — |
 

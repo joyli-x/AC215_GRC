@@ -1,0 +1,13 @@
+{
+  "run_id": "2026-10-20_171837_noprompt",
+  "name": "noprompt",
+  "description": "base, no prompt",
+  "n_clips": 2,
+  "n_failed": 0,
+  "wer": 0.2712,
+  "pause_precision": null,
+  "pause_recall": null,
+  "filler_precision": null,
+  "filler_recall": 0.0,
+  "mean_wpm": 119.8
+}

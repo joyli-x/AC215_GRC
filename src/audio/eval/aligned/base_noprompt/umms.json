@@ -1,0 +1,93 @@
+{
+  "clip": "umms",
+  "duration_s": 14.49,
+  "audio_offset_s": 0.233,
+  "segments": [
+    {
+      "start": 1.171,
+      "end": 14.003,
+      "text": " My favorite class is machine learning operations because Pablo is my favorite professor.",
+      "words": [
+        {
+          "word": "My",
+          "start": 1.171,
+          "end": 1.331,
+          "score": 0.984
+        },
+        {
+          "word": "favorite",
+          "start": 1.391,
+          "end": 1.731,
+          "score": 0.866
+        },
+        {
+          "word": "class",
+          "start": 1.791,
+          "end": 3.973,
+          "score": 0.774
+        },
+        {
+          "word": "is",
+          "start": 3.993,
+          "end": 4.033,
+          "score": 0.0
+        },
+        {
+          "word": "machine",
+          "start": 8.257,
+          "end": 8.638,
+          "score": 0.849
+        },
+        {
+          "word": "learning",
+          "start": 8.658,
+          "end": 8.938,
+          "score": 0.772
+        },
+        {
+          "word": "operations",
+          "start": 9.018,
+          "end": 9.859,
+          "score": 0.776
+        },
+        {
+          "word": "because",
+          "start": 10.099,
+          "end": 10.82,
+          "score": 0.78
+        },
+        {
+          "word": "Pablo",
+          "start": 12.161,
+          "end": 12.622,
+          "score": 0.757
+        },
+        {
+          "word": "is",
+          "start": 12.682,
+          "end": 12.782,
+          "score": 0.751
+        },
+        {
+          "word": "my",
+          "start": 12.822,
+          "end": 12.982,
+          "score": 0.853
+        },
+        {
+          "word": "favorite",
+          "start": 13.062,
+          "end": 13.442,
+          "score": 0.827
+        },
+        {
+          "word": "professor.",
+          "start": 13.462,
+          "end": 14.003,
+          "score": 0.867
+        }
+      ],
+      "avg_logprob": -0.25003317594528196
+    }
+  ]
+}
