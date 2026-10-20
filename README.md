@@ -129,8 +129,10 @@ cd src/visual        && uv run test.py <short_clip.mp4> --model models/face_land
 
 ## Known issues
 
-- **Apple Silicon Macs:** `docker compose up --build` fails on `audio`, because `torchcodec==0.7.0` in
-  `src/audio/uv.lock` has no Linux ARM wheel. Intel machines and cloud VMs build fine. Fix in progress.
+- **Apple Silicon Macs:** `torchcodec` 0.7.0 (the one that matches torch 2.8) has no Linux ARM wheel, so
+  `src/audio/pyproject.toml` takes 0.17 on Linux ARM only. The audio service does not use torchcodec
+  directly (ffmpeg decodes the audio); it is only a pyannote dependency.
+- The audio image needs about 4 GB of free Docker disk space to build.
 - Without the key file and `.env`, question selection and grading fail. Audio and visual still work.
 - `postgres` is defined in compose for later milestones (learner history). Nothing uses it yet.
 
