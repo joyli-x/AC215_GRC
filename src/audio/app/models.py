@@ -48,7 +48,7 @@ class LowConfidenceSegment(_Strict):
     start: float
     end: float
     text: str
-    reason: str  # Person A defines the values, e.g. "low_alignment_score", "unaligned"
+    reason: str  # e.g. "low_alignment_score", "unaligned"
 
 
 class PipelineWarning(_Strict):

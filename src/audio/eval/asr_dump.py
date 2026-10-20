@@ -5,7 +5,7 @@ ASR setting (e.g. "small.en with the um/uh prompt") and save the output.
 Experiments then re-use these saved files, so trying a different pause
 threshold takes seconds instead of re-running Whisper.
 
-Runs anywhere WhisperX is installed: Google Colab (GPU), Person A's
+Runs anywhere WhisperX is installed: Google Colab (GPU), the audio service's
 container, or a laptop (CPU, slower). Needs ffmpeg/ffprobe.
 
 Usage:

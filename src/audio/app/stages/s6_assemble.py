@@ -6,7 +6,7 @@ if anything is wrong. Failing loudly here is the point: a broken file caught
 now is much easier to fix than a confusing error in the evaluator later.
 
 Input:  results from s2 (timing), s3 (prosody, may be None if it failed),
-        s4 (fillers), s5 (low-confidence spans, from Person A).
+        s4 (fillers), s5 (low-confidence spans).
 Output: dict matching 01_audio_features.schema.json, written atomically to
         sessions/{session_id}/01_audio_features.json.
 """

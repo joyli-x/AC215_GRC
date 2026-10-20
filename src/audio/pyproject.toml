@@ -1,17 +1,16 @@
-# PROPOSAL for Person A to review: replaces requirements.txt (rubric: pyproject.toml + uv per container).
 # After editing, run `uv lock` in this folder and commit the generated uv.lock (exact versions).
 [project]
 name = "audio-service"
 version = "0.1.0"
 requires-python = ">=3.10,<3.13"
 dependencies = [
-    # Person A: transcription + API
+    # transcription + API
     "whisperx",
     "torch",
     "torchaudio",
     "fastapi",
     "uvicorn[standard]",
-    # Person B: measuring + packaging
+    # measuring + packaging
     "praat-parselmouth",
     "numpy",
     "pandas",
