@@ -1,0 +1,269 @@
+{
+    "candidate_profile": {
+        "gaps_to_probe": [
+            "Lack of explicit LLM expertise and experience with advanced LLM/ML modeling techniques mentioned in the job description.",
+            "Limited demonstrated experience in deploying production-level LLM/ML models and related MLOps practices.",
+            "Does not meet the 2+ years of relevant industry experience or the Master's/PhD degree requirement.",
+            "Experience in building and scaling scientific solutions for large-scale platforms.",
+            "Demonstrated ability to navigate and thrive in ambiguous problem spaces.",
+            "Experience with observation causal inference."
+        ],
+        "industry": "Technology",
+        "job_tasks": [
+            "Implement advanced techniques to automate LLM evaluation",
+            "Scale high-quality synthetic dataset curation for LLM training and evaluation",
+            "Build LLM/ML models to understand customer issues and identify improvements",
+            "Build personalization models to offer differentiated experiences and maximize business impact",
+            "Identify high-impact business opportunities through data exploration and model prototyping",
+            "Analyze structured and unstructured data to uncover insights and craft actionable proposals",
+            "Build and deploy production LLM/ML models",
+            "Collaborate with Product, Design, Engineering, Operations, and Analytics partners",
+            "Communicate learnings to leaders and stakeholders to drive data-driven decision-making",
+            "Strategically scale and evolve data science capabilities within the domain"
+        ],
+        "keywords": [
+            "Data Scientist",
+            "LLM",
+            "ML",
+            "Algorithms",
+            "Community Support",
+            "Python",
+            "SQL",
+            "A/B testing",
+            "Forecasting",
+            "NLP",
+            "Data analysis",
+            "Model building",
+            "Production deployment",
+            "Cross-functional collaboration",
+            "Communication",
+            "Impact"
+        ],
+        "resume_anchors": [
+            {
+                "evidence": "Analyzed an A/B test for a delivery-fee discount, automated weekly operations reports with Python and SQL, built a customer churn dashboard in Looker, wrote dbt models, and presented findings to leadership.",
+                "skills": [
+                    "A/B testing",
+                    "SQL",
+                    "Python",
+                    "Looker",
+                    "dbt",
+                    "Data analysis",
+                    "Communication"
+                ],
+                "title": "Brightpath Grocery - Data Analyst Intern"
+            },
+            {
+                "evidence": "Managed a weekly appointment no-show report using SQL and Tableau, identified and corrected data errors, implemented reconciliation checks, built a logistic regression model (AUC 0.74) for patient reminder calls, and cleaned 300K appointment records.",
+                "skills": [
+                    "SQL",
+                    "Tableau",
+                    "Data cleaning",
+                    "Data validation",
+                    "Logistic regression",
+                    "Data analysis"
+                ],
+                "title": "Cedar Health Network - Analytics Intern"
+            },
+            {
+                "evidence": "Forecasted daily meal counts using historical data and academic calendar, set up a shared model evaluation script, and developed a gradient-boosted model that reduced forecast error from 18% to 11%.",
+                "skills": [
+                    "Time-series forecasting",
+                    "Gradient boosting",
+                    "Model evaluation",
+                    "Collaboration"
+                ],
+                "title": "Dining Hall Demand Forecasting - Data Science Practicum"
+            },
+            {
+                "evidence": "Developed a Streamlit application that grouped 12K anonymized course reviews into topics using sentence embeddings, added search and filter functionalities, and was used by approximately 300 students.",
+                "skills": [
+                    "Streamlit",
+                    "Sentence embeddings",
+                    "NLP",
+                    "App development",
+                    "Data visualization"
+                ],
+                "title": "Course Review Explorer - Personal project"
+            }
+        ],
+        "role_families": [
+            "data_scientist"
+        ],
+        "seniority": "entry",
+        "target_role_title": "Data Scientist - Algorithms, Community Support",
+        "top_competencies": [
+            "Deep technical fluency in LLM/ML",
+            "Bias toward action and impact",
+            "Comfort with ambiguity",
+            "Building scalable, scientific solutions",
+            "Translating business problems into scientific formulations",
+            "Strong communication to varying technical levels",
+            "Project management",
+            "Cross-functional collaboration",
+            "Product-oriented mindset",
+            "Strategic thinking for evolving data science capabilities"
+        ]
+    },
+    "coverage_summary": "The selected questions cover key data science competencies including end-to-end project execution, problem framing, business impact, and statistical rigor (specifically causal inference). They allow for deep dives into past experiences, address a specific gap in causal inference, and probe the candidate's practical judgment and product-oriented thinking. All selected questions are role-match=true, behavioral or role_experience types, and avoid near-duplicates.",
+    "data_persisted": false,
+    "models": {
+        "embedding": "gemini-embedding-001",
+        "generation": "gemini-2.5-flash"
+    },
+    "questions": [
+        {
+            "competencies": [
+                "problem_framing_and_business_impact"
+            ],
+            "follow_up_probes": [
+                "What was the simplest approach you considered, and why did you go beyond it?"
+            ],
+            "question_id": "beatview_3c2614c2cfc3",
+            "question_text": "Walk me through a data science project from the original business question to what happened after it was delivered. What was your part?",
+            "question_type": "resume_deep_dive",
+            "retrieval_score": 0.68937,
+            "role_families": [
+                "data_scientist"
+            ],
+            "role_match": true,
+            "selection_reason": "This 'resume_deep_dive' question is excellent for understanding the candidate's end-to-end project ownership, problem-solving approach, and impact. It directly probes competencies like 'Bias toward action and impact', 'Building scalable, scientific solutions', and 'Project management'.",
+            "semantic_score": 0.68332,
+            "seniority": [
+                "entry",
+                "mid",
+                "senior",
+                "manager"
+            ],
+            "source_group": "Problem framing and business impact",
+            "source_name": "Beatview role interview kit",
+            "source_role": "data scientist",
+            "source_type": "beatview_role_csv",
+            "source_url": "https://beatview.ai/interview-questions/data-scientist",
+            "strong_answer_signals": [
+                "A clear business question, a baseline to beat, their own decisions on data and method, and a measurable result or decision that followed."
+            ],
+            "target_resume_anchor": "Dining Hall Demand Forecasting - Data Science Practicum",
+            "why_ask": "Establishes what the candidate owned and whether the work changed anything."
+        },
+        {
+            "competencies": [
+                "problem_framing_and_business_impact"
+            ],
+            "follow_up_probes": [
+                "What was your individual contribution?",
+                "What measurable result did your actions produce?",
+                "What did you learn, and what would you do differently now?"
+            ],
+            "question_id": "beatview_0ccf0a8744a5",
+            "question_text": "A manager asks you to \u201cuse machine learning to reduce customer churn.\u201d What do you ask before you touch any data?",
+            "question_type": "role_experience",
+            "retrieval_score": 0.68982,
+            "role_families": [
+                "data_scientist"
+            ],
+            "role_match": true,
+            "selection_reason": "This 'role_experience' question assesses the candidate's ability to translate business problems into scientific formulations and their product-oriented mindset. It helps understand how they define success and scope before diving into technical work.",
+            "semantic_score": 0.68404,
+            "seniority": [
+                "entry",
+                "mid",
+                "senior",
+                "manager"
+            ],
+            "source_group": "Problem framing and business impact",
+            "source_name": "Beatview role interview kit",
+            "source_role": "data scientist",
+            "source_type": "beatview_role_csv",
+            "source_url": "https://beatview.ai/interview-questions/data-scientist",
+            "strong_answer_signals": [
+                "Questions about how churn is defined, what action the business can take for at-risk customers, how success will be measured and whether a simple rule might be enough."
+            ],
+            "target_resume_anchor": "Brightpath Grocery - Data Analyst Intern (specifically the customer churn dashboard)",
+            "why_ask": "Tests whether the candidate frames the problem before picking a technique."
+        },
+        {
+            "competencies": [
+                "statistics_and_experimentation"
+            ],
+            "follow_up_probes": [
+                "What was your individual contribution?",
+                "What measurable result did your actions produce?",
+                "What did you learn, and what would you do differently now?"
+            ],
+            "question_id": "beatview_128b541b27f4",
+            "question_text": "When a randomized test isn\u2019t possible, how do you estimate the effect of a change?",
+            "question_type": "role_experience",
+            "retrieval_score": 0.66965,
+            "role_families": [
+                "data_scientist"
+            ],
+            "role_match": true,
+            "selection_reason": "This 'role_experience' question directly addresses a noted gap in the candidate's profile regarding 'Experience with observation causal inference'. It probes their advanced statistical thinking and scientific rigor beyond simple A/B testing.",
+            "semantic_score": 0.65844,
+            "seniority": [
+                "entry",
+                "mid",
+                "senior",
+                "manager"
+            ],
+            "source_group": "Statistics and experimentation",
+            "source_name": "Beatview role interview kit",
+            "source_role": "data scientist",
+            "source_type": "beatview_role_csv",
+            "source_url": "https://beatview.ai/interview-questions/data-scientist",
+            "strong_answer_signals": [
+                "Approaches such as comparison groups, matching or difference-in-differences, explained along with their assumptions and limits rather than presented as proof."
+            ],
+            "target_resume_anchor": "",
+            "why_ask": "Many business questions can\u2019t be answered with a clean experiment."
+        },
+        {
+            "competencies": [
+                "problem_framing_and_business_impact"
+            ],
+            "follow_up_probes": [
+                "What was your individual contribution?",
+                "What measurable result did your actions produce?",
+                "What did you learn, and what would you do differently now?"
+            ],
+            "question_id": "beatview_9ecdd736c3b7",
+            "question_text": "Tell me about a time you recommended against building a model, or replaced one with something simpler.",
+            "question_type": "behavioral",
+            "retrieval_score": 0.67293,
+            "role_families": [
+                "data_scientist"
+            ],
+            "role_match": true,
+            "selection_reason": "This 'behavioral' question evaluates the candidate's practical judgment, bias toward action, and ability to avoid over-engineering. It assesses their 'Comfort with ambiguity' and 'Product-oriented mindset' by prioritizing business impact over model complexity.",
+            "semantic_score": 0.65681,
+            "seniority": [
+                "entry",
+                "mid",
+                "senior",
+                "manager"
+            ],
+            "source_group": "Problem framing and business impact",
+            "source_name": "Beatview role interview kit",
+            "source_role": "data scientist",
+            "source_type": "beatview_role_csv",
+            "source_url": "https://beatview.ai/interview-questions/data-scientist",
+            "strong_answer_signals": [
+                "A specific case where a rule, a report or a heuristic met the need, with the reasoning and how the stakeholder responded."
+            ],
+            "target_resume_anchor": "",
+            "why_ask": "Shows judgment and a focus on value over technique."
+        }
+    ],
+    "retrieval": {
+        "candidate_count": 20,
+        "hard_role_filter": true,
+        "vector_db": {
+            "backend": "chromadb",
+            "collection": "interview-questions-v1",
+            "count": 1000,
+            "data_hash": "b4a0781473baaa94",
+            "data_version": "questions-v1"
+        }
+    }
+}

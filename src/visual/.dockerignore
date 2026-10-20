@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+models/
+debug_out/
+outputs/
+*.mp4
+*.webm
+*.mov
