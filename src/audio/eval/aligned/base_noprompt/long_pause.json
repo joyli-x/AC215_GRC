@@ -1,0 +1,237 @@
+{
+  "clip": "long_pause",
+  "duration_s": 26.61,
+  "audio_offset_s": 0.065,
+  "segments": [
+    {
+      "start": 0.895,
+      "end": 25.678,
+      "text": " My favorite class that I took in college was this machine learning class, where you learned a lot about like the methods that people are now in use, such as Kenya's neighbor, linear regression, or random forest.",
+      "words": [
+        {
+          "word": "My",
+          "start": 0.895,
+          "end": 1.155,
+          "score": 0.898
+        },
+        {
+          "word": "favorite",
+          "start": 1.255,
+          "end": 1.696,
+          "score": 0.867
+        },
+        {
+          "word": "class",
+          "start": 1.736,
+          "end": 2.036,
+          "score": 0.899
+        },
+        {
+          "word": "that",
+          "start": 2.056,
+          "end": 2.256,
+          "score": 0.939
+        },
+        {
+          "word": "I",
+          "start": 2.336,
+          "end": 2.416,
+          "score": 0.994
+        },
+        {
+          "word": "took",
+          "start": 2.497,
+          "end": 2.737,
+          "score": 0.91
+        },
+        {
+          "word": "in",
+          "start": 2.817,
+          "end": 2.897,
+          "score": 0.99
+        },
+        {
+          "word": "college",
+          "start": 2.997,
+          "end": 3.618,
+          "score": 0.869
+        },
+        {
+          "word": "was",
+          "start": 3.878,
+          "end": 4.278,
+          "score": 0.825
+        },
+        {
+          "word": "this",
+          "start": 4.298,
+          "end": 4.999,
+          "score": 0.889
+        },
+        {
+          "word": "machine",
+          "start": 6.56,
+          "end": 6.901,
+          "score": 0.768
+        },
+        {
+          "word": "learning",
+          "start": 6.921,
+          "end": 7.241,
+          "score": 0.859
+        },
+        {
+          "word": "class,",
+          "start": 7.301,
+          "end": 7.761,
+          "score": 0.893
+        },
+        {
+          "word": "where",
+          "start": 8.742,
+          "end": 9.303,
+          "score": 0.651
+        },
+        {
+          "word": "you",
+          "start": 11.145,
+          "end": 11.505,
+          "score": 0.959
+        },
+        {
+          "word": "learned",
+          "start": 11.645,
+          "end": 12.005,
+          "score": 0.739
+        },
+        {
+          "word": "a",
+          "start": 12.466,
+          "end": 12.526,
+          "score": 0.928
+        },
+        {
+          "word": "lot",
+          "start": 12.606,
+          "end": 12.906,
+          "score": 0.845
+        },
+        {
+          "word": "about",
+          "start": 12.986,
+          "end": 13.347,
+          "score": 0.916
+        },
+        {
+          "word": "like",
+          "start": 13.407,
+          "end": 13.647,
+          "score": 0.873
+        },
+        {
+          "word": "the",
+          "start": 13.927,
+          "end": 14.047,
+          "score": 0.993
+        },
+        {
+          "word": "methods",
+          "start": 14.107,
+          "end": 14.688,
+          "score": 0.825
+        },
+        {
+          "word": "that",
+          "start": 14.748,
+          "end": 14.928,
+          "score": 0.657
+        },
+        {
+          "word": "people",
+          "start": 14.948,
+          "end": 15.509,
+          "score": 0.716
+        },
+        {
+          "word": "are",
+          "start": 15.989,
+          "end": 16.069,
+          "score": 0.244
+        },
+        {
+          "word": "now",
+          "start": 16.109,
+          "end": 16.45,
+          "score": 0.894
+        },
+        {
+          "word": "in",
+          "start": 16.61,
+          "end": 16.89,
+          "score": 0.607
+        },
+        {
+          "word": "use,",
+          "start": 17.23,
+          "end": 17.491,
+          "score": 0.876
+        },
+        {
+          "word": "such",
+          "start": 18.111,
+          "end": 18.371,
+          "score": 0.902
+        },
+        {
+          "word": "as",
+          "start": 18.672,
+          "end": 18.892,
+          "score": 0.746
+        },
+        {
+          "word": "Kenya's",
+          "start": 18.912,
+          "end": 20.313,
+          "score": 0.39
+        },
+        {
+          "word": "neighbor,",
+          "start": 20.373,
+          "end": 20.894,
+          "score": 0.838
+        },
+        {
+          "word": "linear",
+          "start": 21.975,
+          "end": 22.355,
+          "score": 0.845
+        },
+        {
+          "word": "regression,",
+          "start": 22.375,
+          "end": 23.276,
+          "score": 0.842
+        },
+        {
+          "word": "or",
+          "start": 23.596,
+          "end": 23.917,
+          "score": 0.691
+        },
+        {
+          "word": "random",
+          "start": 23.937,
+          "end": 25.078,
+          "score": 0.62
+        },
+        {
+          "word": "forest.",
+          "start": 25.098,
+          "end": 25.678,
+          "score": 0.846
+        }
+      ],
+      "avg_logprob": -0.2682336487553336
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "run_id": "2026-10-20_171837_prompt",
+  "name": "prompt",
+  "description": "base, disfluency prompt (what the service runs)",
+  "n_clips": 2,
+  "n_failed": 0,
+  "wer": 0.1525,
+  "pause_precision": null,
+  "pause_recall": null,
+  "filler_precision": 0.8889,
+  "filler_recall": 0.7273,
+  "mean_wpm": 141.5
+}

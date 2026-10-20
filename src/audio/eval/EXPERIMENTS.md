@@ -1,58 +1,98 @@
 # Audio baseline: experiments log
 
-The machine-written log is `experiments/index.csv` (one row per run) with full details in
-`experiments/{run_id}/`. This page is the human summary: what we tried, what we found, and
-what we'll do next. Update it after each meaningful run.
+The machine-written log is `experiments/index.csv` (one row per run), with full details in
+`experiments/{run_id}/`: settings, library versions, git commit, DVC data version, per-clip
+scores and every prediction. This page is the human summary: what we tried, what we found, and
+what we'll do next.
 
 ## Baseline model
 
-We adapt pretrained models rather than training from scratch.
+We adapt pretrained models rather than training from scratch: the adaptation is the
+transcription prompt, the measurement rules in `app/config.py` and `app/stages/`, and the
+choices recorded below.
 
 | Component | Model / tool | Version | Notes |
 |---|---|---|---|
-| Transcription | Whisper `small.en` via WhisperX (faster-whisper backend) | *fill from `asr_run_info.json`* | `int8` on CPU, `float16` on GPU |
-| Word timing | wav2vec2 forced alignment (`WAV2VEC2_ASR_BASE_960H`) | *fill* | Gives word start/end and the alignment `score` |
-| Pitch / loudness | Praat via `praat-parselmouth` | *fill from `environment.json`* | 75–500 Hz, 10 ms frames |
+| Transcription | Whisper `base` via WhisperX (faster-whisper backend) | whisperx 3.8.6, faster-whisper 1.2.1, ctranslate2 4.8.3 | `int8` on CPU; size set by `WHISPER_MODEL` (default `base`) |
+| Word timing | wav2vec2 forced alignment (`WAV2VEC2_ASR_BASE_960H`) | torch 2.8.0, transformers 4.57.6 | Gives each word's start/end and its alignment `score` |
+| Pitch / loudness | Praat via `praat-parselmouth` | pinned in `uv.lock` | 75–500 Hz, 10 ms frames |
+
+Python 3.12.14. All packages are pinned in `src/audio/uv.lock`; each run's exact versions are in
+`experiments/{run_id}/environment.json` and `aligned/{setting}/run_info.json`.
 
 ### Key hyperparameters
 
 | Setting | Value | Where |
 |---|---|---|
-| Whisper model size | `small.en` | `asr_dump.py --model` |
-| Disfluency prompt | `"Um, uh, so, like, I mean, you know, ..."` | `asr_dump.py --prompt` / `--no-prompt` |
-| Batch size | 8 | `asr_dump.py --batch-size` |
-| `pause_min_s` | 0.3 | `app/config.py` |
-| `long_pause_s` | 3.0 | `app/config.py` |
+| Whisper model size | `base` | `WHISPER_MODEL` env var; `asr_dump.py --model` |
+| Disfluency prompt | `"Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, yeah."` | `app/stages/s1_transcribe.py` (`INITIAL_PROMPT`); `asr_dump.py --no-prompt` turns it off |
+| Batch size / compute type | 8 / `int8` (CPU) | `s1_transcribe.py`, `asr_dump.py` |
+| `pause_min_s` / `long_pause_s` | 0.3 s / 3.0 s | `app/config.py` |
 | `rate_mode` | articulation (pauses excluded, so thinking time is not penalised) | `app/config.py` |
 | `min_words_for_rate` | 5 | `app/config.py` |
-| Filler matching | keyword list; "like" only next to a comma | `app/stages/s4_fillers.py` |
+| Filler rules | um/uh/er/hm always; "like", "basically" only next to a comma; "so", "well" only at a clause start with a comma; "you know", "I mean" always | `app/stages/s4_fillers.py` |
+| Low-confidence threshold | alignment score < 0.5, or estimated timing | `app/config.py` |
 
 ## Dataset
 
 | Version | Contents | Labels |
 |---|---|---|
-| *v1* | *N team-recorded browser clips (webm), ~X s each: normal answer, many fillers, long pauses, ...* | *hand-marked transcript, pauses, fillers (Audacity)* |
+| `data@d75ab114` (DVC, `data.dvc`) | 2 team-recorded browser clips (webm): `long_pause` (26.6 s, several "uh"s and long gaps) and `umms` (14.5 s, frequent "um"s) | Typed by listening, in `eval/labels/` (versioned by git; each run records the commit): verbatim transcript including fillers, and the approximate time (±0.5 s) of each filler. 11 fillers in total. Pauses not hand-marked. |
 
-Recordings and labels are versioned with DVC. Every experiment's `data.json` records the md5
-of each committed `.dvc` file and the git commit that last changed it, and `index.csv` shows
-it as e.g. `clips@3f2a91c0`.
+Labelling conventions: um-like sounds are written "um" and uh-like sounds "uh"; stutters (e.g.
+"m machine") are counted as fillers. Recordings live in the DVC remote (`gs://ac215_grc`, `dvc pull`).
 
 ## Experiments
 
-| Run | Question | Result | Takeaway |
-|---|---|---|---|
-| *prompt vs noprompt* | *Does the disfluency prompt make Whisper keep more fillers?* | *filler recall X → Y, WER X → Y* | *...* |
-| *small.en vs base.en* | *Is the smaller/faster model accurate enough?* | *WER X vs Y, runtime X vs Y s/clip* | *...* |
-| *pause_min_s 0.25 vs 0.3* | *Which threshold best matches human-marked pauses?* | *pause P/R ...* | *...* |
+### Run 1: disfluency prompt on vs off (2026-10-20)
+
+Question: does priming Whisper with a filler-heavy prompt make it keep the fillers our feature
+depends on? Same model (`base`), same clips, same scoring; only the prompt differs.
+
+| Run | Prompt | WER | Filler precision | Filler recall | Mean WPM |
+|---|---|---|---|---|---|
+| `2026-10-20_171837_prompt` | on (service setting) | **0.153** | **0.89** (8 of 9) | **0.73** (8 of 11) | 141.5 |
+| `2026-10-20_171837_noprompt` | off | 0.271 | n/a (none detected) | 0.00 (0 of 11) | 119.8 |
+
+Runtime on CPU: about 2–4 s per clip with the model loaded. Audio offsets measured by ffprobe:
+0.065 s (`long_pause`) and 0.233 s (`umms`).
+
+**Findings**
+
+- Without the prompt, Whisper removes every filler from the transcript, so keyword-based filler
+  detection finds nothing. The prompt is what makes the filler feature work at all.
+- With the prompt, 8 of 11 labelled fillers are detected and 8 of 9 detections are real. The
+  remaining misses and the one false alarm are listed per clip in `per_clip.csv` and the run's
+  `predictions/`.
+- Most of the WER gap comes from the fillers themselves: the reference transcripts include them,
+  so each deleted filler counts as a word error.
+- WPM depends on transcription too: dropping fillers lowers the word count, so speaking rate is
+  only comparable between runs with the same prompt. We keep the prompt fixed in the service.
+- The measured audio offset differs between recordings (0.065 vs 0.233 s), which confirms that
+  shifting word times into media time (README timebase convention) is necessary to line audio up
+  with the visual timeline.
+
+**Decision:** keep the disfluency prompt on in the service (already the default).
+
+**Caveat:** two clips and 59 reference words is a small sample. These results show direction,
+not final accuracy.
 
 ## Known limitations
 
-- Filler detection only finds fillers Whisper keeps in the transcript (option a).
-- `score` is an alignment score, not transcription confidence.
-- A pause next to an unaligned word (often a number) is hidden by interpolation.
+- Filler detection only finds fillers Whisper keeps in the transcript; recall is 0.73 even with
+  the prompt.
+- `score` is the alignment model's match score, not transcription confidence.
+- A pause next to a word that could not be aligned (often a number) is hidden by interpolation.
 - Loudness (dB) is relative to the microphone, so it isn't comparable across users.
+- Pause detection is not yet evaluated (no hand-marked pauses).
 
 ## Next iteration
 
-- *e.g. If filler recall stays low with the prompt, try a dedicated disfluency model (option b).*
-- *e.g. Add per-window audio summaries to match the visual timeline.*
+1. **More data:** record and label about 10 more clips (different speakers, microphones, more
+   discourse markers), and hand-mark pauses so pause precision/recall can be measured.
+2. **Model size:** compare `base` vs `small.en` on WER, filler recall and runtime
+   (`asr_dump.py --model small.en`), to decide whether the slower model is worth it.
+3. **Filler recall:** inspect the misses in `per_clip.csv`. If recall stays low, try a dedicated
+   disfluency detector or acoustic filled-pause detection instead of transcript keywords.
+4. **Rule tuning:** test whether the comma rules for "like" / "so" / "well" cost recall
+   (`experiments.py run --set markers_require_context=false`).
