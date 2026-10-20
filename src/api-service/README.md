@@ -57,7 +57,7 @@ docker compose logs -f api-service audio visual
 docker compose down
 ```
 
-The first start of `audio` downloads the Whisper models (cached in the `audio_models` volume afterwards).
+The first start of `audio` downloads the Whisper models (cached in the `whisper_cache` volume afterwards).
 Uploads and results appear in `./sessions/` on your machine (git-ignored).
 
 ## Tests
