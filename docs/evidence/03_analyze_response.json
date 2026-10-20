@@ -1,0 +1,754 @@
+{
+    "session_id": "ms2_evidence",
+    "question": {
+        "question_id": "beatview_3c2614c2cfc3",
+        "question_text": "Walk me through a data science project from the original business question to what happened after it was delivered. What was your part?"
+    },
+    "visual": {
+        "session_id": "ms2_evidence",
+        "fps_analyzed": 10,
+        "windows": [
+            {
+                "start": 0.0,
+                "end": 2.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 1.0,
+                "head_pose": {
+                    "yaw": -4.2,
+                    "pitch": -0.5,
+                    "roll": 0.5
+                },
+                "expression_variation": 0.19,
+                "quality_flags": [
+                    "ok"
+                ]
+            },
+            {
+                "start": 2.0,
+                "end": 4.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.65,
+                "head_pose": {
+                    "yaw": -4.3,
+                    "pitch": -1.1,
+                    "roll": -0.1
+                },
+                "expression_variation": 0.24,
+                "quality_flags": [
+                    "ok"
+                ]
+            },
+            {
+                "start": 4.0,
+                "end": 6.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.25,
+                "head_pose": {
+                    "yaw": -5.3,
+                    "pitch": -1.3,
+                    "roll": -1.9
+                },
+                "expression_variation": 0.14,
+                "quality_flags": [
+                    "ok"
+                ]
+            },
+            {
+                "start": 6.0,
+                "end": 8.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.47,
+                "head_pose": {
+                    "yaw": -5.1,
+                    "pitch": -0.3,
+                    "roll": -1.1
+                },
+                "expression_variation": 0.32,
+                "quality_flags": [
+                    "ok"
+                ]
+            },
+            {
+                "start": 8.0,
+                "end": 10.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.16,
+                "head_pose": {
+                    "yaw": -5.9,
+                    "pitch": 3.8,
+                    "roll": -1.5
+                },
+                "expression_variation": 0.2,
+                "quality_flags": [
+                    "uneven_lighting"
+                ]
+            },
+            {
+                "start": 10.0,
+                "end": 12.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.53,
+                "head_pose": {
+                    "yaw": -2.7,
+                    "pitch": 2.5,
+                    "roll": 0.7
+                },
+                "expression_variation": 0.31,
+                "quality_flags": [
+                    "ok"
+                ]
+            },
+            {
+                "start": 12.0,
+                "end": 14.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.0,
+                "head_pose": {
+                    "yaw": -5.7,
+                    "pitch": 1.6,
+                    "roll": 1.6
+                },
+                "expression_variation": 0.14,
+                "quality_flags": [
+                    "uneven_lighting"
+                ]
+            },
+            {
+                "start": 14.0,
+                "end": 16.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.72,
+                "head_pose": {
+                    "yaw": -6.3,
+                    "pitch": 1.2,
+                    "roll": 0.5
+                },
+                "expression_variation": 0.22,
+                "quality_flags": [
+                    "uneven_lighting"
+                ]
+            },
+            {
+                "start": 16.0,
+                "end": 18.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.0,
+                "head_pose": {
+                    "yaw": -5.0,
+                    "pitch": -0.0,
+                    "roll": 0.3
+                },
+                "expression_variation": 0.16,
+                "quality_flags": [
+                    "uneven_lighting"
+                ]
+            },
+            {
+                "start": 18.0,
+                "end": 20.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.94,
+                "head_pose": {
+                    "yaw": -5.0,
+                    "pitch": 1.8,
+                    "roll": -1.1
+                },
+                "expression_variation": 0.23,
+                "quality_flags": [
+                    "uneven_lighting"
+                ]
+            },
+            {
+                "start": 20.0,
+                "end": 22.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.47,
+                "head_pose": {
+                    "yaw": -3.0,
+                    "pitch": 2.6,
+                    "roll": -1.6
+                },
+                "expression_variation": 0.19,
+                "quality_flags": [
+                    "uneven_lighting"
+                ]
+            },
+            {
+                "start": 22.0,
+                "end": 24.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.42,
+                "head_pose": {
+                    "yaw": -4.6,
+                    "pitch": 1.4,
+                    "roll": -1.7
+                },
+                "expression_variation": 0.21,
+                "quality_flags": [
+                    "ok"
+                ]
+            },
+            {
+                "start": 24.0,
+                "end": 26.0,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 0.67,
+                "head_pose": {
+                    "yaw": -3.9,
+                    "pitch": 1.5,
+                    "roll": -0.1
+                },
+                "expression_variation": 0.28,
+                "quality_flags": [
+                    "ok"
+                ]
+            },
+            {
+                "start": 26.0,
+                "end": 26.6,
+                "face_visible": true,
+                "face_frac": 1.0,
+                "gaze_on_camera_ratio": 1.0,
+                "head_pose": {
+                    "yaw": -4.5,
+                    "pitch": -1.8,
+                    "roll": 0.1
+                },
+                "expression_variation": 0.05,
+                "quality_flags": [
+                    "partial_window"
+                ]
+            }
+        ],
+        "quality_flags": [
+            "uneven_lighting"
+        ]
+    },
+    "audio": {
+        "schema_version": "1.0.0",
+        "session_id": "ms2_evidence",
+        "duration_s": 26.597,
+        "transcript": "My favorite class that I took in college was this machine learning class, um, where you learned a lot about, like, the methods that people, um, nowadays, use, such as, uh, Kenya's neighbor, uh, linear regression, or, um, random forest.",
+        "words": [
+            {
+                "word": "My",
+                "start": 0.888,
+                "end": 1.148,
+                "score": 0.898,
+                "interpolated": false
+            },
+            {
+                "word": "favorite",
+                "start": 1.248,
+                "end": 1.689,
+                "score": 0.867,
+                "interpolated": false
+            },
+            {
+                "word": "class",
+                "start": 1.729,
+                "end": 2.029,
+                "score": 0.899,
+                "interpolated": false
+            },
+            {
+                "word": "that",
+                "start": 2.049,
+                "end": 2.249,
+                "score": 0.939,
+                "interpolated": false
+            },
+            {
+                "word": "I",
+                "start": 2.329,
+                "end": 2.409,
+                "score": 0.994,
+                "interpolated": false
+            },
+            {
+                "word": "took",
+                "start": 2.49,
+                "end": 2.73,
+                "score": 0.91,
+                "interpolated": false
+            },
+            {
+                "word": "in",
+                "start": 2.81,
+                "end": 2.89,
+                "score": 0.99,
+                "interpolated": false
+            },
+            {
+                "word": "college",
+                "start": 2.99,
+                "end": 3.611,
+                "score": 0.869,
+                "interpolated": false
+            },
+            {
+                "word": "was",
+                "start": 3.871,
+                "end": 4.271,
+                "score": 0.825,
+                "interpolated": false
+            },
+            {
+                "word": "this",
+                "start": 4.291,
+                "end": 4.992,
+                "score": 0.889,
+                "interpolated": false
+            },
+            {
+                "word": "machine",
+                "start": 6.553,
+                "end": 6.894,
+                "score": 0.768,
+                "interpolated": false
+            },
+            {
+                "word": "learning",
+                "start": 6.914,
+                "end": 7.234,
+                "score": 0.859,
+                "interpolated": false
+            },
+            {
+                "word": "class,",
+                "start": 7.294,
+                "end": 7.754,
+                "score": 0.893,
+                "interpolated": false
+            },
+            {
+                "word": "um,",
+                "start": 8.535,
+                "end": 8.675,
+                "score": 0.727,
+                "interpolated": false
+            },
+            {
+                "word": "where",
+                "start": 8.735,
+                "end": 9.296,
+                "score": 0.651,
+                "interpolated": false
+            },
+            {
+                "word": "you",
+                "start": 11.138,
+                "end": 11.498,
+                "score": 0.959,
+                "interpolated": false
+            },
+            {
+                "word": "learned",
+                "start": 11.638,
+                "end": 11.998,
+                "score": 0.739,
+                "interpolated": false
+            },
+            {
+                "word": "a",
+                "start": 12.459,
+                "end": 12.519,
+                "score": 0.928,
+                "interpolated": false
+            },
+            {
+                "word": "lot",
+                "start": 12.599,
+                "end": 12.899,
+                "score": 0.845,
+                "interpolated": false
+            },
+            {
+                "word": "about,",
+                "start": 12.979,
+                "end": 13.34,
+                "score": 0.926,
+                "interpolated": false
+            },
+            {
+                "word": "like,",
+                "start": 13.4,
+                "end": 13.64,
+                "score": 0.895,
+                "interpolated": false
+            },
+            {
+                "word": "the",
+                "start": 13.92,
+                "end": 14.04,
+                "score": 0.993,
+                "interpolated": false
+            },
+            {
+                "word": "methods",
+                "start": 14.1,
+                "end": 14.681,
+                "score": 0.825,
+                "interpolated": false
+            },
+            {
+                "word": "that",
+                "start": 14.741,
+                "end": 14.921,
+                "score": 0.657,
+                "interpolated": false
+            },
+            {
+                "word": "people,",
+                "start": 14.941,
+                "end": 15.502,
+                "score": 0.849,
+                "interpolated": false
+            },
+            {
+                "word": "um,",
+                "start": 15.982,
+                "end": 16.062,
+                "score": 0.196,
+                "interpolated": false
+            },
+            {
+                "word": "nowadays,",
+                "start": 16.102,
+                "end": 16.883,
+                "score": 0.908,
+                "interpolated": false
+            },
+            {
+                "word": "use,",
+                "start": 17.223,
+                "end": 17.484,
+                "score": 0.876,
+                "interpolated": false
+            },
+            {
+                "word": "such",
+                "start": 18.104,
+                "end": 18.364,
+                "score": 0.902,
+                "interpolated": false
+            },
+            {
+                "word": "as,",
+                "start": 18.665,
+                "end": 18.885,
+                "score": 0.872,
+                "interpolated": false
+            },
+            {
+                "word": "uh,",
+                "start": 18.905,
+                "end": 18.965,
+                "score": 0.333,
+                "interpolated": false
+            },
+            {
+                "word": "Kenya's",
+                "start": 19.746,
+                "end": 20.306,
+                "score": 0.611,
+                "interpolated": false
+            },
+            {
+                "word": "neighbor,",
+                "start": 20.366,
+                "end": 20.867,
+                "score": 0.852,
+                "interpolated": false
+            },
+            {
+                "word": "uh,",
+                "start": 20.887,
+                "end": 21.828,
+                "score": 0.645,
+                "interpolated": false
+            },
+            {
+                "word": "linear",
+                "start": 21.968,
+                "end": 22.348,
+                "score": 0.845,
+                "interpolated": false
+            },
+            {
+                "word": "regression,",
+                "start": 22.368,
+                "end": 23.269,
+                "score": 0.842,
+                "interpolated": false
+            },
+            {
+                "word": "or,",
+                "start": 23.589,
+                "end": 23.95,
+                "score": 0.774,
+                "interpolated": false
+            },
+            {
+                "word": "um,",
+                "start": 24.63,
+                "end": 24.75,
+                "score": 0.704,
+                "interpolated": false
+            },
+            {
+                "word": "random",
+                "start": 24.79,
+                "end": 25.071,
+                "score": 0.633,
+                "interpolated": false
+            },
+            {
+                "word": "forest.",
+                "start": 25.091,
+                "end": 25.671,
+                "score": 0.846,
+                "interpolated": false
+            }
+        ],
+        "metrics": {
+            "speech_start_s": 0.888,
+            "speech_end_s": 25.671,
+            "speaking_duration_s": 16.616,
+            "rate_mode": "articulation",
+            "speaking_rate_wpm": 144.439,
+            "pauses": [
+                {
+                    "start": 4.992,
+                    "end": 6.553,
+                    "duration": 1.561,
+                    "long": true
+                },
+                {
+                    "start": 7.754,
+                    "end": 8.535,
+                    "duration": 0.781,
+                    "long": false
+                },
+                {
+                    "start": 9.296,
+                    "end": 11.138,
+                    "duration": 1.842,
+                    "long": true
+                },
+                {
+                    "start": 11.998,
+                    "end": 12.459,
+                    "duration": 0.461,
+                    "long": false
+                },
+                {
+                    "start": 15.502,
+                    "end": 15.982,
+                    "duration": 0.48,
+                    "long": false
+                },
+                {
+                    "start": 16.883,
+                    "end": 17.223,
+                    "duration": 0.34,
+                    "long": false
+                },
+                {
+                    "start": 17.484,
+                    "end": 18.104,
+                    "duration": 0.62,
+                    "long": false
+                },
+                {
+                    "start": 18.364,
+                    "end": 18.665,
+                    "duration": 0.301,
+                    "long": false
+                },
+                {
+                    "start": 18.965,
+                    "end": 19.746,
+                    "duration": 0.781,
+                    "long": false
+                },
+                {
+                    "start": 23.269,
+                    "end": 23.589,
+                    "duration": 0.32,
+                    "long": false
+                },
+                {
+                    "start": 23.95,
+                    "end": 24.63,
+                    "duration": 0.68,
+                    "long": false
+                }
+            ],
+            "pause_count": 11,
+            "long_pause_count": 2,
+            "pitch_mean_hz": 212.921,
+            "pitch_std_semitones": 3.629,
+            "energy_mean_db": 61.177,
+            "filler_words": [
+                {
+                    "text": "um,",
+                    "start": 8.535,
+                    "end": 8.675,
+                    "kind": "filled_pause"
+                },
+                {
+                    "text": "like,",
+                    "start": 13.4,
+                    "end": 13.64,
+                    "kind": "discourse_marker"
+                },
+                {
+                    "text": "um,",
+                    "start": 15.982,
+                    "end": 16.062,
+                    "kind": "filled_pause"
+                },
+                {
+                    "text": "uh,",
+                    "start": 18.905,
+                    "end": 18.965,
+                    "kind": "filled_pause"
+                },
+                {
+                    "text": "uh,",
+                    "start": 20.887,
+                    "end": 21.828,
+                    "kind": "filled_pause"
+                },
+                {
+                    "text": "um,",
+                    "start": 24.63,
+                    "end": 24.75,
+                    "kind": "filled_pause"
+                }
+            ],
+            "filler_count": 6
+        },
+        "low_confidence_segments": [
+            {
+                "start": 15.982,
+                "end": 16.062,
+                "text": "um,",
+                "reason": "low_alignment_score"
+            },
+            {
+                "start": 18.905,
+                "end": 18.965,
+                "text": "uh,",
+                "reason": "low_alignment_score"
+            }
+        ],
+        "warnings": []
+    },
+    "delivery_signals": {
+        "speaking_rate_wpm": 144.439,
+        "filler_count": 6,
+        "pause_count": 11,
+        "long_pause_count": 2,
+        "pitch_std_semitones": 3.629,
+        "gaze_on_camera_ratio_mean": 0.52,
+        "face_visible_ratio": 1.0,
+        "video_quality_flags": [
+            "uneven_lighting"
+        ]
+    },
+    "evaluation": {
+        "data_persisted": false,
+        "evaluation": {
+            "content_feedback": [
+                "The answer describes a college class rather than a specific data science project, which does not address the prompt.",
+                "You listed general machine learning methods (e.g., 'linear regression', 'random forest') instead of detailing a project's business question, specific methodology, or outcomes.",
+                "The answer does not mention your specific role, decisions, or contributions within any project.",
+                "There is no discussion of business impact, results, or lessons learned from a project, which are key components of the question."
+            ],
+            "delivery_feedback": [
+                "Your speaking rate was moderate at 144 WPM, which is generally a good pace.",
+                "You used a relatively high number of filler words (6) and pauses (11, including 2 long pauses) for such a short response, which can make the delivery sound less confident or prepared.",
+                "Your gaze on camera ratio was 0.52, indicating you spent about half the time looking at the camera. Maintaining more direct eye contact can enhance engagement.",
+                "The video quality flag indicates uneven lighting, which could be improved for better presentation."
+            ],
+            "evidence": [
+                {
+                    "dimension": "relevance",
+                    "explanation": "The candidate describes a class rather than a data science project, failing to address the core of the question.",
+                    "quote": "My favorite class that I took in college was this machine learning class",
+                    "verified_in_answer": true
+                },
+                {
+                    "dimension": "structure",
+                    "explanation": "The answer does not describe a project, so it lacks any project-based structure like STAR.",
+                    "quote": "My favorite class that I took in college was this machine learning class",
+                    "verified_in_answer": true
+                },
+                {
+                    "dimension": "specificity",
+                    "explanation": "The answer only mentions general machine learning methods learned in a class, not specific details of a project, its constraints, or decisions.",
+                    "quote": "where you learned a lot about, like, the methods that people, um, nowadays, use, such as, uh, Kenya's neighbor, uh, linear regression, or, um, random forest.",
+                    "verified_in_answer": true
+                },
+                {
+                    "dimension": "concision",
+                    "explanation": "While short, the answer is entirely off-topic and does not stay focused on the question asked.",
+                    "quote": "My favorite class that I took in college was this machine learning class",
+                    "verified_in_answer": true
+                }
+            ],
+            "evidence_validation": {
+                "discarded_count": 3,
+                "verified_count": 4
+            },
+            "highest_priority_weakness": "relevance",
+            "recommended_follow_up": null,
+            "retry_instruction": "Please describe a specific data science project you worked on, starting from the business problem it aimed to solve, detailing your specific contributions, and explaining the outcome and impact.",
+            "scores": {
+                "concision": 1,
+                "evidence": 1,
+                "individual_contribution": 1,
+                "reflection": 1,
+                "relevance": 1,
+                "specificity": 1,
+                "structure": 1
+            },
+            "strengths": [],
+            "uncertainty": [
+                "Unverified evidence citations were removed for: individual_contribution, evidence, reflection"
+            ]
+        },
+        "model": "gemini-2.5-flash",
+        "question": {
+            "competencies": [
+                "problem_framing_and_business_impact"
+            ],
+            "question_id": "beatview_3c2614c2cfc3",
+            "question_text": "Walk me through a data science project from the original business question to what happened after it was delivered. What was your part?"
+        },
+        "rubric": {
+            "concision": "Stays focused and avoids repeated setup, filler, and unrelated side stories.",
+            "evidence": "Supports claims with observable outcomes, metrics when available, and exact answer evidence.",
+            "individual_contribution": "Clearly distinguishes the candidate's own decisions and actions from the team's work.",
+            "reflection": "Explains learning, what would change next time, or how later behavior improved.",
+            "relevance": "Directly answers the question and demonstrates the targeted competency.",
+            "specificity": "Uses concrete constraints, decisions, stakeholders, tools, and details instead of generic claims.",
+            "structure": "Uses a clear chronological STAR-like structure with enough context but no confusing jumps."
+        }
+    }
+}

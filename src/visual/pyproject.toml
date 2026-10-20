@@ -1,42 +1,27 @@
 [project]
 name = "visual"
 version = "0.1.0"
-description = "Add your description here"
+description = "Face and gaze analysis of an interview video (MediaPipe Face Landmarker)"
 readme = "README.md"
 authors = [
     { name = "Elaine Zhang", email = "elainezhang@g.harvard.edu" }
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "whisperx>=3.8.6",
-    "jsonschema>=4.26.0",
+    "mediapipe>=1.0.1",
+    "numpy",
+    "pandas>=3.0.6",
+    "pyarrow",
     "pydantic>=2.14.1",
     "fastapi>=0.143.2",
     "uvicorn[standard]",
-    "pyarrow",
-    "numpy",
-    "mediapipe>=1.0.1",
-    "pytest==9.1.1",
-    "httpx==0.28.1",
-    "pandas>=3.0.6",
 ]
-
-[project.scripts]
-grc = "grc:main"
-
-[build-system]
-requires = ["uv_build>=0.13.1,<0.14.0"]
-build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "jiwer>=4.0.0",
     "pytest>=9.1.1",
+    "httpx==0.28.1",
 ]
-
-[tool.uv.build-backend]
-module-name = "visual"
-module-root = ""
 
 [tool.uv]
 package = false

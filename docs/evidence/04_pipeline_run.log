@@ -1,0 +1,20 @@
+api-service  | 2026-10-20T00:38:08.922942426Z INFO:     172.19.0.1:64174 - "POST /questions HTTP/1.1" 200 OK
+visual  | 2026-10-20T00:38:15.712335263Z [v1] running...
+visual  | 2026-10-20T00:38:15.720423930Z W0000 00:00:1792456695.719865     110 face_landmarker_graph.cc:180] Sets FaceBlendshapesGraph acceleration to xnnpack by default.
+visual  | 2026-10-20T00:38:15.730636263Z W0000 00:00:1792456695.730403     114 inference_feedback_manager.cc:121] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+visual  | 2026-10-20T00:38:15.750266221Z W0000 00:00:1792456695.750028     116 inference_feedback_manager.cc:121] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+audio-service  | 2026-10-20T00:38:15.853388971Z 2026-10-20 00:38:15,852 INFO app.stages.s0_prep: stream start offsets: {'video': 0.0, 'audio': 0.058}
+audio-service  | 2026-10-20T00:38:16.129651930Z 2026-10-20 00:38:16,129 INFO app.pipeline: session ms2_evidence: audio offset 0.058s
+visual  | 2026-10-20T00:38:19.111817459Z [v1] saved  -> landmarks.parquet (266 rows)
+visual  | 2026-10-20T00:38:19.111868792Z [video_quality] running...
+visual  | 2026-10-20T00:38:22.170865085Z [video_quality] saved  -> video_quality.parquet (266 rows)
+visual  | 2026-10-20T00:38:22.170896793Z [v2] running...
+visual  | 2026-10-20T00:38:22.203927293Z [v2] saved  -> evaluate.parquet (266 rows)
+visual  | 2026-10-20T00:38:22.203985960Z [v3] running...
+visual  | 2026-10-20T00:38:22.265038168Z [v3] saved  -> recompile.parquet (14 rows)
+visual  | 2026-10-20T00:38:22.265058252Z [v4] running...
+visual  | 2026-10-20T00:38:22.273142960Z [v4] saved  -> visual.json (14 windows)
+visual  | 2026-10-20T00:38:22.276437210Z INFO:     172.19.0.6:39402 - "POST /analyze HTTP/1.1" 200 OK
+audio-service  | 2026-10-20T00:38:24.518001211Z 2026-10-20 00:38:24,517 INFO app.pipeline: session ms2_evidence: wrote /sessions/ms2_evidence/01_audio_features.json
+audio-service  | 2026-10-20T00:38:24.518922420Z INFO:     172.19.0.6:47452 - "POST /analyze HTTP/1.1" 200 OK
+api-service  | 2026-10-20T00:38:39.609583843Z INFO:     172.19.0.1:64796 - "POST /analyze HTTP/1.1" 200 OK

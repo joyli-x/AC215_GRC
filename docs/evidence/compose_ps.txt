@@ -1,0 +1,6 @@
+SERVICE         IMAGE                     STATUS                  PORTS
+api-service     stupid_idea-api-service   Up 21 hours             0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+audio           stupid_idea-audio         Up 19 hours (healthy)   0.0.0.0:8002->8000/tcp, [::]:8002->8000/tcp
+interview-rag   interview-rag:local       Up 19 hours             0.0.0.0:8090->8080/tcp, [::]:8090->8080/tcp
+chromadb        chromadb/chroma:1.5.9     Up 21 hours (healthy)   0.0.0.0:8001->8000/tcp, [::]:8001->8000/tcp
+visual          stupid_idea-visual        Up 34 seconds           
