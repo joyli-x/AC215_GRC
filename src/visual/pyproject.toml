@@ -1,5 +1,5 @@
 [project]
-name = "grc"
+name = "visual"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -9,7 +9,6 @@ authors = [
 requires-python = ">=3.11"
 dependencies = [
     "whisperx>=3.8.6",
-    "praat-parselmouth>=0.4.7",
     "jsonschema>=4.26.0",
     "pydantic>=2.14.1",
     "fastapi>=0.143.2",
@@ -34,3 +33,10 @@ dev = [
     "jiwer>=4.0.0",
     "pytest>=9.1.1",
 ]
+
+[tool.uv.build-backend]
+module-name = "visual"
+module-root = ""
+
+[tool.uv]
+package = false
