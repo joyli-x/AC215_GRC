@@ -1,6 +1,6 @@
 """Run WhisperX on every test clip once and save the results (the slow, GPU part).
 
-In plain terms: transcription is the expensive step, so we do it once per
+Transcription is the expensive step, so we do it once per
 ASR setting (e.g. "small.en with the um/uh prompt") and save the output.
 Experiments then re-use these saved files, so trying a different pause
 threshold takes seconds instead of re-running Whisper.

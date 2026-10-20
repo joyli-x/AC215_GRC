@@ -1,6 +1,6 @@
 """Pydantic models mirroring schemas/01_audio_features.schema.json.
 
-In plain terms: these classes describe the exact shape of the audio JSON in
+These classes describe the exact shape of the audio JSON in
 Python, so a typo or a missing field fails immediately instead of reaching
 the evaluator. If the frozen schema changes, change these to match.
 """

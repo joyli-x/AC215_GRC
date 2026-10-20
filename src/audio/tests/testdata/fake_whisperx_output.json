@@ -1,5 +1,5 @@
 {
-  "_note": "Hand-written stand-in for WhisperX aligned output (whisperx.align(...)). Times in media seconds. '2023' is deliberately unaligned (no start/end), 'backend' has a low alignment score. Clip is 14.0 s long. Replace/extend with Person A's real output once s1 works.",
+  "_note": "Hand-written stand-in for WhisperX aligned output (whisperx.align(...)). Times in media seconds. '2023' is deliberately unaligned (no start/end), 'backend' has a low alignment score. Clip is 14.0 s long.",
   "duration_s": 14.0,
   "segments": [
     {

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
-  "session_id": "long-pause-test",
-  "duration_s": 26.604,
+  "session_id": "long_pause",
+  "duration_s": 26.61,
   "transcript": "My favorite class that I took in college was this machine learning class, um, where you learned a lot about, like, the methods that people, um, nowadays, use, such as, uh, Kenya's neighbor, uh, linear regression, or, um, random forest.",
   "words": [
     {
@@ -363,7 +363,7 @@
     "long_pause_count": 2,
     "pitch_mean_hz": 212.921,
     "pitch_std_semitones": 3.629,
-    "energy_mean_db": 61.177,
+    "energy_mean_db": 61.165,
     "filler_words": [
       {
         "text": "um,",
@@ -404,19 +404,6 @@
     ],
     "filler_count": 6
   },
-  "low_confidence_segments": [
-    {
-      "start": 15.989,
-      "end": 16.069,
-      "text": "um,",
-      "reason": "low_alignment_score"
-    },
-    {
-      "start": 18.912,
-      "end": 18.972,
-      "text": "uh,",
-      "reason": "low_alignment_score"
-    }
-  ],
+  "low_confidence_segments": [],
   "warnings": []
 }

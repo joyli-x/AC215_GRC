@@ -1,6 +1,6 @@
 """Stage 6 - assemble the final audio JSON, validate it, and write it.
 
-In plain terms: gather every stage's results into one JSON file in exactly
+Gather every stage's results into one JSON file in exactly
 the agreed shape, check it against the frozen schema, and refuse to write it
 if anything is wrong. Failing loudly here is the point: a broken file caught
 now is much easier to fix than a confusing error in the evaluator later.

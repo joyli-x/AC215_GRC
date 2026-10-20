@@ -1,10 +1,10 @@
 """Stage 4 - filler words, option (a): keyword matching on the transcript.
 
-In plain terms: look through the transcribed words for "um", "uh", and
+Look through the transcribed words for "um", "uh", and
 similar sounds, plus phrases like "you know" and "I mean", and record when
 each one happened.
 
-KNOWN LIMITATION (state this in the README and slides): Whisper tends to
+Known limitation: Whisper tends to
 delete disfluencies, so this only finds the fillers that survived
 transcription. The disfluency initial_prompt in s1 helps, but recall will
 still be well below 100%. Measure it with eval/audio_eval.py. Options (b)
@@ -26,7 +26,7 @@ from app.models import Filler, Word
 # repeated letters ("Ummm" -> "um", "hmm" -> "hm", "mm" -> "m").
 FILLED_PAUSES = {"um", "uh", "uhm", "er", "erm", "ah", "eh", "hm", "m", "em"}
 
-# DECIDE as a team which phrases count. Longest phrases first.
+# Phrases counted as discourse markers. Longest phrases first.
 DISCOURSE_MARKERS: list[tuple[str, ...]] = [
     ("you", "know"),
     ("i", "mean"),
