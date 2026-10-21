@@ -1,6 +1,7 @@
-SERVICE         IMAGE                     STATUS                  PORTS
-api-service     stupid_idea-api-service   Up 21 hours             0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
-audio           stupid_idea-audio         Up 19 hours (healthy)   0.0.0.0:8002->8000/tcp, [::]:8002->8000/tcp
-interview-rag   interview-rag:local       Up 19 hours             0.0.0.0:8090->8080/tcp, [::]:8090->8080/tcp
-chromadb        chromadb/chroma:1.5.9     Up 21 hours (healthy)   0.0.0.0:8001->8000/tcp, [::]:8001->8000/tcp
-visual          stupid_idea-visual        Up 34 seconds           
+SERVICE         IMAGE                                                                     STATUS                    PORTS
+api-service     sha256:8cfbe8dee2b8a44458aa31191e9b687a8b92f669479de933b6e636e4da24ad65   Up 33 minutes             0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+audio           sha256:1a60b41a644d12c9f466eacca62ae3afbd7fe91b7fee6921ebffcb16549989b1   Up 33 minutes (healthy)   0.0.0.0:8002->8000/tcp, [::]:8002->8000/tcp
+interview-rag   sha256:ff04026dfff71fe7bd0e080fcd9285933a3edd100a848fb856bbe969b36540a2   Up 33 minutes             0.0.0.0:8090->8080/tcp, [::]:8090->8080/tcp
+chromadb        chromadb/chroma:1.5.9                                                     Up 33 minutes (healthy)   0.0.0.0:8001->8000/tcp, [::]:8001->8000/tcp
+postgres        postgres:16-alpine                                                        Up 33 minutes (healthy)   0.0.0.0:5432->5432/tcp, [::]:5432->5432/tcp
+visual          sha256:4ff9b45f3f23d6bed6967af0ee900218c5bb17563b265d8d99fef48832e95fca   Up 33 minutes             
