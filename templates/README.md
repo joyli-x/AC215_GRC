@@ -51,7 +51,7 @@ Audio and visual must agree on this, so their outputs line up on one timeline.
 
 | Item | Rule |
 |---|---|
-| Pause | A gap of **≥ 0.3 s** between one word's end and the next word's start (`pause_min_s`). Reported for information and feedback only: **the evaluator must not penalise pauses.** |
+| Pause | A gap of **≥ 0.3 s** between one word's end and the next word's start (`pause_min_s`). Reported for information and feedback: pauses do not affect content score |
 | Long pause | A pause of **≥ 3.0 s** (`long_pause_s`), flagged `long: true` |
 | Leading / trailing silence | Ignored: not a pause, not counted in WPM |
 | Speaking rate | **Articulation rate**: words ÷ (last word end − first word start − total pause time) × 60. Pauses are excluded so thinking time doesn't lower the score; they are reported separately. |
