@@ -115,7 +115,7 @@ half-written file.
 |---|---|
 | 2026-10-15 | Units, timebase, warning format and the audio schema (v1.0.0) agreed |
 | 2026-10-17 | Discourse markers extended to "basically", "so", "well", with position rules so normal uses aren't counted |
-| 2026-10-18 | Pauses kept as information only; the evaluator must not penalise them |
+| 2026-10-18 | Pauses kept as information only; pauses do not affect content score |
 | 2026-10-18 | Speaking rate switched from speech rate to articulation rate, so thinking time isn't counted against the speaker |
 | 2026-10-18 | Recordings moved to DVC; test inputs kept with the audio tests so they run without `dvc pull` |
 | 2026-10-20 | Disfluency prompt kept on: filler recall 0.73 with it vs 0.00 without, on our labelled clips |
