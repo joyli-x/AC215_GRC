@@ -1,5 +1,9 @@
 # App mock-up (MS2)
 
+Overview (also shown in the root README):
+- `interview-practice-questions.png`: JD + résumé in, four questions out, each with why it was picked.
+- `interview-practice-results.png`: the question, the transcript, content scores, what to improve, delivery.
+
 Screenshots of the working app at `http://localhost:8000`, taken on 2026-10-19 from one real run:
 the sample Airbnb Data Scientist JD + `resume_jordan_lee.md`, answered with the clip `long_pause.webm`.
 

@@ -105,7 +105,13 @@ questions → reranked result), with the prompts and raw model responses.
 
 ## App mock-up
 
-`docs/mockup/` has a screenshot of every screen of the working app, from the same kind of run, and design notes.
+The working app at `http://localhost:8000`:
+
+| 1 · Questions picked for the role | 2 · Results for one answer |
+|---|---|
+| ![Questions screen](docs/mockup/interview-practice-questions.png) | ![Results screen](docs/mockup/interview-practice-results.png) |
+
+`docs/mockup/` has a screenshot of every screen, from one full run, and design notes.
 
 ## Data and model versions
 
