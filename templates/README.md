@@ -108,7 +108,7 @@ half-written file.
 | Service addresses | api-service reads `AUDIO_URL`, `VISUAL_URL`, `RAG_URL`; `https://` addresses get an identity token |
 | Log line | one JSON line per stage: `{"session_id", "service", "stage", "duration_ms", "status": "ok"\|"error", "error": null\|"..."}` (add `"severity"` so Cloud Logging colours it) |
 | Mock mode | `MOCK=1` makes a service answer with its example JSON from `templates/` (api-service: `static/sample.json`) without calling anything |
-| Names | region `us-central1`; images `us-central1-docker.pkg.dev/ac215-peter/grc/<service>`; Cloud Run services `api-service`, `audio`, `visual`, `interview-rag`; W&B team `ac215-grc`, project `interview-coach` (see `infra/README.md`) |
+| Names | region `us-central1`; images `us-central1-docker.pkg.dev/ac215-peter/grc/<service>`; Cloud Run services `api-service`, `audio`, `visual`, `interview-rag`; W&B entity `benzyl`, project `interview-coach` (see `infra/README.md`) |
 | Access | api-service public; the other three private (only api-service's service account may invoke them) |
 | Training | one required run: the gaze classifier on Vertex AI, tracked in W&B (confirm with the TF) |
 | ChromaDB in the cloud | interview-rag keeps the in-memory fallback (1,000 vectors); no hosted database |
