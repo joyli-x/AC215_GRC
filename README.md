@@ -140,7 +140,15 @@ curl -s -X POST $BASE/analyze -F video=@data/clips/long_pause.webm \
 
 Full example responses: `docs/evidence/02_questions_response.json` and `03_analyze_response.json`.
 
-## Evidence that it works end to end
+## Evidence (Milestone 3)
+
+`docs/evidence/ms3/`: the deployed api-service answering `curl` (`api_service_curl.txt`, `cloud_run_health.png`),
+the web page served from Cloud Run (`cloud_run_web_page.png`), the Cloud Run console (`cloud_run_console.png`),
+and the per-stage JSON log lines in Cloud Logging (`cloud_logging_stage_lines.txt`). Live URL:
+https://api-service-ffhi3dlfja-uc.a.run.app (mock mode until the other services are deployed).
+Audio, visual and RAG owners: add your W&B, Vertex AI, pipeline and curl screenshots to the same folder.
+
+## Evidence that it works end to end (Milestone 2)
 
 `docs/evidence/` holds one full run from 2026-10-19 with the sample JD/résumé and the clip `long_pause.webm`:
 
