@@ -31,8 +31,8 @@ for b in "$SESSIONS_BUCKET" "$ML_BUCKET"; do
     gcloud storage buckets create "gs://$b" --location "$REGION" --uniform-bucket-level-access
 done
 
-echo "== Service accounts (one per service, plus training and pipeline)"
-for sa in api-service audio visual interview-rag training pipeline; do
+echo "== Service accounts (one per service, plus training and pipeline; ids must be 6-30 chars, so audio is audio-service)"
+for sa in api-service audio-service visual interview-rag training pipeline; do
   gcloud iam service-accounts describe "$sa@$PROJECT.iam.gserviceaccount.com" >/dev/null 2>&1 ||
     gcloud iam service-accounts create "$sa" --display-name "$sa"
 done
@@ -45,7 +45,7 @@ echo "== Service-account roles"
 bucket_role "$SESSIONS_BUCKET" "$(sa api-service)" roles/storage.objectAdmin
 project_role "$(sa api-service)" roles/run.invoker
 # audio and visual: read the upload, write their outputs next to it.
-for s in audio visual; do bucket_role "$SESSIONS_BUCKET" "$(sa $s)" roles/storage.objectAdmin; done
+for s in audio-service visual; do bucket_role "$SESSIONS_BUCKET" "$(sa $s)" roles/storage.objectAdmin; done
 # interview-rag: Gemini on Vertex AI + the published question bank.
 project_role "$(sa interview-rag)" roles/aiplatform.user
 bucket_role "$ML_BUCKET" "$(sa interview-rag)" roles/storage.objectViewer
@@ -58,7 +58,7 @@ for s in training pipeline; do
   bucket_role "$SESSIONS_BUCKET" "$(sa $s)" roles/storage.objectViewer
 done
 # every service writes logs
-for s in api-service audio visual interview-rag training pipeline; do project_role "$(sa $s)" roles/logging.logWriter; done
+for s in api-service audio-service visual interview-rag training pipeline; do project_role "$(sa $s)" roles/logging.logWriter; done
 
 echo "== Secret: W&B API key (value added by the owner once: see infra/README.md)"
 gcloud secrets describe wandb-api-key >/dev/null 2>&1 ||

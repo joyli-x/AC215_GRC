@@ -13,7 +13,7 @@ Each service owner keeps their own deploy script next to their service and follo
 | Sessions bucket | `gs://ac215-grc-sessions/sessions/<session_id>/raw.<ext>`; results next to it (`result.json`, audio and visual outputs) |
 | ML bucket | `gs://ac215-grc-ml/` — `data/` (training tables), `models/<name>/<version>/`, `pipelines/` (pipeline root), `question-bank/<version>/` |
 | Cloud Run services | `api-service` (public), `audio`, `visual`, `interview-rag` (private: only api-service may call them) |
-| Service accounts | `<service>@ac215-peter.iam.gserviceaccount.com` for each service, plus `training@…` (Vertex AI custom jobs) and `pipeline@…` (Vertex AI Pipelines) |
+| Service accounts | `api-service@`, `audio-service@` (ids need 6+ chars), `visual@`, `interview-rag@`, plus `training@` (Vertex AI custom jobs) and `pipeline@` (Vertex AI Pipelines), all `…@ac215-peter.iam.gserviceaccount.com` |
 | W&B | team `ac215-grc`, project `interview-coach`; API key in Secret Manager `wandb-api-key` |
 | Access | api-service is public (anyone with the URL); the other three accept only identity tokens from api-service |
 
@@ -45,7 +45,7 @@ Cloud Run by name (`audio`, `visual`, `interview-rag`); pass `AUDIO_URL=…` etc
 ## How a service becomes private, and how api-service calls it
 
 ```bash
-gcloud run deploy audio ... --no-allow-unauthenticated --service-account audio@ac215-peter.iam.gserviceaccount.com
+gcloud run deploy audio ... --no-allow-unauthenticated --service-account audio-service@ac215-peter.iam.gserviceaccount.com
 gcloud run services add-iam-policy-binding audio --region us-central1 \
   --member serviceAccount:api-service@ac215-peter.iam.gserviceaccount.com --role roles/run.invoker
 ```
