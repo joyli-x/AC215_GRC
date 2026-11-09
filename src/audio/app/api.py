@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.pipeline import StageError, run_pipeline
 from app.stages import s1_transcribe
+from google.api_core.exceptions import NotFound
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 @asynccontextmanager
@@ -26,7 +27,8 @@ app = FastAPI(title="audio-service", lifespan=lifespan)
 class AnalyzeRequest(BaseModel):
     # Letters, numbers, - and _ only, so a session id can't escape the sessions folder ("../x").
     session_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")
-    media_path: str
+    media_uri: str | None = None   # local path or gs://bucket/object
+    media_path: str | None = None  # old name, still accepted
 
 
 @app.get("/health")
@@ -36,10 +38,13 @@ def health():
 
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest):
+    uri = req.media_uri or req.media_path
+    if not uri:
+        raise HTTPException(status_code=422, detail={"error": "media_uri is required", "stage": "request"})
     try:
-        return run_pipeline(req.session_id, req.media_path)
+        return run_pipeline(req.session_id, uri)
     except StageError as e:
-        bad_input = e.stage == "s0_prep" and isinstance(e.original, (FileNotFoundError, ValueError))
+        bad_input = e.stage == "s0_prep" and isinstance(e.original, (FileNotFoundError, ValueError, NotFound))
         raise HTTPException(
             status_code=422 if bad_input else 500,
             detail={"error": f"{type(e.original).__name__}: {e.original}", "stage": e.stage},

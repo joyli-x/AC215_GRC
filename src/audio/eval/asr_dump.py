@@ -93,6 +93,19 @@ def write_wav(audio: np.ndarray, path: Path, sr: int = SAMPLE_RATE) -> None:
         w.writeframes(pcm.tobytes())
 
 
+def peak_memory_mb() -> float | None:
+    """Peak memory this process has used so far (model + transcription), in MB.
+
+    Used to size the Cloud Run container. ru_maxrss is in KB on Linux and bytes on macOS.
+    """
+    try:
+        import resource
+    except ImportError:  # Windows
+        return None
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(peak / (1024 * 1024) if platform.system() == "Darwin" else peak / 1024, 1)
+
+
 def versions() -> dict[str, str | None]:
     out: dict[str, str | None] = {"python": platform.python_version()}
     for pkg in ("whisperx", "faster-whisper", "ctranslate2", "torch", "transformers"):
@@ -189,6 +202,7 @@ def main() -> None:
             "initial_prompt": prompt,
         },
         "versions": versions(),
+        "peak_memory_mb": peak_memory_mb(),
         "clips": per_clip,
     }, indent=2), encoding="utf-8")
     print(f"\nwrote {len(clips)} clips + run_info.json to {args.out_dir}")
