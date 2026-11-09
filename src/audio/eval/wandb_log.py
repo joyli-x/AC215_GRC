@@ -89,7 +89,6 @@ def log_run(run_dir: Path, project: str = DEFAULT_PROJECT, entity: str | None = 
         notes=p["notes"],
         tags=tags or ["audio"],
         config=p["config"],
-        reinit=True,
     )
     run.summary.update(p["metrics"])
     if p["per_clip"]:

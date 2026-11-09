@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-10-20T21:16:47+00:00",
+  "created_utc": "2026-11-09T19:06:30+00:00",
   "asr": {
     "model": "base",
     "align_model": "WAV2VEC2_ASR_BASE_960H",
@@ -17,14 +17,15 @@
     "torch": "2.8.0",
     "transformers": "4.57.6"
   },
+  "peak_memory_mb": 2152.9,
   "clips": {
     "long_pause": {
-      "runtime_s": 3.94,
+      "runtime_s": 1.97,
       "audio_offset_s": 0.065,
       "duration_s": 26.61
     },
     "umms": {
-      "runtime_s": 2.83,
+      "runtime_s": 1.06,
       "audio_offset_s": 0.233,
       "duration_s": 14.49
     }
