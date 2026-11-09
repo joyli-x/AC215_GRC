@@ -6,6 +6,13 @@ and **how you said it** (pace, fillers, pauses, pitch, gaze, face visibility).
 
 Milestone 2: every component runs in its own container, and one command starts the whole app.
 
+Milestone 3 RAG/LLM implementation adds optional Microsoft/Amazon/Google practice (15
+curated questions per company), validated selection/grading, structured logs, a private
+Cloud Run deploy script, and a training-free Vertex AI preprocessing/evaluation pipeline.
+See [RAG setup and API](src/interview-rag/README.md) and [MS3 deployment and acceptance](src/interview-rag/MS3.md).
+Local tests and workflow compilation are verified; real Gemini, deployment and pipeline
+execution still require GCP login and cloud acceptance evidence.
+
 ## Architecture
 
 ```text
@@ -117,7 +124,7 @@ The working app at `http://localhost:8000`:
 
 | Container | Data | Version record |
 |---|---|---|
-| `interview-rag` | Question bank, 1,000 human-written questions (UC Berkeley, Beatview, Division50) | `src/interview-rag/data/MANIFEST.json`: `questions-v1`, hash `b4a0781473baaa94`. The loader writes this into the ChromaDB collection, and every `/questions` response reports it. |
+| `interview-rag` | Question bank, 1,000 human-written questions (UC Berkeley, Beatview, Division50), plus company practice mappings | `src/interview-rag/data/MANIFEST.json`: `questions-v2`, hash `d593f1b6377428af`. Original v1 text/vectors are preserved; v2 adds company tags and content/reuse metadata. |
 | `interview-rag` | Models | `gemini-embedding-001` (768-d) for embeddings, `gemini-2.5-flash` for profile, rerank and grading |
 | `audio` | Labeled evaluation clips | DVC: `data.dvc` in git, files in `gs://ac215_grc` (`dvc pull`). Each experiment run records the `.dvc` md5 (`src/audio/eval/EXPERIMENTS.md`). |
 | `audio` | Models | Whisper `base` via WhisperX, wav2vec2 alignment, Praat (pinned in `src/audio/uv.lock`) |

@@ -530,7 +530,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("data/questions-v1.json.gz"))
     parser.add_argument("--target", type=int, default=1000)
     parser.add_argument("--embed", action="store_true")
-    parser.add_argument("--project", default=os.environ.get("GOOGLE_CLOUD_PROJECT", "final215"))
+    parser.add_argument("--project", default=os.environ.get("GOOGLE_CLOUD_PROJECT", "ac215-peter"))
     parser.add_argument("--location", default=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"))
     parser.add_argument("--embedding-model", default="gemini-embedding-001")
     parser.add_argument("--dimension", type=int, default=768)

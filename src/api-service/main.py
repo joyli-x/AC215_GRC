@@ -6,11 +6,13 @@ visual to analyze that file, then sends the transcript plus delivery signals to 
 RAG evaluator.
 """
 import asyncio
+import contextvars
 import json
 import os
 import re
 import shutil
 import uuid
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,6 +31,44 @@ SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 
 app = FastAPI(title="api-service")
+REQUEST_ID = contextvars.ContextVar("request_id", default="")
+_tokens: dict[str, tuple[str, float]] = {}
+
+
+@app.middleware("http")
+async def request_trace(request: Request, call_next):
+    supplied = request.headers.get("X-Request-ID", "")
+    rid = supplied if SESSION_ID.fullmatch(supplied) else uuid.uuid4().hex
+    token = REQUEST_ID.set(rid)
+    started = time.monotonic()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = rid
+        return response
+    finally:
+        print(json.dumps({"severity": "INFO" if status < 400 else "ERROR", "service": "api-service",
+            "stage": "request", "request_id": rid, "endpoint": request.url.path,
+            "duration_ms": round((time.monotonic() - started) * 1000),
+            "status": "ok" if status < 400 else "error", "http_status": status}), flush=True)
+        REQUEST_ID.reset(token)
+
+
+async def auth_headers(url: str, session_id: str = "") -> dict:
+    headers = {"X-Request-ID": REQUEST_ID.get()}
+    if session_id:
+        headers["X-Session-ID"] = session_id
+    if url.startswith("https://"):
+        from google.auth.transport.requests import Request as AuthRequest
+        from google.oauth2.id_token import fetch_id_token
+        audience = "https://" + url.split("/", 3)[2]
+        token, expires = _tokens.get(audience, ("", 0))
+        if time.monotonic() >= expires:
+            token = await asyncio.to_thread(fetch_id_token, AuthRequest(), audience)
+            _tokens[audience] = (token, time.monotonic() + 50 * 60)
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 
 class ServiceError(Exception):
@@ -40,8 +80,8 @@ class ServiceError(Exception):
 async def post_json(service: str, url: str, payload: dict) -> dict:
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            r = await client.post(url, json=payload)
-    except httpx.HTTPError as e:
+            r = await client.post(url, json=payload, headers=await auth_headers(url, payload.get("session_id", "")))
+    except Exception as e:
         raise ServiceError(service, f"unreachable ({type(e).__name__})") from e
     if r.status_code != 200:
         raise ServiceError(service, f"HTTP {r.status_code}: {r.text[:300]}")
@@ -51,9 +91,9 @@ async def post_json(service: str, url: str, payload: dict) -> dict:
 async def service_status(url: str) -> str:
     try:
         async with httpx.AsyncClient(timeout=3) as client:
-            r = await client.get(f"{url}/health")
+            r = await client.get(f"{url}/health", headers=await auth_headers(url))
         return "ok" if r.status_code == 200 else f"HTTP {r.status_code}"
-    except httpx.HTTPError:
+    except Exception:
         return "down"
 
 
@@ -101,10 +141,37 @@ def sample():
 @app.post("/questions")
 async def questions(request: Request):
     """Forward JD + résumé to the RAG service, which picks questions from the bank."""
-    payload = await request.json()
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        r = await client.post(f"{RAG_URL}/v1/questions/select", json=payload)
-    return JSONResponse(r.json(), status_code=r.status_code)
+    try:
+        payload = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Request body must be JSON")
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            url = f"{RAG_URL}/v1/questions/select"
+            r = await client.post(url, json=payload, headers=await auth_headers(url))
+        body = r.json()
+    except Exception as exc:
+        raise HTTPException(502, "RAG service unavailable") from exc
+    return JSONResponse(body, status_code=r.status_code)
+
+
+@app.get("/companies")
+async def companies():
+    try:
+        return await company_catalog()
+    except ServiceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+async def company_catalog():
+    try:
+        url = f"{RAG_URL}/v1/companies"
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(url, headers=await auth_headers(url))
+            r.raise_for_status()
+            return r.json()
+    except Exception as exc:
+        raise ServiceError("rag", "company catalog unavailable") from exc
 
 
 @app.post("/analyze")
@@ -113,6 +180,8 @@ async def analyze(
     session_id: str = Form(""),
     question_id: str = Form(""),
     question_text: str = Form(""),
+    company_specific: bool = Form(False),
+    company: str = Form(""),
 ):
     session_id = session_id.strip() or new_session_id()
     if not SESSION_ID.match(session_id):
@@ -138,7 +207,9 @@ async def analyze(
         evaluation = None
         question = question_text.strip() or None
         if (question or question_id) and audio.get("transcript", "").strip():
-            ask = {"answer_text": audio["transcript"], "delivery_signals": signals}
+            ask = {"answer_text": audio["transcript"], "delivery_signals": signals, "session_id": session_id}
+            if company_specific:
+                ask.update(company_specific=True, company=company)
             # A bank id lets RAG use the question's competencies; free text works too.
             ask.update({"question_id": question_id} if question_id else {"question": question})
             evaluation = await post_json("rag", f"{RAG_URL}/v1/answers/evaluate", ask)
