@@ -22,19 +22,21 @@ def build_pipeline(image):
                   "--cache", source_uri, "--project", project, "--location", location])
 
     @dsl.container_component
-    def evaluate_bank(project: str, location: str, source_uri: str,
+    def evaluate_bank(project: str, location: str, source_uri: str, generation_model: str,
                       bank: dsl.Input[dsl.Dataset], report: dsl.Output[dsl.Artifact]):
         return dsl.ContainerSpec(image=image, command=["python", "pipeline_tasks.py"],
             args=["evaluate", "--input", bank.path, "--output", report.path,
-                  "--cache", source_uri, "--project", project, "--location", location])
+                  "--cache", source_uri, "--project", project, "--location", location,
+                  "--generation-model", generation_model])
 
     @dsl.pipeline(name="interview-rag-preprocess-evaluate")
-    def pipeline(project: str, source_uri: str = "data/questions-v1.json.gz", location: str = "global"):
+    def pipeline(project: str, source_uri: str = "data/questions-v1.json.gz", location: str = "global",
+                 generation_model: str = "gemini-3.8-flash"):
         prepared = preprocess(source_uri=source_uri, project=project)
         embedded = embeddings(project=project, location=location, source_uri=source_uri,
                               prepared=prepared.outputs["bank"])
         evaluated = evaluate_bank(project=project, location=location, source_uri=source_uri,
-                                  bank=embedded.outputs["bank"])
+                                  bank=embedded.outputs["bank"], generation_model=generation_model)
         # A fresh successful live model run is evidence; never silently reuse a prior report.
         evaluated.set_caching_options(False)
         for task in (prepared, embedded, evaluated):
@@ -54,6 +56,7 @@ def main():
     parser.add_argument("--pipeline-root", default="gs://ac215-grc-ml/pipelines/interview-rag")
     parser.add_argument("--source-uri", default="data/questions-v1.json.gz")
     parser.add_argument("--service-account")
+    parser.add_argument("--generation-model", default="gemini-3.8-flash")
     args = parser.parse_args()
     from pathlib import Path
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
@@ -64,7 +67,8 @@ def main():
         aiplatform.init(project=args.project, location=args.region)
         job = aiplatform.PipelineJob(display_name="interview-rag-preprocess-evaluate",
             template_path=args.output, pipeline_root=args.pipeline_root,
-            parameter_values={"project": args.project, "source_uri": args.source_uri, "location": "global"},
+            parameter_values={"project": args.project, "source_uri": args.source_uri, "location": "global",
+                              "generation_model": args.generation_model},
             enable_caching=True)
         job.submit(service_account=args.service_account or f"pipeline@{args.project}.iam.gserviceaccount.com")
         print(f"Submitted: {job.resource_name}")

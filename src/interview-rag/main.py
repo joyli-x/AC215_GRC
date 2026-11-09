@@ -27,7 +27,7 @@ from selection import choose
 
 PROJECT_ID = os.environ.get("GOOGLE_CLOUD_PROJECT", "ac215-peter")
 LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
-GENERATION_MODEL = os.environ.get("GENERATION_MODEL", "gemini-2.5-flash")
+GENERATION_MODEL = os.environ.get("GENERATION_MODEL", "gemini-3.8-flash")
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "gemini-embedding-001")
 EMBEDDING_DIMENSION = int(os.environ.get("EMBEDDING_DIMENSION", "768"))
 QUESTION_BANK_URI = os.environ.get(

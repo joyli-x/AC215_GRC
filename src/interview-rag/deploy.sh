@@ -11,7 +11,7 @@ TAG="${TAG:-${COMMIT:0:12}-$(date -u +%Y%m%d%H%M%S)}"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/grc/$SERVICE:$TAG"
 BANK_SHA=$(shasum -a 256 data/questions-v2.json.gz | cut -d ' ' -f 1)
 BANK_URI="gs://$ML_BUCKET/question-bank/questions-v2/$BANK_SHA/questions-v2.json.gz"
-GENERATION_MODEL="${GENERATION_MODEL:-gemini-2.5-flash}"
+GENERATION_MODEL="${GENERATION_MODEL:-gemini-3.8-flash}"
 EMBEDDING_MODEL="${EMBEDDING_MODEL:-gemini-embedding-001}"
 
 # Fail before writing if shared infrastructure/service accounts have not been set up.

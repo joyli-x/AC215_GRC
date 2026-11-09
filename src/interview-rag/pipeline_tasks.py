@@ -17,9 +17,11 @@ def main():
     parser.add_argument("--cache", default="data/questions-v1.json.gz")
     parser.add_argument("--project", required=True)
     parser.add_argument("--location", default="global")
+    parser.add_argument("--generation-model", default="gemini-3.8-flash")
     args = parser.parse_args()
     os.environ["GOOGLE_CLOUD_PROJECT"] = args.project
     os.environ["GOOGLE_CLOUD_LOCATION"] = args.location
+    os.environ["GENERATION_MODEL"] = args.generation_model
     if args.task == "evaluate":
         from evaluate import evaluate
         report = evaluate(args.input, "live", baseline_path=args.cache)
