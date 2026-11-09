@@ -1,10 +1,16 @@
 {
-  "dataset_version": "questions-v1",
-  "dataset_hash": "b4a0781473baaa94",
-  "created_utc": "2026-10-18T16:09:03+00:00",
-  "notes": "1,000 questions (UCB 387, Beatview 587, Division50 26), gemini-embedding-001 768-d",
-  "file_count": 2,
+  "dataset_version": "questions-v2",
+  "dataset_hash": "d593f1b6377428af",
+  "created_utc": "2026-11-09T22:08:23+00:00",
+  "notes": "Company practice catalog: 15 curated human-authored questions per company; original text and embeddings preserved",
+  "file_count": 4,
   "files": [
+    {
+      "path": "company_catalog.json",
+      "kind": "fixture",
+      "bytes": 7431,
+      "sha256": "f107ceca1f3978483943303ab24657439c1d8a6518fa5905943c59ede9348a94"
+    },
     {
       "path": "questions-v1.json.gz",
       "kind": "fixture",
@@ -16,6 +22,12 @@
       "kind": "fixture",
       "bytes": 462,
       "sha256": "3a77a57e703a82f206457d62d6918827a28dc9b2640226b17f3b9e06f90caed2"
+    },
+    {
+      "path": "questions-v2.json.gz",
+      "kind": "fixture",
+      "bytes": 2496868,
+      "sha256": "c38d0a004ecb13e3bac5b1fcdb9648a6bcef5daf3a7c26441e8526a74e7cffbb"
     }
   ]
 }

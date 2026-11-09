@@ -44,6 +44,8 @@ def _metadata(item: dict[str, Any]) -> dict[str, Any]:
     }
     for role in item.get("role_families", []):
         meta[_role_flag(role)] = True
+    for company in item.get("company_tags", []):
+        meta[f"company__{company}"] = True
     return meta
 
 
@@ -87,9 +89,12 @@ def role_filter(roles: list[str]) -> dict[str, Any] | None:
     return {"$or": clauses} if len(clauses) > 1 else clauses[0]
 
 
-def dense_similarities(collection, query_vectors: list[list[float]], roles: list[str]) -> dict[str, list[float]]:
+def dense_similarities(collection, query_vectors: list[list[float]], roles: list[str], company: str | None = None) -> dict[str, list[float]]:
     """question_id -> cosine similarity to each query vector, for every question passing the role filter."""
     where = role_filter(roles)
+    if company:
+        company_clause = {f"company__{company}": True}
+        where = {"$and": [where, company_clause]} if where else company_clause
     eligible = collection.get(where=where, include=[])["ids"]
     if not eligible:
         return {}
