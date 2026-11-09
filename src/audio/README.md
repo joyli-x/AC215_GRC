@@ -160,6 +160,19 @@ settings, library versions, git commit and DVC data version (`data@d75ab114`). R
 steps are written up in `eval/EXPERIMENTS.md`. So far: the disfluency prompt takes filler recall
 from 0% to 73% on our labelled clips, so it stays on in the service.
 
+**Tracking in Weights & Biases.** One-time setup: `uv add --dev wandb`, then `uv run wandb login`
+(or put `WANDB_API_KEY` in a git-ignored `.env`). Then:
+
+```bash
+uv run python eval/experiments.py sync --all                       # upload saved runs (e.g. the MS2 baseline)
+uv run python eval/experiments.py run --name smallen --aligned-dir eval/aligned/smallen_prompt \
+    --labels-dir eval/labels --wandb                               # run and log in one step
+```
+
+Runs go to the W&B project `grc-audio` (override with `--wandb-project` or `WANDB_PROJECT`), grouped
+by experiment name, with every setting, the DVC data version, git commit, seconds per clip and
+`asr_dump.py`'s peak memory (useful for sizing the Cloud Run container).
+
 ## 8. Troubleshooting
 
 | Symptom | Cause | Fix |

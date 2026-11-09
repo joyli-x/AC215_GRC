@@ -1,0 +1,6 @@
+clip,person,start_s,end_s,target,on_camera
+elaine_1,elaine,0.0,5.0,camera,1
+elaine_1,elaine,5.0,10.0,top_left,0
+elaine_1,elaine,10.0,15.0,top_right,0
+elaine_1,elaine,15.0,20.0,camera,1
+elaine_1,elaine,20.0,25.0,desk_note,0

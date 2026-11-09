@@ -1,0 +1,20 @@
+# Gaze classifier: is the person looking at the camera in this frame?
+# Features come from visual's v2 stage (evaluate.parquet); labels from the recording script.
+name: gaze-classifier
+data: gs://BUCKET/training/gaze/gaze_frames.csv   # replace BUCKET, or pass --data
+label: on_camera_label
+group: person            # hold out whole people, so test frames are from someone the model never saw
+test_size: 0.25          # share of people held out (or list them in test_groups)
+seed: 42
+filter:
+  usable: true           # only frames where visual found a usable face
+features: [yaw, pitch, eye_yaw, eye_pitch, gaze_yaw_err, gaze_pitch_err, face_cx, face_cy]
+model:
+  type: logistic_regression   # or random_forest
+  params: {C: 1.0, max_iter: 1000}
+baseline:                # the current rule in src/visual/scripts/feature_config.py
+  type: threshold
+  rules: {gaze_yaw_err: 12.0, gaze_pitch_err: 15.0}
+wandb:
+  project: grc-training
+  tags: [gaze, visual]

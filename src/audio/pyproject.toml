@@ -28,6 +28,7 @@ dev = [
     "pytest",
     "httpx",
     "jiwer",
+    "wandb>=0.31.0",
 ]
 
 # CPU-only torch (much smaller image). uv takes torch from this index only.

@@ -19,6 +19,11 @@ Usage (from src/audio/):
   # 2. see every experiment so far as a table
   uv run python eval/experiments.py list
 
+  # 3. W&B (needs `uv add --dev wandb` and WANDB_API_KEY or `wandb login`)
+  uv run python eval/experiments.py run ... --wandb          # log a new run
+  uv run python eval/experiments.py sync --all               # upload existing runs
+  uv run python eval/experiments.py sync 2026-10-20_171837_prompt
+
 Each run writes eval/experiments/{timestamp}_{name}/:
   summary.json      headline numbers (corpus WER, pause/filler precision+recall)
   per_clip.csv      the same numbers for each clip
@@ -330,6 +335,28 @@ def list_experiments(experiments_dir: Path = EXPERIMENTS_DIR) -> None:
         print("| " + " | ".join(r.get(c) or "-" for c in cols) + " |")
 
 
+def sync_runs(run_ids: list[str], all_runs: bool, project: str,
+              experiments_dir: Path = EXPERIMENTS_DIR) -> list[str]:
+    """Upload saved runs to W&B (e.g. the MS2 baseline) without re-running them."""
+    import wandb_log
+
+    if all_runs:
+        dirs = sorted(d for d in experiments_dir.iterdir() if (d / "summary.json").exists())
+    else:
+        dirs = [experiments_dir / r for r in run_ids]
+    missing = [d.name for d in dirs if not (d / "summary.json").exists()]
+    if missing:
+        raise SystemExit(f"no saved run named: {', '.join(missing)} (see `experiments.py list`)")
+    if not dirs:
+        raise SystemExit("nothing to sync: give run ids or --all")
+    urls = []
+    for d in dirs:
+        url = wandb_log.log_run(d, project=project)
+        print(f"  {d.name} -> {url or '(offline)'}")
+        urls.append(url or "")
+    return urls
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -337,16 +364,29 @@ def main() -> None:
     run.add_argument("--name", required=True)
     run.add_argument("--aligned-dir", type=Path, required=True)
     run.add_argument("--labels-dir", type=Path, required=True,
-                     help="folder of CLIP.labels.json files (in the team's DVC-tracked data)")
+                     help="folder of CLIP.labels.json files")
     run.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                      help="override an AudioConfig value, e.g. --set pause_min_s=0.25")
     run.add_argument("--description", default="")
+    run.add_argument("--wandb", action="store_true", help="also log this run to Weights & Biases")
+    run.add_argument("--wandb-project", default=None, help="W&B project (default: $WANDB_PROJECT or grc-audio)")
     sub.add_parser("list", help="show all experiments as a table")
+    sync = sub.add_parser("sync", help="upload saved runs to Weights & Biases")
+    sync.add_argument("run_ids", nargs="*", help="run folder names in eval/experiments/")
+    sync.add_argument("--all", action="store_true", help="upload every saved run")
+    sync.add_argument("--wandb-project", default=None)
     args = ap.parse_args()
 
     if args.cmd == "run":
-        run_experiment(args.name, args.aligned_dir, args.labels_dir,
-                       parse_overrides(args.set), args.description)
+        run_dir = run_experiment(args.name, args.aligned_dir, args.labels_dir,
+                                 parse_overrides(args.set), args.description)
+        if args.wandb:
+            import wandb_log
+            url = wandb_log.log_run(run_dir, project=args.wandb_project or wandb_log.DEFAULT_PROJECT)
+            print(f"  wandb             {url or '(offline)'}")
+    elif args.cmd == "sync":
+        import wandb_log
+        sync_runs(args.run_ids, args.all, args.wandb_project or wandb_log.DEFAULT_PROJECT)
     else:
         list_experiments()
 
