@@ -11,7 +11,10 @@ as a Vertex AI custom job:
 
 What a run produces (in --output-dir, local or gs://):
     model.joblib     the fitted scikit-learn pipeline
-    metrics.json     model and baseline metrics on the held-out test set
+    metrics.json     model and baseline metrics on the held-out test set: overall,
+                     confusion matrices, per person, per target, and (cv:
+                     leave_one_group_out) the same comparison across every held-out person
+    errors.csv       the model's most confident mistakes on the test set, to look up in the video
     run_info.json    resolved config, data hash, row counts, git commit, versions
 
 W&B: logged when WANDB_API_KEY is set, or WANDB_SECRET names a Secret Manager
@@ -25,6 +28,7 @@ import json
 import os
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -37,12 +41,15 @@ import pandas as pd
 import yaml
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score, roc_auc_score
-from sklearn.model_selection import GroupShuffleSplit, train_test_split
+from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precision_score, recall_score,
+                             roc_auc_score)
+from sklearn.model_selection import GroupShuffleSplit, LeaveOneGroupOut, train_test_split
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-MODELS = {"logistic_regression": LogisticRegression, "random_forest": RandomForestClassifier}
+MODELS = {"logistic_regression": LogisticRegression, "random_forest": RandomForestClassifier,
+          "mlp": MLPClassifier}
 
 
 # ---------------------------------------------------------------- cloud storage
@@ -100,22 +107,30 @@ def demo_data(n_people: int = 6, frames_per_person: int = 400, seed: int = 0) ->
     rows = []
     for p in range(n_people):
         bias_yaw, bias_pitch = rng.normal(0, 4, 2)          # each person's camera offset
-        for _ in range(frames_per_person):
+        for i in range(frames_per_person):
             looking = rng.random() < 0.5
+            target = "camera" if looking else str(rng.choice(["top_left", "top_right", "desk_note"]))
             yaw_err = rng.normal(bias_yaw, 5) if looking else rng.choice([-1, 1]) * rng.uniform(15, 40)
             pitch_err = rng.normal(bias_pitch, 6) if looking else rng.normal(-20, 10)
             rows.append(dict(person=f"p{p}", gaze_yaw_err=yaw_err, gaze_pitch_err=pitch_err,
                              yaw=yaw_err * 0.6 + rng.normal(0, 3), pitch=pitch_err * 0.5 + rng.normal(0, 3),
                              eye_yaw=yaw_err * 0.4, eye_pitch=pitch_err * 0.5,
                              face_cx=rng.uniform(0.35, 0.65), face_cy=rng.uniform(0.3, 0.6),
-                             usable=True, on_camera_label=int(looking)))
+                             usable=True, target=target, clip=f"p{p}_1", t_s=round(i / 10, 1),
+                             on_camera_label=int(looking)))
     return pd.DataFrame(rows)
 
 
 def prepare(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     for col, value in (cfg.get("filter") or {}).items():
         df = df[df[col] == value]
-    needed = list(cfg["features"]) + [cfg["label"]]
+    # abs_<col> for each listed column: "on camera" is a band around 0 in either direction,
+    # which a linear model can't express from signed angles alone.
+    df = df.assign(**{f"abs_{c}": df[c].abs() for c in (cfg.get("abs_features") or []) if c in df.columns})
+    # Baseline columns too, so model and rule are scored on exactly the same frames
+    # (a NaN in a rule column would otherwise count as "off camera" for the rule).
+    rule_cols = list(((cfg.get("baseline") or {}).get("rules") or {}))
+    needed = list(dict.fromkeys(list(cfg["features"]) + rule_cols + [cfg["label"]]))
     missing = [c for c in needed if c not in df.columns]
     if missing:
         raise SystemExit(f"columns missing from the data: {missing}")
@@ -161,6 +176,43 @@ def score(y_true, y_pred, y_prob=None) -> dict:
     return {k: round(float(v), 4) for k, v in m.items()}
 
 
+def confusion(y_true, y_pred) -> dict:
+    """Counts with "positive" = on camera: tp, fp (said on camera, wasn't), fn, tn."""
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    return {"tp": int(tp), "fp": int(fp), "fn": int(fn), "tn": int(tn)}
+
+
+def breakdown(test: pd.DataFrame, label: str, y_pred, base, by: str) -> list[dict]:
+    """Model vs baseline for each value of `by` (a person, or a scripted target)."""
+    if by not in test.columns:
+        return []
+    rows = []
+    y_pred = np.asarray(y_pred)
+    for value, idx in test.groupby(by).indices.items():
+        y = test[label].to_numpy()[idx]
+        row = {by: value, "n": len(idx), "share_on_camera": round(float(y.mean()), 3),
+               "model_accuracy": round(float(accuracy_score(y, y_pred[idx])), 4)}
+        if base is not None:
+            row["baseline_accuracy"] = round(float(accuracy_score(y, base[idx])), 4)
+        if len(set(y)) == 2:  # F1 only means something when both classes are present
+            row["model_f1"] = round(float(f1_score(y, y_pred[idx], zero_division=0)), 4)
+            if base is not None:
+                row["baseline_f1"] = round(float(f1_score(y, base[idx], zero_division=0)), 4)
+        rows.append(row)
+    return rows
+
+
+def top_errors(test: pd.DataFrame, cfg: dict, y_pred, y_prob, n: int = 25) -> pd.DataFrame:
+    """The model's most confident mistakes, with enough context to find the frame in the video."""
+    label = cfg["label"]
+    wrong = test.assign(predicted=y_pred, prob_on_camera=np.round(y_prob, 3))
+    wrong = wrong[wrong["predicted"] != wrong[label]]
+    wrong = wrong.assign(confidence=(wrong["prob_on_camera"] - 0.5).abs()).sort_values("confidence", ascending=False)
+    context = [c for c in ("person", "clip", "t_s", "t_ms", "target") if c in wrong.columns]
+    cols = context + [label, "predicted", "prob_on_camera"] + list(cfg["features"])
+    return wrong[list(dict.fromkeys(cols))].head(n)
+
+
 def baseline_predict(df: pd.DataFrame, cfg: dict):
     """The rule the model is trying to beat, e.g. |gaze_yaw_err| <= 12 and |gaze_pitch_err| <= 15."""
     spec = cfg.get("baseline")
@@ -184,6 +236,53 @@ def versions() -> dict:
     return out
 
 
+def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
+    """Leave-one-person-out: hold out each person in turn. With few people a single split is noisy."""
+    group, label, features = cfg.get("group"), cfg["label"], list(cfg["features"])
+    if cfg.get("cv") != "leave_one_group_out" or not group or df[group].nunique() < 3:
+        return None
+    folds = []
+    for train_idx, test_idx in LeaveOneGroupOut().split(df, groups=df[group]):
+        train, test = df.iloc[train_idx], df.iloc[test_idx]
+        if train[label].nunique() < 2:
+            continue
+        model = build_model(cfg).fit(train[features], train[label])
+        fold = {group: str(test[group].iloc[0]), "n": len(test),
+                "model": score(test[label], model.predict(test[features]))}
+        base = baseline_predict(test, cfg)
+        if base is not None:
+            fold["baseline"] = score(test[label], base)
+        folds.append(fold)
+
+    def summarize(key: str) -> dict:
+        out = {}
+        for metric in ("accuracy", "precision", "recall", "f1"):
+            vals = [f[key][metric] for f in folds if key in f]
+            if vals:
+                out[f"{metric}_mean"] = round(float(np.mean(vals)), 4)
+                out[f"{metric}_std"] = round(float(np.std(vals)), 4)
+        return out
+
+    result = {"folds": folds, "model": summarize("model")}
+    if any("baseline" in f for f in folds):
+        result["baseline"] = summarize("baseline")
+    return result
+
+
+def git_commit() -> str | None:
+    """GIT_COMMIT (baked into the training image at build time), else ask git (local runs)."""
+    if os.environ.get("GIT_COMMIT"):
+        return os.environ["GIT_COMMIT"]
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                                timeout=5, cwd=Path(__file__).parent).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True,
+                               timeout=5, cwd=Path(__file__).parent).stdout.strip()
+        return f"{commit}-dirty" if commit and dirty else (commit or None)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 # ---------------------------------------------------------------- W&B
 
 def wandb_key_available() -> bool:
@@ -204,7 +303,7 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
     import wandb
 
     wb = cfg.get("wandb") or {}
-    run = wandb.init(project=wb.get("project", "grc-training"), entity=os.environ.get("WANDB_ENTITY"),
+    run = wandb.init(project=wb.get("project", "grc-training"), entity=os.environ.get("WANDB_ENTITY") or None,
                      name=info["run_name"], job_type="train", tags=wb.get("tags", []),
                      config={**cfg, "data_sha256": info["data_sha256"], "n_train": info["n_train"],
                              "n_test": info["n_test"], "split": info["split"],
@@ -212,9 +311,30 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
     run.summary.update({f"model/{k}": v for k, v in metrics["model"].items()})
     if metrics.get("baseline"):
         run.summary.update({f"baseline/{k}": v for k, v in metrics["baseline"].items()})
+    cv = metrics.get("cv") or {}
+    for who in ("model", "baseline"):
+        run.summary.update({f"cv_{who}/{k}": v for k, v in (cv.get(who) or {}).items()})
+
+    def table(rows: list[dict]):
+        cols = list(dict.fromkeys(k for r in rows for k in r))
+        return wandb.Table(columns=cols, data=[[r.get(c) for c in cols] for r in rows])
+
+    cm_rows = [{"who": who, **cm} for who, cm in (metrics.get("confusion") or {}).items()]
+    tables = {"confusion": cm_rows, "per_person": metrics.get("per_person"),
+              "per_target": metrics.get("per_target"),
+              "cv_folds": [{"person": f.get(cfg.get("group")), "n": f["n"],
+                            **{f"model_{k}": v for k, v in f["model"].items()},
+                            **{f"baseline_{k}": v for k, v in (f.get("baseline") or {}).items()}}
+                           for f in cv.get("folds", [])]}
+    run.log({name: table(rows) for name, rows in tables.items() if rows})
+    errors_csv = model_dir / "errors.csv"
+    if errors_csv.exists() and errors_csv.stat().st_size:
+        run.log({"top_errors": wandb.Table(dataframe=pd.read_csv(errors_csv))})
+
     artifact = wandb.Artifact(name=cfg.get("name", "model").replace(" ", "-"), type="model")
-    artifact.add_file(str(model_dir / "model.joblib"))
-    artifact.add_file(str(model_dir / "metrics.json"))
+    for f in ("model.joblib", "metrics.json", "run_info.json", "errors.csv"):
+        if (model_dir / f).exists():
+            artifact.add_file(str(model_dir / f))
     run.log_artifact(artifact)
     url = getattr(run, "url", None)
     run.finish()
@@ -242,21 +362,31 @@ def run(cfg: dict, data_uri: str, output_uri: str, use_wandb: str = "auto", work
     features, label = list(cfg["features"]), cfg["label"]
     model = build_model(cfg).fit(train[features], train[label])
     y_prob = model.predict_proba(test[features])[:, 1]
-    metrics = {"model": score(test[label], model.predict(test[features]), y_prob)}
+    y_pred = model.predict(test[features])
+    metrics = {"model": score(test[label], y_pred, y_prob)}
     base = baseline_predict(test, cfg)
     if base is not None:
         metrics["baseline"] = score(test[label], base)
+    metrics["confusion"] = {"model": confusion(test[label], y_pred)}
+    if base is not None:
+        metrics["confusion"]["baseline"] = confusion(test[label], base)
+    metrics["per_person"] = breakdown(test, label, y_pred, base, cfg.get("group") or "person")
+    metrics["per_target"] = breakdown(test, label, y_pred, base, "target")
+    cv = cross_validate(df, cfg)
+    if cv:
+        metrics["cv"] = cv
 
     info = {"run_name": run_name, "data": data_uri, "data_sha256": sha256_short(data_path),
             "n_rows": len(df), "n_train": len(train), "n_test": len(test), "split": split_desc,
             "class_balance": round(float(df[label].mean()), 3),
-            "git_commit": os.environ.get("GIT_COMMIT"), "versions": versions(), "config": cfg,
+            "git_commit": git_commit(), "versions": versions(), "config": cfg,
             "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
     out = workdir / "out"
     out.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, out / "model.joblib")
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
+    top_errors(test, cfg, y_pred, y_prob).to_csv(out / "errors.csv", index=False)
     (out / "run_info.json").write_text(json.dumps(info, indent=2, default=str))
 
     url = None
@@ -264,7 +394,10 @@ def run(cfg: dict, data_uri: str, output_uri: str, use_wandb: str = "auto", work
         url = log_to_wandb(cfg, info, metrics, out)
     publish(out, output_uri)
 
-    print(json.dumps({"run": run_name, "split": split_desc, **metrics, "wandb": url,
+    summary = {k: metrics[k] for k in ("model", "baseline", "confusion") if k in metrics}
+    if cv:
+        summary["cv"] = {k: cv[k] for k in ("model", "baseline") if k in cv}
+    print(json.dumps({"run": run_name, "split": split_desc, **summary, "wandb": url,
                       "output": output_uri}, indent=2))
     return {"metrics": metrics, "info": info, "wandb_url": url}
 

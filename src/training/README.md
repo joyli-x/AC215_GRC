@@ -8,13 +8,15 @@ the camera, and is compared with the current fixed rule in
 
 | File | Purpose |
 |---|---|
-| `train.py` | Loads data (local or `gs://`), splits by person, trains, scores the model and the baseline rule, saves `model.joblib`, `metrics.json`, `run_info.json`, logs to W&B |
+| `train.py` | Loads data (local or `gs://`), splits by person, trains, scores the model and the baseline rule (overall, confusion matrix, per person, per target, leave-one-person-out), saves `model.joblib`, `metrics.json`, `errors.csv`, `run_info.json`, logs to W&B |
 | `make_gaze_table.py` | Joins visual's per-frame output (`evaluate.parquet`) with the recording script's time ranges into a labelled table |
 | `configs/gaze.yaml` | The gaze classifier: features, label, model, baseline rule, W&B project |
 | `configs/demo.yaml` | Synthetic data, to test the whole path before real data exists |
 | `configs/gaze_labels.example.csv` | The labels format |
 | `Dockerfile`, `pyproject.toml`, `uv.lock` | The training image (pinned with uv) |
-| `submit.sh` | Build for amd64, push to Artifact Registry, submit to Vertex AI |
+| `submit.sh` | Build for amd64, push to Artifact Registry, submit to Vertex AI (refuses uncommitted changes) |
+| `.dockerignore` | Keeps `.env`, `.venv`, outputs and data out of the image |
+| `tests/` | `uv run pytest`; `test_train_metrics.py` covers the evaluation outputs |
 
 ## 1. Run locally
 
@@ -53,11 +55,16 @@ gcloud iam service-accounts add-iam-policy-binding training@PROJECT.iam.gservice
 
 ```bash
 export PROJECT=... BUCKET=... REPO=grc SA=training@PROJECT.iam.gserviceaccount.com
+export WANDB_ENTITY=...   # the W&B team, so runs land in the team project
 DRY_RUN=1 ./submit.sh configs/demo.yaml     # check the generated job config first
 ./submit.sh configs/demo.yaml               # proves the path end to end
 ```
 
-The job writes `model.joblib`, `metrics.json` and `run_info.json` to
+Commit first: `submit.sh` refuses to build from uncommitted changes, because the image is built
+from your working tree and the run records the commit (`ALLOW_DIRTY=1` overrides this and
+tags the commit `-dirty`).
+
+The job writes `model.joblib`, `metrics.json`, `errors.csv` and `run_info.json` to
 `gs://BUCKET/training/<config>/runs/<commit>-<time>/model/`, and the run appears in the
 W&B project `grc-training`. Follow it with
 `gcloud ai custom-jobs stream-logs JOB_ID --project=$PROJECT --region=us-central1`.
@@ -80,7 +87,22 @@ W&B project `grc-training`. Follow it with
 
 Test frames come from **people the model never saw** (frames from one clip are near-duplicates,
 so a random frame split would overstate accuracy). `metrics.json` reports the model and the
-baseline rule on the same test set.
+baseline rule on exactly the same frames:
+
+- `model`, `baseline`: accuracy, precision, recall, F1 (and ROC AUC for the model) on the held-out people
+- `confusion`: true/false positives and negatives for each, with "positive" = on camera
+- `per_person`, `per_target`: the same comparison for each held-out person and each scripted
+  target (e.g. whether `screen_center` counts as on camera for the model but not the rule)
+- `cv` (with `cv: leave_one_group_out`): every person held out in turn, mean and spread across
+  folds. With five people a single split is noisy, so this is the number to report.
+
+`errors.csv` lists the model's most confident mistakes with person, clip, time and target, so each
+one can be found in the video. All of this is logged to W&B as tables.
+
+**Why `abs_features`:** "on camera" means the gaze error is close to zero *in either direction*.
+A linear model on signed angles can't express that band, so on the demo data logistic regression
+lost to the rule (F1 0.83 vs 0.98) until `abs_<col>` features were added (then 0.99 vs 0.96 across
+folds). `model.type` can also be `random_forest` or `mlp`.
 
 ## Reproducing a run
 
