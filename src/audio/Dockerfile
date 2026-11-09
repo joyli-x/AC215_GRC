@@ -1,25 +1,27 @@
-FROM python:3.12-slim
+FROM python:3.11-slim
 
-ENV PYTHONUNBUFFERED=1 \
-    UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=never \
-    UV_PROJECT_ENVIRONMENT=/opt/venv
+ENV PYTHONUNBUFFERED=1 UV_LINK_MODE=copy
 
-# ffmpeg for audio conversion; build tools so Parselmouth compiles on ARM
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg git build-essential cmake ninja-build \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:0.12.15 /uv /uvx /bin/
+RUN pip install --no-cache-dir uv
 
 WORKDIR /app
 
+# Install exactly what uv.lock says (CPU torch comes from the pytorch-cpu index in pyproject.toml)
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
+ENV PATH="/app/.venv/bin:$PATH"
 
 COPY . .
 
-ENV PATH="/opt/venv/bin:$PATH"
-EXPOSE 8000
-CMD ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# Bake the models in so a cold start downloads nothing.
+# Change WHISPER_MODEL if Elizabeth's comparison picks small.en.
+ENV WHISPER_MODEL=base
+RUN python -c "from app.stages import s1_transcribe as s; s.load_models()"
+
+# Cloud Run only lets you write under /tmp, and it supplies $PORT
+ENV SESSIONS_DIR=/tmp/sessions
+CMD ["sh", "-c", "uvicorn app.api:app --host 0.0.0.0 --port ${PORT:-8080}"]

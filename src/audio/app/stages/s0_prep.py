@@ -24,13 +24,25 @@ def _to_float(x):
     except (TypeError, ValueError):
         return None  # ffprobe reports "N/A" for webm fields it can't determine
 
+def fetch_media(uri, dest_dir):
+    """Return a local file for a local path or a gs:// URI."""
+    uri = str(uri)
+    if not uri.startswith("gs://"):
+        return Path(uri)
+    from urllib.parse import urlparse
+    from google.cloud import storage
+    p = urlparse(uri)
+    local = Path(dest_dir) / Path(p.path).name
+    storage.Client().bucket(p.netloc).blob(p.path.lstrip("/")).download_to_filename(str(local))
+    return local
 
 def prep_audio(media_path, out_dir):
     """Returns {wav_path, duration_s, stream_offsets}."""
-    media_path, out_dir = Path(media_path), Path(out_dir)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    media_path = fetch_media(media_path, out_dir)
     if not media_path.exists():
         raise FileNotFoundError(media_path)
-    out_dir.mkdir(parents=True, exist_ok=True)
     wav_path = out_dir / "audio_16k.wav"
 
     # Log start offsets so we can tell if audio and video are misaligned
