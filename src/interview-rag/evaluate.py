@@ -14,6 +14,13 @@ from unittest.mock import patch
 from bank_workflow import read_bytes, validate_bank
 
 
+def role_gate_pass(case, profile, questions):
+    roles = set(profile["role_families"])
+    allowed = set(case.get("allowed_role_families", [case["expected_role_family"]]))
+    return (case["expected_role_family"] in roles and roles <= allowed
+        and all("generic" in q["role_families"] or roles.intersection(q["role_families"]) for q in questions))
+
+
 def evaluate(bank_path, mode="offline", cases_path=None, baseline_path=None):
     # Set before importing the service: pipeline workers use this exact artifact.
     os.environ["QUESTION_BANK_URI"] = str(bank_path)
@@ -69,11 +76,14 @@ def evaluate(bank_path, mode="offline", cases_path=None, baseline_path=None):
         tracks = [q for q in selected if q.get("selection_track") == "company"]
         # _select_questions strips raw membership in its public output; consult canonical bank.
         by_id = {q["question_id"]: q for q in current_bank["questions"]}
-        role_gate = all("generic" in q["role_families"] or case["expected_role_family"] in q["role_families"] for q in selected)
+        role_gate = role_gate_pass(case, profile, selected)
         company_ok = len(tracks) == (2 if company else 0) and all(company in by_id[q["question_id"]].get("company_tags", []) for q in tracks)
         passed = len(ids) == 4 and role_gate and company_ok
         rows.append({"case": case["name"], "variant": variant, "company": company,
             "passed": passed, "question_ids": sorted(ids), "role_gate_pass": role_gate,
+            "profile_role_families": profile["role_families"],
+            "expected_role_family": case["expected_role_family"],
+            "allowed_role_families": case.get("allowed_role_families", [case["expected_role_family"]]),
             "company_quota_pass": company_ok, "unique_count": len(ids),
             "candidate_label_recall": len(reference & retrieved) / len(reference),
             "selected_label_recall": len(reference & ids) / len(reference),

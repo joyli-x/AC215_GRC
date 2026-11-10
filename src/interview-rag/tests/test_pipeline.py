@@ -29,6 +29,7 @@ def test_vertex_pipeline_compiles_with_artifact_dependencies(tmp_path):
     assert len(tasks) == 3
     assert tasks["embeddings"]["dependentTasks"] == ["preprocess"]
     assert tasks["evaluate-bank"]["dependentTasks"] == ["embeddings"]
+    assert tasks["evaluate-bank"]["inputs"]["parameters"]["generation_model"]["componentInputParameter"] == "generation_model"
     assert not tasks["evaluate-bank"].get("cachingOptions", {}).get("enableCache", False)
     containers = spec["deploymentSpec"]["executors"]
     assert all(e["container"]["image"] == image for e in containers.values())

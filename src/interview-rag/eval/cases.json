@@ -1,5 +1,5 @@
 {
-  "version": "rag-eval-v1",
+  "version": "rag-eval-v2",
   "notice": "Synthetic cases. Relevant IDs are manually chosen smoke-test labels, not an exhaustive relevance benchmark. Offline mode tests mechanics only.",
   "cases": [
     {
@@ -45,7 +45,12 @@
             ]
           }
         ]
-      }
+      },
+      "allowed_role_families": [
+        "backend_engineer",
+        "software_engineer",
+        "data_engineer"
+      ]
     },
     {
       "name": "data-science-experiment",
@@ -90,7 +95,13 @@
             ]
           }
         ]
-      }
+      },
+      "allowed_role_families": [
+        "data_scientist",
+        "data_analyst",
+        "data_engineer",
+        "software_engineer"
+      ]
     }
   ]
 }
