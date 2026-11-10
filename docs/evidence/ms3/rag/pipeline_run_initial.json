@@ -1,0 +1,840 @@
+{
+  "name": "projects/938429744133/locations/us-central1/pipelineJobs/interview-rag-preprocess-evaluate-20261109183744",
+  "displayName": "interview-rag-preprocess-evaluate",
+  "createTime": "2026-11-09T23:37:46.062209Z",
+  "startTime": "2026-11-09T23:37:48.270303Z",
+  "endTime": "2026-11-09T23:57:26.912783Z",
+  "updateTime": "2026-11-09T23:57:26.912783Z",
+  "pipelineSpec": {
+    "sdkVersion": "kfp-2.18.0",
+    "schemaVersion": "2.1.0",
+    "deploymentConfig": {
+      "executors": {
+        "exec-evaluate-bank": {
+          "container": {
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+            "env": [
+              {
+                "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+                "name": "SOURCE_IMAGE"
+              }
+            ],
+            "resources": {
+              "cpuLimit": 1.0,
+              "memoryLimit": 2.147483648,
+              "resourceCpuLimit": "1",
+              "resourceMemoryLimit": "2Gi"
+            },
+            "command": [
+              "python",
+              "pipeline_tasks.py"
+            ],
+            "args": [
+              "evaluate",
+              "--input",
+              "{{$.inputs.artifacts['bank'].path}}",
+              "--output",
+              "{{$.outputs.artifacts['report'].path}}",
+              "--cache",
+              "{{$.inputs.parameters['source_uri']}}",
+              "--project",
+              "{{$.inputs.parameters['project']}}",
+              "--location",
+              "{{$.inputs.parameters['location']}}",
+              "--generation-model",
+              "{{$.inputs.parameters['generation_model']}}"
+            ]
+          }
+        },
+        "exec-preprocess": {
+          "container": {
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+            "env": [
+              {
+                "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+                "name": "SOURCE_IMAGE"
+              }
+            ],
+            "resources": {
+              "cpuLimit": 1.0,
+              "memoryLimit": 2.147483648,
+              "resourceCpuLimit": "1",
+              "resourceMemoryLimit": "2Gi"
+            },
+            "command": [
+              "python",
+              "pipeline_tasks.py"
+            ],
+            "args": [
+              "prepare",
+              "--input",
+              "{{$.inputs.parameters['source_uri']}}",
+              "--output",
+              "{{$.outputs.artifacts['bank'].path}}",
+              "--project",
+              "{{$.inputs.parameters['project']}}"
+            ]
+          }
+        },
+        "exec-embeddings": {
+          "container": {
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+            "env": [
+              {
+                "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+                "name": "SOURCE_IMAGE"
+              }
+            ],
+            "resources": {
+              "cpuLimit": 1.0,
+              "memoryLimit": 2.147483648,
+              "resourceCpuLimit": "1",
+              "resourceMemoryLimit": "2Gi"
+            },
+            "command": [
+              "python",
+              "pipeline_tasks.py"
+            ],
+            "args": [
+              "embed",
+              "--input",
+              "{{$.inputs.artifacts['prepared'].path}}",
+              "--output",
+              "{{$.outputs.artifacts['bank'].path}}",
+              "--cache",
+              "{{$.inputs.parameters['source_uri']}}",
+              "--project",
+              "{{$.inputs.parameters['project']}}",
+              "--location",
+              "{{$.inputs.parameters['location']}}"
+            ]
+          }
+        }
+      },
+      "@type": "type.googleapis.com/ml_pipelines.PipelineDeploymentConfig"
+    },
+    "root": {
+      "dag": {
+        "tasks": {
+          "embeddings": {
+            "taskInfo": {
+              "name": "embeddings"
+            },
+            "inputs": {
+              "parameters": {
+                "location": {
+                  "componentInputParameter": "location"
+                },
+                "source_uri": {
+                  "componentInputParameter": "source_uri"
+                },
+                "project": {
+                  "componentInputParameter": "project"
+                }
+              },
+              "artifacts": {
+                "prepared": {
+                  "taskOutputArtifact": {
+                    "producerTask": "preprocess",
+                    "outputArtifactKey": "bank"
+                  }
+                }
+              }
+            },
+            "cachingOptions": {
+              "enableCache": true
+            },
+            "dependentTasks": [
+              "preprocess"
+            ],
+            "componentRef": {
+              "name": "comp-embeddings"
+            }
+          },
+          "evaluate-bank": {
+            "taskInfo": {
+              "name": "evaluate-bank"
+            },
+            "inputs": {
+              "parameters": {
+                "location": {
+                  "componentInputParameter": "location"
+                },
+                "source_uri": {
+                  "componentInputParameter": "source_uri"
+                },
+                "project": {
+                  "componentInputParameter": "project"
+                },
+                "generation_model": {
+                  "componentInputParameter": "generation_model"
+                }
+              },
+              "artifacts": {
+                "bank": {
+                  "taskOutputArtifact": {
+                    "producerTask": "embeddings",
+                    "outputArtifactKey": "bank"
+                  }
+                }
+              }
+            },
+            "cachingOptions": {
+              "enableCache": true
+            },
+            "dependentTasks": [
+              "embeddings"
+            ],
+            "componentRef": {
+              "name": "comp-evaluate-bank"
+            }
+          },
+          "preprocess": {
+            "taskInfo": {
+              "name": "preprocess"
+            },
+            "inputs": {
+              "parameters": {
+                "source_uri": {
+                  "componentInputParameter": "source_uri"
+                },
+                "project": {
+                  "componentInputParameter": "project"
+                }
+              }
+            },
+            "cachingOptions": {
+              "enableCache": true
+            },
+            "componentRef": {
+              "name": "comp-preprocess"
+            }
+          }
+        }
+      },
+      "inputDefinitions": {
+        "parameters": {
+          "location": {
+            "isOptional": true,
+            "parameterType": "STRING",
+            "defaultValue": "global"
+          },
+          "source_uri": {
+            "isOptional": true,
+            "parameterType": "STRING",
+            "defaultValue": "data/questions-v1.json.gz"
+          },
+          "project": {
+            "parameterType": "STRING"
+          },
+          "generation_model": {
+            "isOptional": true,
+            "parameterType": "STRING",
+            "defaultValue": "gemini-3.8-flash"
+          }
+        }
+      }
+    },
+    "deploymentSpec": {
+      "executors": {
+        "exec-evaluate-bank": {
+          "container": {
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+            "env": [
+              {
+                "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+                "name": "SOURCE_IMAGE"
+              }
+            ],
+            "resources": {
+              "cpuLimit": 1.0,
+              "memoryLimit": 2.147483648,
+              "resourceCpuLimit": "1",
+              "resourceMemoryLimit": "2Gi"
+            },
+            "command": [
+              "python",
+              "pipeline_tasks.py"
+            ],
+            "args": [
+              "evaluate",
+              "--input",
+              "{{$.inputs.artifacts['bank'].path}}",
+              "--output",
+              "{{$.outputs.artifacts['report'].path}}",
+              "--cache",
+              "{{$.inputs.parameters['source_uri']}}",
+              "--project",
+              "{{$.inputs.parameters['project']}}",
+              "--location",
+              "{{$.inputs.parameters['location']}}",
+              "--generation-model",
+              "{{$.inputs.parameters['generation_model']}}"
+            ]
+          }
+        },
+        "exec-preprocess": {
+          "container": {
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+            "env": [
+              {
+                "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+                "name": "SOURCE_IMAGE"
+              }
+            ],
+            "resources": {
+              "cpuLimit": 1.0,
+              "memoryLimit": 2.147483648,
+              "resourceCpuLimit": "1",
+              "resourceMemoryLimit": "2Gi"
+            },
+            "command": [
+              "python",
+              "pipeline_tasks.py"
+            ],
+            "args": [
+              "prepare",
+              "--input",
+              "{{$.inputs.parameters['source_uri']}}",
+              "--output",
+              "{{$.outputs.artifacts['bank'].path}}",
+              "--project",
+              "{{$.inputs.parameters['project']}}"
+            ]
+          }
+        },
+        "exec-embeddings": {
+          "container": {
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+            "env": [
+              {
+                "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9006d570fcbe551b6dc10cd10807c03641e720f26fbec7bf5426c19ee938b171",
+                "name": "SOURCE_IMAGE"
+              }
+            ],
+            "resources": {
+              "cpuLimit": 1.0,
+              "memoryLimit": 2.147483648,
+              "resourceCpuLimit": "1",
+              "resourceMemoryLimit": "2Gi"
+            },
+            "command": [
+              "python",
+              "pipeline_tasks.py"
+            ],
+            "args": [
+              "embed",
+              "--input",
+              "{{$.inputs.artifacts['prepared'].path}}",
+              "--output",
+              "{{$.outputs.artifacts['bank'].path}}",
+              "--cache",
+              "{{$.inputs.parameters['source_uri']}}",
+              "--project",
+              "{{$.inputs.parameters['project']}}",
+              "--location",
+              "{{$.inputs.parameters['location']}}"
+            ]
+          }
+        }
+      }
+    },
+    "components": {
+      "comp-evaluate-bank": {
+        "outputDefinitions": {
+          "artifacts": {
+            "report": {
+              "artifactType": {
+                "schemaTitle": "system.Artifact",
+                "schemaVersion": "0.0.1"
+              }
+            }
+          }
+        },
+        "executorLabel": "exec-evaluate-bank",
+        "inputDefinitions": {
+          "parameters": {
+            "location": {
+              "parameterType": "STRING"
+            },
+            "source_uri": {
+              "parameterType": "STRING"
+            },
+            "project": {
+              "parameterType": "STRING"
+            },
+            "generation_model": {
+              "parameterType": "STRING"
+            }
+          },
+          "artifacts": {
+            "bank": {
+              "artifactType": {
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1"
+              }
+            }
+          }
+        }
+      },
+      "comp-preprocess": {
+        "outputDefinitions": {
+          "artifacts": {
+            "bank": {
+              "artifactType": {
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1"
+              }
+            }
+          }
+        },
+        "executorLabel": "exec-preprocess",
+        "inputDefinitions": {
+          "parameters": {
+            "source_uri": {
+              "parameterType": "STRING"
+            },
+            "project": {
+              "parameterType": "STRING"
+            }
+          }
+        }
+      },
+      "comp-embeddings": {
+        "outputDefinitions": {
+          "artifacts": {
+            "bank": {
+              "artifactType": {
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1"
+              }
+            }
+          }
+        },
+        "executorLabel": "exec-embeddings",
+        "inputDefinitions": {
+          "parameters": {
+            "location": {
+              "parameterType": "STRING"
+            },
+            "source_uri": {
+              "parameterType": "STRING"
+            },
+            "project": {
+              "parameterType": "STRING"
+            }
+          },
+          "artifacts": {
+            "prepared": {
+              "artifactType": {
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1"
+              }
+            }
+          }
+        }
+      }
+    },
+    "pipelineInfo": {
+      "name": "interview-rag-preprocess-evaluate"
+    }
+  },
+  "state": 5,
+  "jobDetail": {
+    "pipelineContext": {
+      "name": "projects/938429744133/locations/us-central1/metadataStores/default/contexts/interview-rag-preprocess-evaluate",
+      "displayName": "interview-rag-preprocess-evaluate",
+      "etag": "1794267468513",
+      "createTime": "2026-11-09T23:37:48.513Z",
+      "updateTime": "2026-11-09T23:37:48.513Z",
+      "schemaTitle": "system.Pipeline",
+      "schemaVersion": "0.0.1",
+      "metadata": {},
+      "labels": {},
+      "parentContexts": [],
+      "description": ""
+    },
+    "pipelineRunContext": {
+      "name": "projects/938429744133/locations/us-central1/metadataStores/default/contexts/interview-rag-preprocess-evaluate-20261109183744",
+      "displayName": "interview-rag-preprocess-evaluate-20261109183744",
+      "etag": "1794267468617",
+      "createTime": "2026-11-09T23:37:48.617Z",
+      "updateTime": "2026-11-09T23:37:48.617Z",
+      "parentContexts": [
+        "projects/938429744133/locations/us-central1/metadataStores/default/contexts/interview-rag-preprocess-evaluate"
+      ],
+      "schemaTitle": "system.PipelineRun",
+      "schemaVersion": "0.0.1",
+      "metadata": {},
+      "labels": {},
+      "description": ""
+    },
+    "taskDetails": [
+      {
+        "taskId": "-4921731031691689984",
+        "taskName": "embeddings",
+        "createTime": "2026-11-09T23:37:49.020143Z",
+        "startTime": "2026-11-09T23:41:36.583244Z",
+        "endTime": "2026-11-09T23:44:20.353783Z",
+        "executorDetail": {
+          "containerDetail": {
+            "mainJob": "projects/938429744133/locations/us-central1/customJobs/3718530260505985024",
+            "preCachingCheckJob": "",
+            "failedMainJobs": [],
+            "failedPreCachingCheckJobs": []
+          }
+        },
+        "state": 3,
+        "execution": {
+          "name": "projects/938429744133/locations/us-central1/metadataStores/default/executions/8693675969750012927",
+          "displayName": "embeddings",
+          "state": 3,
+          "etag": "1794267860329",
+          "createTime": "2026-11-09T23:41:36.192Z",
+          "updateTime": "2026-11-09T23:44:20.329Z",
+          "schemaTitle": "system.ContainerExecution",
+          "schemaVersion": "0.0.1",
+          "metadata": {
+            "input:location": "global",
+            "input:project": "ac215-peter",
+            "input:source_uri": "data/questions-v1.json.gz",
+            "vmlmd_lineage_integration": {
+              "pipeline_run_component": {
+                "location_id": "us-central1",
+                "pipeline_run_id": "interview-rag-preprocess-evaluate-20261109183744",
+                "project_id": "ac215-peter",
+                "task_name": "embeddings",
+                "parent_task_names": [
+                  "interview-rag-preprocess-evaluate-20261109183744"
+                ]
+              }
+            },
+            "vertex-ai-pipelines-artifact-argument-binding": {
+              "input:prepared": [
+                "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/15845728803597929844"
+              ],
+              "output:bank": [
+                "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/17744717158963327369"
+              ]
+            }
+          },
+          "labels": {},
+          "description": ""
+        },
+        "inputs": {
+          "prepared": {
+            "artifacts": [
+              {
+                "name": "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/15845728803597929844",
+                "displayName": "bank",
+                "uri": "gs://ac215-grc-ml/pipelines/interview-rag/938429744133/interview-rag-preprocess-evaluate-20261109183744/preprocess_-310045013264302080/bank",
+                "etag": "1794267695441",
+                "createTime": "2026-11-09T23:37:49.781Z",
+                "updateTime": "2026-11-09T23:41:35.441Z",
+                "state": 2,
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1",
+                "metadata": {},
+                "labels": {},
+                "description": ""
+              }
+            ]
+          }
+        },
+        "outputs": {
+          "bank": {
+            "artifacts": [
+              {
+                "name": "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/17744717158963327369",
+                "displayName": "bank",
+                "uri": "gs://ac215-grc-ml/pipelines/interview-rag/938429744133/interview-rag-preprocess-evaluate-20261109183744/embeddings_-4921731031691689984/bank",
+                "etag": "1794267860304",
+                "createTime": "2026-11-09T23:41:36.495Z",
+                "updateTime": "2026-11-09T23:44:20.304Z",
+                "state": 2,
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1",
+                "metadata": {},
+                "labels": {},
+                "description": ""
+              }
+            ]
+          }
+        },
+        "parentTaskId": "8271564076690178048",
+        "pipelineTaskStatus": [
+          {
+            "updateTime": "2026-11-09T23:44:20.144120399Z",
+            "state": 3
+          }
+        ],
+        "taskUniqueName": "embeddings"
+      },
+      {
+        "taskId": "-310045013264302080",
+        "taskName": "preprocess",
+        "createTime": "2026-11-09T23:37:49.020143Z",
+        "startTime": "2026-11-09T23:37:49.912916Z",
+        "endTime": "2026-11-09T23:41:35.486090Z",
+        "executorDetail": {
+          "containerDetail": {
+            "mainJob": "projects/938429744133/locations/us-central1/customJobs/206848451063840768",
+            "preCachingCheckJob": "",
+            "failedMainJobs": [],
+            "failedPreCachingCheckJobs": []
+          }
+        },
+        "state": 3,
+        "execution": {
+          "name": "projects/938429744133/locations/us-central1/metadataStores/default/executions/10172267909695843241",
+          "displayName": "preprocess",
+          "state": 3,
+          "etag": "1794267695463",
+          "createTime": "2026-11-09T23:37:49.338Z",
+          "updateTime": "2026-11-09T23:41:35.463Z",
+          "schemaTitle": "system.ContainerExecution",
+          "schemaVersion": "0.0.1",
+          "metadata": {
+            "vertex-ai-pipelines-artifact-argument-binding": {
+              "output:bank": [
+                "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/15845728803597929844"
+              ]
+            },
+            "input:source_uri": "data/questions-v1.json.gz",
+            "vmlmd_lineage_integration": {
+              "pipeline_run_component": {
+                "location_id": "us-central1",
+                "pipeline_run_id": "interview-rag-preprocess-evaluate-20261109183744",
+                "task_name": "preprocess",
+                "project_id": "ac215-peter",
+                "parent_task_names": [
+                  "interview-rag-preprocess-evaluate-20261109183744"
+                ]
+              }
+            },
+            "input:project": "ac215-peter"
+          },
+          "labels": {},
+          "description": ""
+        },
+        "outputs": {
+          "bank": {
+            "artifacts": [
+              {
+                "name": "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/15845728803597929844",
+                "displayName": "bank",
+                "uri": "gs://ac215-grc-ml/pipelines/interview-rag/938429744133/interview-rag-preprocess-evaluate-20261109183744/preprocess_-310045013264302080/bank",
+                "etag": "1794267695441",
+                "createTime": "2026-11-09T23:37:49.781Z",
+                "updateTime": "2026-11-09T23:41:35.441Z",
+                "state": 2,
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1",
+                "metadata": {},
+                "labels": {},
+                "description": ""
+              }
+            ]
+          }
+        },
+        "parentTaskId": "8271564076690178048",
+        "pipelineTaskStatus": [
+          {
+            "updateTime": "2026-11-09T23:41:35.256827450Z",
+            "state": 3
+          }
+        ],
+        "taskUniqueName": "preprocess",
+        "inputs": {}
+      },
+      {
+        "taskId": "8271564076690178048",
+        "taskName": "interview-rag-preprocess-evaluate-20261109183744",
+        "createTime": "2026-11-09T23:37:48.270303Z",
+        "startTime": "2026-11-09T23:37:49.020143Z",
+        "endTime": "2026-11-09T23:57:26.899397Z",
+        "executorDetail": {},
+        "state": 7,
+        "execution": {
+          "name": "projects/938429744133/locations/us-central1/metadataStores/default/executions/756573291846794919",
+          "displayName": "interview-rag-preprocess-evaluate-20261109183744",
+          "state": 4,
+          "etag": "1794268646876",
+          "createTime": "2026-11-09T23:37:48.914Z",
+          "updateTime": "2026-11-09T23:57:26.876Z",
+          "schemaTitle": "system.Run",
+          "schemaVersion": "0.0.1",
+          "metadata": {
+            "input:location": "global",
+            "input:project": "ac215-peter",
+            "input:source_uri": "data/questions-v1.json.gz",
+            "vmlmd_lineage_integration": {
+              "pipeline_run_component": {
+                "pipeline_run_id": "interview-rag-preprocess-evaluate-20261109183744",
+                "location_id": "us-central1",
+                "task_name": "interview-rag-preprocess-evaluate-20261109183744",
+                "project_id": "ac215-peter",
+                "parent_task_names": []
+              }
+            },
+            "input:generation_model": "gemini-3.8-flash"
+          },
+          "labels": {},
+          "description": ""
+        },
+        "error": {
+          "code": 9,
+          "message": " The DAG failed because some tasks failed. The failed tasks are: [evaluate-bank].",
+          "details": []
+        },
+        "pipelineTaskStatus": [
+          {
+            "updateTime": "2026-11-09T23:57:26.740506293Z",
+            "state": 7,
+            "error": {
+              "code": 9,
+              "message": " The DAG failed because some tasks failed. The failed tasks are: [evaluate-bank].",
+              "details": []
+            }
+          }
+        ],
+        "taskUniqueName": "interview-rag-preprocess-evaluate-20261109183744",
+        "parentTaskId": "0",
+        "inputs": {},
+        "outputs": {}
+      },
+      {
+        "taskId": "8913327023590473728",
+        "taskName": "evaluate-bank",
+        "createTime": "2026-11-09T23:37:49.020143Z",
+        "startTime": "2026-11-09T23:44:21.140892Z",
+        "endTime": "2026-11-09T23:57:26.610541Z",
+        "executorDetail": {
+          "containerDetail": {
+            "mainJob": "projects/938429744133/locations/us-central1/customJobs/823841600013598720",
+            "preCachingCheckJob": "",
+            "failedMainJobs": [],
+            "failedPreCachingCheckJobs": []
+          }
+        },
+        "state": 7,
+        "execution": {
+          "name": "projects/938429744133/locations/us-central1/metadataStores/default/executions/10546757832170536286",
+          "displayName": "evaluate-bank",
+          "state": 4,
+          "etag": "1794268646584",
+          "createTime": "2026-11-09T23:44:20.715Z",
+          "updateTime": "2026-11-09T23:57:26.584Z",
+          "schemaTitle": "system.ContainerExecution",
+          "schemaVersion": "0.0.1",
+          "metadata": {
+            "input:location": "global",
+            "input:project": "ac215-peter",
+            "input:source_uri": "data/questions-v1.json.gz",
+            "vmlmd_lineage_integration": {
+              "pipeline_run_component": {
+                "pipeline_run_id": "interview-rag-preprocess-evaluate-20261109183744",
+                "location_id": "us-central1",
+                "project_id": "ac215-peter",
+                "task_name": "evaluate-bank",
+                "parent_task_names": [
+                  "interview-rag-preprocess-evaluate-20261109183744"
+                ]
+              }
+            },
+            "vertex-ai-pipelines-artifact-argument-binding": {
+              "output:report": [
+                "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/16552346636720442337"
+              ],
+              "input:bank": [
+                "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/17744717158963327369"
+              ]
+            },
+            "input:generation_model": "gemini-3.8-flash"
+          },
+          "labels": {},
+          "description": ""
+        },
+        "error": {
+          "code": 3,
+          "message": "The replica workerpool0-0 exited with a non-zero status of 1. Termination reason: Error. To find out more about why your job exited please check the logs: https://console.cloud.google.com/logs/viewer?project=938429744133&resource=ml_job%2Fjob_id%2F823841600013598720&advancedFilter=resource.type%3D%22ml_job%22%0Aresource.labels.job_id%3D%22823841600013598720%22",
+          "details": []
+        },
+        "inputs": {
+          "bank": {
+            "artifacts": [
+              {
+                "name": "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/17744717158963327369",
+                "displayName": "bank",
+                "uri": "gs://ac215-grc-ml/pipelines/interview-rag/938429744133/interview-rag-preprocess-evaluate-20261109183744/embeddings_-4921731031691689984/bank",
+                "etag": "1794267860304",
+                "createTime": "2026-11-09T23:41:36.495Z",
+                "updateTime": "2026-11-09T23:44:20.304Z",
+                "state": 2,
+                "schemaTitle": "system.Dataset",
+                "schemaVersion": "0.0.1",
+                "metadata": {},
+                "labels": {},
+                "description": ""
+              }
+            ]
+          }
+        },
+        "outputs": {
+          "report": {
+            "artifacts": [
+              {
+                "name": "projects/938429744133/locations/us-central1/metadataStores/default/artifacts/16552346636720442337",
+                "displayName": "report",
+                "uri": "gs://ac215-grc-ml/pipelines/interview-rag/938429744133/interview-rag-preprocess-evaluate-20261109183744/evaluate-bank_8913327023590473728/report",
+                "etag": "1794267861021",
+                "createTime": "2026-11-09T23:44:21.021Z",
+                "updateTime": "2026-11-09T23:44:21.021Z",
+                "state": 1,
+                "schemaTitle": "system.Artifact",
+                "schemaVersion": "0.0.1",
+                "metadata": {},
+                "labels": {},
+                "description": ""
+              }
+            ]
+          }
+        },
+        "parentTaskId": "8271564076690178048",
+        "pipelineTaskStatus": [
+          {
+            "updateTime": "2026-11-09T23:57:26.504465698Z",
+            "state": 7
+          }
+        ],
+        "taskUniqueName": "evaluate-bank"
+      }
+    ]
+  },
+  "error": {
+    "code": 9,
+    "message": " The DAG failed because some tasks failed. The failed tasks are: [evaluate-bank].; Job (project_id = ac215-peter, job_id = 2068674571531190272) is failed due to the above error.; Failed to handle the job: {project_number = 938429744133, job_id = 2068674571531190272}",
+    "details": []
+  },
+  "labels": {
+    "vertex-ai-pipelines-run-billing-id": "2068674571531190272"
+  },
+  "runtimeConfig": {
+    "gcsOutputDirectory": "gs://ac215-grc-ml/pipelines/interview-rag",
+    "parameterValues": {
+      "location": "global",
+      "source_uri": "data/questions-v1.json.gz",
+      "project": "ac215-peter",
+      "generation_model": "gemini-3.8-flash"
+    },
+    "parameters": {},
+    "failurePolicy": 0,
+    "inputArtifacts": {}
+  },
+  "serviceAccount": "pipeline@ac215-peter.iam.gserviceaccount.com",
+  "network": "",
+  "reservedIpRanges": [],
+  "templateUri": "",
+  "scheduleName": "",
+  "preflightValidations": false
+}

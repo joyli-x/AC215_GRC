@@ -10,8 +10,12 @@ Milestone 3 RAG/LLM implementation adds optional Microsoft/Amazon/Google practic
 curated questions per company), validated selection/grading, structured logs, a private
 Cloud Run deploy script, and a training-free Vertex AI preprocessing/evaluation pipeline.
 See [RAG setup and API](src/interview-rag/README.md) and [MS3 deployment and acceptance](src/interview-rag/MS3.md).
-Local tests and workflow compilation are verified; real Gemini, deployment and pipeline
-execution still require GCP login and cloud acceptance evidence.
+Real Gemini selection/grading, private Cloud Run deployment, public RAG preview and a
+successful three-step Vertex AI Pipeline were verified on November 9, 2026 (ET).
+Try the [real RAG preview](https://interview-rag-preview-ffhi3dlfja-uc.a.run.app) or see
+[cloud acceptance evidence](docs/evidence/ms3/rag/cloud_validation.md).
+This preview covers question retrieval and LLM integration; audio/visual services are
+not deployed behind it. The team's existing mock `api-service` deployment is preserved.
 
 ## Architecture
 

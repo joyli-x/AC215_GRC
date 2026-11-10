@@ -2,8 +2,9 @@
 
 Training and training experiment tracking belong to the team's audio/visual work.
 This service implements objectives 2–5 using inference plus a preprocessing/evaluation
-workflow. Local checks are evidence of implementation, **not** evidence of successful
-cloud deployment or a successful Vertex AI Pipeline run.
+workflow. Cloud acceptance was completed on November 9, 2026 (ET): real Gemini,
+private Cloud Run, a public preview, and a successful three-step Vertex AI Pipeline.
+See [cloud validation evidence](../../docs/evidence/ms3/rag/cloud_validation.md).
 
 ## Shared resources and access
 
@@ -52,7 +53,8 @@ gcloud artifacts docker images describe IMAGE_WITH_TAG --project ac215-peter --f
 
 Update the platform gateway's `RAG_URL` to the printed URL and redeploy it with `MOCK=0`.
 Health returning `mock: true`, or only the RAG `/health` returning 200, is not a live
-inference acceptance test. No deployment or IAM changes were performed during local work.
+inference acceptance test. Deployment and run evidence are recorded separately from
+the earlier local-only validation.
 
 For an authenticated smoke test (invokes real Gemini):
 
@@ -111,6 +113,10 @@ in total). Reports include source/case hashes, model names, mode, IDs, latency, 
 role gate, company quota, and recall against a small manually chosen relevance set.
 Live runs also report verified vs discarded evidence citations. Offline seed-vector
 recall is a mechanics check and must not be presented as semantic retrieval quality.
+The v2 evaluation fixtures explicitly list permitted related role families. The evaluator
+requires the core expected role in the extracted profile, checks the profile against that
+allowlist, and checks every returned question against the exact multi-role retrieval gate.
+An unrelated role or a missing core role still fails acceptance.
 
 This is a smoke benchmark, not a statistically representative quality study. Baseline
 comparison isolates the bank/catalog change under the same current selection code;
@@ -145,13 +151,35 @@ Use request logs / Cloud Run metrics for request counts, errors and latency. Sta
 show whether time/failure came from profiling, embeddings, retrieval, reranking or grading.
 No alerting or custom dashboard is required for the minimum objective; it can be added later.
 
-## Acceptance evidence still needed after login
+## Completed cloud acceptance
 
-- Real deployed URL/revision, deployment settings and teaching-staff access path.
-- One successful selection + grading call for general mode and each company.
-- One successful Vertex AI Pipeline run ID, component statuses, bank and evaluation report.
-- Cloud Logging query/screenshot showing successful and failed requests with request IDs.
-- Full gateway run with `MOCK=0`; audio/visual deployment/storage integration remains shared team work.
+- Public RAG preview: https://interview-rag-preview-ffhi3dlfja-uc.a.run.app . Its gateway
+  account invokes the private service; the existing mock `api-service` remains unchanged.
+- Private service: `interview-rag`, revision `interview-rag-00002-9bv`.
+- Successful pipeline: `interview-rag-preprocess-evaluate-20261109190943`, three of three
+  components succeeded; 10 real-model evaluation cases passed policy checks.
+- `cloud_acceptance.py` verified all four modes' real selection and seven-dimension
+  grading, denied unauthenticated private access, public company catalog, HTTP 400 for
+  invalid input, and propagated request IDs. Run it with authenticated gcloud:
 
-Local evidence is in `docs/evidence/ms3/rag/`: the offline report and actual UI screenshot.
-These are intentionally labeled local; they do not claim the cloud checklist is complete.
+  ```bash
+  uv run python cloud_acceptance.py \
+    --service-url https://interview-rag-ffhi3dlfja-uc.a.run.app \
+    --preview-url https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
+  ```
+
+- `docs/evidence/ms3/rag/` contains actual API responses, service/build/IAM metadata,
+  structured Cloud Logging entries, pipeline definition/status/report, and real screenshots.
+  The initial failed evaluator run is also retained with an explanation.
+- The preview covers RAG/LLM, not recorded audio/video analysis. Its health response shows
+  audio and visual down until the team deploys those services. Full audio/visual storage
+  integration remains shared team work.
+
+To recreate just this preview after deploying RAG:
+
+```bash
+bash src/api-service/deploy_rag_preview.sh   # from repo root
+```
+
+It uses one maximum instance and preserves private access to the RAG backend. The separate
+historical offline report and local screenshot remain explicitly marked as offline.

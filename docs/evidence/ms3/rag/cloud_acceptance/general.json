@@ -1,0 +1,404 @@
+{
+  "live_model_calls": true,
+  "company": null,
+  "passed": true,
+  "service_url": "https://interview-rag-ffhi3dlfja-uc.a.run.app",
+  "request": {
+    "job_description": "Backend Engineer. Build reliable Python APIs and data services on GCP, optimize PostgreSQL performance, lead incident response, and collaborate with product and analytics. Requires 3+ years of backend experience.",
+    "resume_text": "Software engineer with four years of Python and SQL experience. Built Flask APIs serving 2 million requests per day, cut p95 latency by 35% through query optimization, led a production incident review, and worked with analysts to launch a reporting pipeline.",
+    "num_questions": 4,
+    "company_specific": false,
+    "company": null
+  },
+  "selection": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "candidate_profile": {
+      "gaps_to_probe": [
+        "Direct experience with Google Cloud Platform (GCP)",
+        "Specific depth of experience with PostgreSQL versus general SQL"
+      ],
+      "industry": "Technology",
+      "job_tasks": [
+        "Build reliable Python APIs and data services on GCP",
+        "Optimize PostgreSQL performance",
+        "Lead incident response",
+        "Collaborate with product and analytics"
+      ],
+      "keywords": [
+        "Python",
+        "GCP",
+        "PostgreSQL",
+        "Flask",
+        "APIs",
+        "Incident Response",
+        "Query Optimization"
+      ],
+      "resume_anchors": [
+        {
+          "evidence": "Built Flask APIs serving 2 million requests per day",
+          "skills": [
+            "Python",
+            "Flask",
+            "API Development"
+          ],
+          "title": "API Development"
+        },
+        {
+          "evidence": "cut p95 latency by 35% through query optimization",
+          "skills": [
+            "SQL",
+            "Performance Optimization",
+            "Latency Reduction"
+          ],
+          "title": "Query & Performance Optimization"
+        },
+        {
+          "evidence": "led a production incident review, and worked with analysts to launch a reporting pipeline",
+          "skills": [
+            "Incident Response",
+            "Data Pipelines",
+            "Cross-functional Collaboration"
+          ],
+          "title": "Incident & Analytics Collaboration"
+        }
+      ],
+      "role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "seniority": "mid",
+      "target_role_title": "Backend Engineer",
+      "top_competencies": [
+        "API Development",
+        "Database Optimization",
+        "Incident Response",
+        "Cross-functional Collaboration",
+        "Cloud Services (GCP)"
+      ]
+    },
+    "company_mode": {
+      "company": null,
+      "enabled": false,
+      "requested_company_questions": 0,
+      "selected_company_questions": 0
+    },
+    "coverage_summary": "The selected questions cover high-scale API development, incident response and accountability, backend system design tradeoffs, and cross-functional team collaboration. They emphasize past behavioral evidence and deeply evaluate key job tasks for a mid-level backend engineer.",
+    "data_persisted": false,
+    "models": {
+      "embedding": "gemini-embedding-001",
+      "generation": "gemini-3.8-flash"
+    },
+    "questions": [
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_c614c886a750",
+        "question_text": "Walk me through a feature you launched that had unexpected behavior at scale.",
+        "question_type": "resume_deep_dive",
+        "retrieval_score": 0.69654,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Deep dives into scaling challenges and unexpected behavior, directly probing the candidate's resume anchor of building Flask APIs handling high traffic.",
+        "selection_track": "general",
+        "semantic_score": 0.69742,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Specific: what they thought would happen vs what did, how they noticed, and what the diagnostic process looked like."
+        ],
+        "target_resume_anchor": "API Development",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_3538a8475b4a",
+        "question_text": "Describe a production incident you caused. How did you handle it?",
+        "question_type": "role_experience",
+        "retrieval_score": 0.69408,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Evaluates past behavior and ownership in handling production incidents, directly targeting the core competency of incident response.",
+        "selection_track": "general",
+        "semantic_score": 0.69345,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Owns the mistake, walks through the recovery and root-cause work, and names a system-level change (not just \"I'm more careful now\")."
+        ],
+        "target_resume_anchor": "",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_edeb6c4bdeee",
+        "question_text": "Tell me about the most complex system you've designed and shipped. What were the hard tradeoffs?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.68278,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Assesses backend architecture and technical decision-making by asking for past examples of system design and hard engineering tradeoffs.",
+        "selection_track": "general",
+        "semantic_score": 0.67522,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Names the actual tradeoff (consistency vs latency, build vs buy, scope cut), why they landed where they landed, and what they'd do differently now."
+        ],
+        "target_resume_anchor": "",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      },
+      {
+        "competencies": [
+          "collaboration"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "ucb_45f33003fe46",
+        "question_text": "Please describe an example of working with a team or team member to accomplish an important goal. What was your role in achieving this objective? To what extent did you interact with others on this project?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.51162,
+        "role_families": [
+          "generic"
+        ],
+        "role_match": false,
+        "selection_reason": "Assesses cross-functional collaboration and communication skills when partnering with teammates and stakeholders to accomplish key project goals.",
+        "selection_track": "general",
+        "semantic_score": 0.62806,
+        "seniority": [
+          "entry",
+          "manager",
+          "mid",
+          "senior"
+        ],
+        "source_group": "collaboration",
+        "source_name": "UC Berkeley Behavioral Interview Questions Database",
+        "source_role": "generic",
+        "source_type": "ucb_original",
+        "source_url": "https://hr.berkeley.edu/grow/grow-your-resources/uc-systemwide-core-competency-abcs/interview-questions-database",
+        "strong_answer_signals": [
+          "a specific past situation",
+          "the candidate's individual actions",
+          "an observable result",
+          "reflection or learning"
+        ],
+        "target_resume_anchor": ""
+      }
+    ],
+    "request_id": "ms3-cloud-general-c66c87d8",
+    "retrieval": {
+      "candidate_count": 23,
+      "hard_role_filter": true,
+      "vector_db": {
+        "backend": "in-memory"
+      }
+    }
+  },
+  "evaluation": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "company_context": {},
+    "data_persisted": false,
+    "evaluation": {
+      "company_feedback": [],
+      "content_feedback": [
+        "Detail what the feature or migration was intended to accomplish and what you expected to happen versus what actually happened.",
+        "Clarify the scale context (e.g., query throughput, data volume, or concurrent users) to show why the unindexed join emerged specifically at scale rather than during staging."
+      ],
+      "delivery_feedback": [],
+      "evidence": [
+        {
+          "dimension": "relevance",
+          "explanation": "Directly describes an unexpected issue following a backend change, matching the core intent of the question.",
+          "quote": "our API latency rose after a database migration",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "specificity",
+          "explanation": "Names specific backend debugging tools, but leaves out context regarding the scale of data, traffic volume, or what the feature actually did.",
+          "quote": "used traces and query plans to find an unindexed join",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "individual_contribution",
+          "explanation": "Clearly isolates personal ownership, investigative work, cross-team coordination, and safeguard implementation.",
+          "quote": "I owned the diagnosis, used traces and query plans to find an unindexed join, coordinated a safe index rollout with the database team, and added a regression test and dashboard alert",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "evidence",
+          "explanation": "Provides exact, quantified performance metrics verifying the resolution of the latency issue.",
+          "quote": "P95 latency fell from 480 ms to 310 ms, a 35 percent improvement",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "reflection",
+          "explanation": "Explicitly details the lesson learned and how subsequent release behavior was permanently altered.",
+          "quote": "I learned to benchmark migrations before production and now make that part of our release checklist",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "concision",
+          "explanation": "Gets directly to the point with zero filler or unnecessary side stories.",
+          "quote": "In my last role, our API latency rose after a database migration. I owned the diagnosis",
+          "verified_in_answer": true
+        }
+      ],
+      "evidence_validation": {
+        "discarded_count": 1,
+        "unsupported_score_dimensions": [
+          "structure"
+        ],
+        "verified_count": 6
+      },
+      "highest_priority_weakness": "specificity",
+      "recommended_follow_up": "What was the scale of traffic or data volume during this migration, and why did this unindexed join fail to show up in staging?",
+      "retry_instruction": "Expand your response with 1-2 sentences clarifying what the feature was, the traffic or data scale involved, and how the unexpected behavior first surfaced.",
+      "scores": {
+        "concision": 5,
+        "evidence": 4,
+        "individual_contribution": 4,
+        "reflection": 4,
+        "relevance": 4,
+        "specificity": 3,
+        "structure": 4
+      },
+      "strengths": [
+        "Clear ownership highlighted by active verbs ('owned', 'used', 'coordinated', 'added').",
+        "Quantified outcome using concrete P95 latency numbers before and after resolution.",
+        "Concise and actionable reflection that directly led to an updated checklist."
+      ],
+      "uncertainty": [
+        "Unverified evidence citations were removed for: structure",
+        "Some rubric scores lack verified answer quotations; treat those scores as provisional."
+      ]
+    },
+    "model": "gemini-3.8-flash",
+    "question": {
+      "competencies": [
+        "role_specific_behavioral_questions_for_backend_engineer"
+      ],
+      "question_id": "division50_c614c886a750",
+      "question_text": "Walk me through a feature you launched that had unexpected behavior at scale."
+    },
+    "request_id": "ms3-cloud-general-c66c87d8-grade",
+    "rubric": {
+      "concision": "Stays focused and avoids repeated setup, filler, and unrelated side stories.",
+      "evidence": "Supports claims with observable outcomes, metrics when available, and exact answer evidence.",
+      "individual_contribution": "Clearly distinguishes the candidate's own decisions and actions from the team's work.",
+      "reflection": "Explains learning, what would change next time, or how later behavior improved.",
+      "relevance": "Directly answers the question and demonstrates the targeted competency.",
+      "specificity": "Uses concrete constraints, decisions, stakeholders, tools, and details instead of generic claims.",
+      "structure": "Uses a clear chronological STAR-like structure with enough context but no confusing jumps."
+    }
+  },
+  "duration_seconds": 37.83
+}

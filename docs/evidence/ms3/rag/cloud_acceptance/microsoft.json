@@ -1,0 +1,433 @@
+{
+  "live_model_calls": true,
+  "company": "microsoft",
+  "passed": true,
+  "service_url": "https://interview-rag-ffhi3dlfja-uc.a.run.app",
+  "request": {
+    "job_description": "Backend Engineer. Build reliable Python APIs and data services on GCP, optimize PostgreSQL performance, lead incident response, and collaborate with product and analytics. Requires 3+ years of backend experience.",
+    "resume_text": "Software engineer with four years of Python and SQL experience. Built Flask APIs serving 2 million requests per day, cut p95 latency by 35% through query optimization, led a production incident review, and worked with analysts to launch a reporting pipeline.",
+    "num_questions": 4,
+    "company_specific": true,
+    "company": "microsoft"
+  },
+  "selection": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "candidate_profile": {
+      "gaps_to_probe": [
+        "Direct experience deploying and managing data services on Google Cloud Platform (GCP)",
+        "PostgreSQL-specific administration and performance tuning experience versus general SQL optimization",
+        "Direct collaboration and alignment with product management"
+      ],
+      "industry": "Technology",
+      "job_tasks": [
+        "Build reliable Python APIs and data services on GCP",
+        "Optimize PostgreSQL performance",
+        "Lead incident response",
+        "Collaborate with product and analytics"
+      ],
+      "keywords": [
+        "Python",
+        "GCP",
+        "PostgreSQL",
+        "SQL",
+        "Flask",
+        "API",
+        "Incident Response",
+        "Performance Optimization"
+      ],
+      "resume_anchors": [
+        {
+          "evidence": "Built Flask APIs serving 2 million requests per day",
+          "skills": [
+            "Python",
+            "Flask",
+            "API Development"
+          ],
+          "title": "API Scaling and Development"
+        },
+        {
+          "evidence": "cut p95 latency by 35% through query optimization",
+          "skills": [
+            "SQL",
+            "Performance Optimization"
+          ],
+          "title": "Database Query Optimization"
+        },
+        {
+          "evidence": "led a production incident review",
+          "skills": [
+            "Incident Response",
+            "Root Cause Analysis"
+          ],
+          "title": "Production Incident Handling"
+        },
+        {
+          "evidence": "worked with analysts to launch a reporting pipeline",
+          "skills": [
+            "Data Pipelines",
+            "Cross-functional Collaboration"
+          ],
+          "title": "Analytics Pipeline Collaboration"
+        }
+      ],
+      "role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "seniority": "mid",
+      "target_company": "microsoft",
+      "target_role_title": "Backend Engineer",
+      "top_competencies": [
+        "API Development",
+        "Database Optimization",
+        "Cloud Architecture",
+        "Incident Response",
+        "Cross-functional Collaboration"
+      ]
+    },
+    "company_mode": {
+      "company": "microsoft",
+      "enabled": true,
+      "requested_company_questions": 2,
+      "selected_company_questions": 2
+    },
+    "coverage_summary": "The set selects four distinct questions covering system architecture and tradeoffs, scale diagnostics, Microsoft's Growth Mindset cultural pillar, and cross-functional team collaboration, while directly probing the candidate's API scaling resume anchor.",
+    "data_persisted": false,
+    "models": {
+      "embedding": "gemini-embedding-001",
+      "generation": "gemini-3.8-flash"
+    },
+    "questions": [
+      {
+        "company_context": {
+          "company": "microsoft",
+          "competency": "Growth mindset",
+          "guidance_url": "https://careers.microsoft.com/v2/global/en/hiring-tips/interview-tips.html",
+          "name": "Microsoft",
+          "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained.",
+          "provenance": "company_aligned_practice"
+        },
+        "competencies": [
+          "continuous_learning"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "ucb_84cb880cc039",
+        "question_text": "Tell us about a situation where you learned a lesson from a failure. Have you had an opportunity to put that learning into practice? Please describe what you have done or would do differently next time.",
+        "question_type": "behavioral",
+        "retrieval_score": 0.49366,
+        "role_families": [
+          "generic"
+        ],
+        "role_match": false,
+        "selection_reason": "Company-aligned question assessing Microsoft's core Growth Mindset competency through learning from failure and applying lessons learned.",
+        "selection_track": "company",
+        "semantic_score": 0.60751,
+        "seniority": [
+          "entry",
+          "manager",
+          "mid",
+          "senior"
+        ],
+        "source_group": "continuous_learning",
+        "source_name": "UC Berkeley Behavioral Interview Questions Database",
+        "source_role": "generic",
+        "source_type": "ucb_original",
+        "source_url": "https://hr.berkeley.edu/grow/grow-your-resources/uc-systemwide-core-competency-abcs/interview-questions-database",
+        "strong_answer_signals": [
+          "a specific past situation",
+          "the candidate's individual actions",
+          "an observable result",
+          "reflection or learning"
+        ],
+        "target_resume_anchor": ""
+      },
+      {
+        "company_context": {
+          "company": "microsoft",
+          "competency": "Collaboration",
+          "guidance_url": "https://careers.microsoft.com/v2/global/en/hiring-tips/interview-tips.html",
+          "name": "Microsoft",
+          "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained.",
+          "provenance": "company_aligned_practice"
+        },
+        "competencies": [
+          "collaboration"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "ucb_0eef80b28c98",
+        "question_text": "Tell us about a time you worked on a cross-functional team. Were there different challenges compared to a departmental-task team?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.4956,
+        "role_families": [
+          "generic"
+        ],
+        "role_match": false,
+        "selection_reason": "Company-aligned question assessing Microsoft's Collaboration pillar while probing the candidate's cross-functional collaboration gap with product and analytics.",
+        "selection_track": "company",
+        "semantic_score": 0.60479,
+        "seniority": [
+          "entry",
+          "manager",
+          "mid",
+          "senior"
+        ],
+        "source_group": "collaboration",
+        "source_name": "UC Berkeley Behavioral Interview Questions Database",
+        "source_role": "generic",
+        "source_type": "ucb_original",
+        "source_url": "https://hr.berkeley.edu/grow/grow-your-resources/uc-systemwide-core-competency-abcs/interview-questions-database",
+        "strong_answer_signals": [
+          "a specific past situation",
+          "the candidate's individual actions",
+          "an observable result",
+          "reflection or learning"
+        ],
+        "target_resume_anchor": ""
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_c614c886a750",
+        "question_text": "Walk me through a feature you launched that had unexpected behavior at scale.",
+        "question_type": "resume_deep_dive",
+        "retrieval_score": 0.69848,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Role-specific resume deep dive targeting backend scaling challenges, directly anchoring on the candidate's experience serving high-volume traffic.",
+        "selection_track": "general",
+        "semantic_score": 0.70227,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Specific: what they thought would happen vs what did, how they noticed, and what the diagnostic process looked like."
+        ],
+        "target_resume_anchor": "API Scaling and Development",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_edeb6c4bdeee",
+        "question_text": "Tell me about the most complex system you've designed and shipped. What were the hard tradeoffs?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.68321,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "High-scoring backend role question evaluating architecture, system complexity, and technical tradeoff evaluation.",
+        "selection_track": "general",
+        "semantic_score": 0.67764,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Names the actual tradeoff (consistency vs latency, build vs buy, scope cut), why they landed where they landed, and what they'd do differently now."
+        ],
+        "target_resume_anchor": "",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      }
+    ],
+    "request_id": "ms3-cloud-microsoft-d6d9660d",
+    "retrieval": {
+      "candidate_count": 35,
+      "hard_role_filter": true,
+      "vector_db": {
+        "backend": "in-memory"
+      }
+    }
+  },
+  "evaluation": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "company_context": {
+      "company": "microsoft",
+      "competency": "Growth mindset",
+      "guidance": "Look for learning from feedback, collaboration across differences, customer perspective, and accountable actions. Assess only evidence in the answer.",
+      "guidance_url": "https://careers.microsoft.com/v2/global/en/hiring-tips/interview-tips.html",
+      "provenance": "company_aligned_practice"
+    },
+    "data_persisted": false,
+    "evaluation": {
+      "company_feedback": [
+        "Microsoft evaluates Growth Mindset through learning from setbacks and taking accountable action. To strengthen alignment, detail your personal accountability in the initial gap before migration, and demonstrate how sharing this checklist influenced customer impact or cross-team collaboration."
+      ],
+      "content_feedback": [
+        "The prompt explicitly asked: 'Have you had an opportunity to put that learning into practice? Please describe what you have done or would do differently next time.' While you noted 'now make that part of our release checklist', you did not provide a specific example or project where you actively executed this new process.",
+        "Clarify your role in the initial breakdown to more directly address 'failure'\u2014explain what oversight occurred prior to release that allowed the unindexed join to reach production."
+      ],
+      "delivery_feedback": [],
+      "evidence": [
+        {
+          "dimension": "relevance",
+          "explanation": "The candidate addresses a problem scenario and lesson, though the incident is framed more as a technical issue than a direct personal failure.",
+          "quote": "our API latency rose after a database migration",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "specificity",
+          "explanation": "The candidate specifies exact diagnostic techniques, architectural root causes, cross-team touchpoints, and tooling changes.",
+          "quote": "used traces and query plans to find an unindexed join, coordinated a safe index rollout with the database team, and added a regression test and dashboard alert",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "individual_contribution",
+          "explanation": "Individual ownership and distinct actions are clearly distinguished from the database team's involvement.",
+          "quote": "I owned the diagnosis, used traces and query plans to find an unindexed join, coordinated a safe index rollout",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "evidence",
+          "explanation": "The candidate validates resolution with concrete latency metrics.",
+          "quote": "P95 latency fell from 480 ms to 310 ms, a 35 percent improvement",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "reflection",
+          "explanation": "While the candidate states the takeaway and process change, they do not describe a specific subsequent instance where this new checklist was applied or tested.",
+          "quote": "I learned to benchmark migrations before production and now make that part of our release checklist.",
+          "verified_in_answer": true
+        }
+      ],
+      "evidence_validation": {
+        "discarded_count": 2,
+        "unsupported_score_dimensions": [
+          "concision",
+          "structure"
+        ],
+        "verified_count": 5
+      },
+      "highest_priority_weakness": "reflection",
+      "recommended_follow_up": "Can you share a specific subsequent database rollout where you applied this pre-production benchmarking checklist, and what impact it had?",
+      "retry_instruction": "Elaborate on the second part of the prompt by describing a specific subsequent migration where you applied the benchmarking checklist and what result that produced.",
+      "scores": {
+        "concision": 5,
+        "evidence": 5,
+        "individual_contribution": 5,
+        "reflection": 3,
+        "relevance": 4,
+        "specificity": 4,
+        "structure": 4
+      },
+      "strengths": [
+        "Quantified outcome using clear latency metrics ('P95 latency fell from 480 ms to 310 ms, a 35 percent improvement').",
+        "Clear delineation of individual ownership versus collaboration ('I owned the diagnosis... coordinated a safe index rollout with the database team')."
+      ],
+      "uncertainty": [
+        "Unverified evidence citations were removed for: structure, concision",
+        "Some rubric scores lack verified answer quotations; treat those scores as provisional."
+      ]
+    },
+    "model": "gemini-3.8-flash",
+    "question": {
+      "competencies": [
+        "continuous_learning"
+      ],
+      "question_id": "ucb_84cb880cc039",
+      "question_text": "Tell us about a situation where you learned a lesson from a failure. Have you had an opportunity to put that learning into practice? Please describe what you have done or would do differently next time."
+    },
+    "request_id": "ms3-cloud-microsoft-d6d9660d-grade",
+    "rubric": {
+      "concision": "Stays focused and avoids repeated setup, filler, and unrelated side stories.",
+      "evidence": "Supports claims with observable outcomes, metrics when available, and exact answer evidence.",
+      "individual_contribution": "Clearly distinguishes the candidate's own decisions and actions from the team's work.",
+      "reflection": "Explains learning, what would change next time, or how later behavior improved.",
+      "relevance": "Directly answers the question and demonstrates the targeted competency.",
+      "specificity": "Uses concrete constraints, decisions, stakeholders, tools, and details instead of generic claims.",
+      "structure": "Uses a clear chronological STAR-like structure with enough context but no confusing jumps."
+    }
+  },
+  "duration_seconds": 68.55
+}

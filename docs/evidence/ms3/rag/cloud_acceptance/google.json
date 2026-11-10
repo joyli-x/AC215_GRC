@@ -1,0 +1,444 @@
+{
+  "live_model_calls": true,
+  "company": "google",
+  "passed": true,
+  "service_url": "https://interview-rag-ffhi3dlfja-uc.a.run.app",
+  "request": {
+    "job_description": "Backend Engineer. Build reliable Python APIs and data services on GCP, optimize PostgreSQL performance, lead incident response, and collaborate with product and analytics. Requires 3+ years of backend experience.",
+    "resume_text": "Software engineer with four years of Python and SQL experience. Built Flask APIs serving 2 million requests per day, cut p95 latency by 35% through query optimization, led a production incident review, and worked with analysts to launch a reporting pipeline.",
+    "num_questions": 4,
+    "company_specific": true,
+    "company": "google"
+  },
+  "selection": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "candidate_profile": {
+      "gaps_to_probe": [
+        "Hands-on experience deploying and managing services on Google Cloud Platform (GCP)",
+        "Specific expertise with PostgreSQL vs general SQL",
+        "Direct collaboration with product managers on feature definition"
+      ],
+      "industry": "Technology",
+      "job_tasks": [
+        "Build reliable Python APIs and data services on GCP",
+        "Optimize PostgreSQL performance",
+        "Lead incident response",
+        "Collaborate with product and analytics teams"
+      ],
+      "keywords": [
+        "Python",
+        "GCP",
+        "PostgreSQL",
+        "Flask",
+        "APIs",
+        "SQL",
+        "Incident Response",
+        "Data Pipelines"
+      ],
+      "resume_anchors": [
+        {
+          "evidence": "Built Flask APIs serving 2 million requests per day",
+          "skills": [
+            "Python",
+            "Flask",
+            "API Development"
+          ],
+          "title": "API Development"
+        },
+        {
+          "evidence": "cut p95 latency by 35% through query optimization",
+          "skills": [
+            "SQL",
+            "Query Optimization",
+            "Performance Tuning"
+          ],
+          "title": "Database Optimization"
+        },
+        {
+          "evidence": "led a production incident review",
+          "skills": [
+            "Incident Response",
+            "Root Cause Analysis"
+          ],
+          "title": "Incident Management"
+        },
+        {
+          "evidence": "worked with analysts to launch a reporting pipeline",
+          "skills": [
+            "Data Pipelines",
+            "Collaboration"
+          ],
+          "title": "Analytics Integration"
+        }
+      ],
+      "role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "seniority": "mid",
+      "target_company": "google",
+      "target_role_title": "Backend Engineer",
+      "top_competencies": [
+        "API Development",
+        "Database Performance Optimization",
+        "Incident Response",
+        "Cloud Infrastructure (GCP)",
+        "Cross-functional Collaboration"
+      ]
+    },
+    "company_mode": {
+      "company": "google",
+      "enabled": true,
+      "requested_company_questions": 2,
+      "selected_company_questions": 2
+    },
+    "coverage_summary": "Selected 4 questions covering high-scale backend engineering, incident management, data-driven problem solving, and cross-functional collaboration. Includes two Google-tagged behavioral questions and two backend-specific behavioral/resume questions probing API scale and reliability.",
+    "data_persisted": false,
+    "models": {
+      "embedding": "gemini-embedding-001",
+      "generation": "gemini-3.8-flash"
+    },
+    "questions": [
+      {
+        "company_context": {
+          "company": "google",
+          "competency": "Evidence-based decisions",
+          "guidance_url": "https://rework.withgoogle.com/intl/en/guides/a-guide-to-structured-interviewing-for-better-hiring-practices",
+          "name": "Google",
+          "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained.",
+          "provenance": "company_aligned_practice"
+        },
+        "competencies": [
+          "problem_solving",
+          "change_agility"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "ucb_4ad7a4de5661",
+        "question_text": "Tell us about a time you had to define a problem, collect and analyze the data, and draw a conclusion. What was the overall outcome of the project?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.50336,
+        "role_families": [
+          "generic"
+        ],
+        "role_match": false,
+        "selection_reason": "Google company-track question targeting evidence-based decisions and analytical problem-solving through data collection and objective evaluation.",
+        "selection_track": "company",
+        "semantic_score": 0.62316,
+        "seniority": [
+          "entry",
+          "manager",
+          "mid",
+          "senior"
+        ],
+        "source_group": "problem_solving, change_agility",
+        "source_name": "UC Berkeley Behavioral Interview Questions Database",
+        "source_role": "generic",
+        "source_type": "ucb_original",
+        "source_url": "https://hr.berkeley.edu/grow/grow-your-resources/uc-systemwide-core-competency-abcs/interview-questions-database",
+        "strong_answer_signals": [
+          "a specific past situation",
+          "the candidate's individual actions",
+          "an observable result",
+          "reflection or learning"
+        ],
+        "target_resume_anchor": ""
+      },
+      {
+        "company_context": {
+          "company": "google",
+          "competency": "Team contribution",
+          "guidance_url": "https://rework.withgoogle.com/intl/en/guides/a-guide-to-structured-interviewing-for-better-hiring-practices",
+          "name": "Google",
+          "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained.",
+          "provenance": "company_aligned_practice"
+        },
+        "competencies": [
+          "collaboration"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "ucb_0eef80b28c98",
+        "question_text": "Tell us about a time you worked on a cross-functional team. Were there different challenges compared to a departmental-task team?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.49672,
+        "role_families": [
+          "generic"
+        ],
+        "role_match": false,
+        "selection_reason": "Google company-track question targeting team contribution and navigating cross-functional dynamics with product and analytics stakeholders.",
+        "selection_track": "company",
+        "semantic_score": 0.6064,
+        "seniority": [
+          "entry",
+          "manager",
+          "mid",
+          "senior"
+        ],
+        "source_group": "collaboration",
+        "source_name": "UC Berkeley Behavioral Interview Questions Database",
+        "source_role": "generic",
+        "source_type": "ucb_original",
+        "source_url": "https://hr.berkeley.edu/grow/grow-your-resources/uc-systemwide-core-competency-abcs/interview-questions-database",
+        "strong_answer_signals": [
+          "a specific past situation",
+          "the candidate's individual actions",
+          "an observable result",
+          "reflection or learning"
+        ],
+        "target_resume_anchor": ""
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_c614c886a750",
+        "question_text": "Walk me through a feature you launched that had unexpected behavior at scale.",
+        "question_type": "resume_deep_dive",
+        "retrieval_score": 0.69964,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Role-specific deep dive evaluating scaling challenges and system behavior, directly probing the candidate's experience with high-throughput API services.",
+        "selection_track": "general",
+        "semantic_score": 0.70401,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Specific: what they thought would happen vs what did, how they noticed, and what the diagnostic process looked like."
+        ],
+        "target_resume_anchor": "API Development",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_3538a8475b4a",
+        "question_text": "Describe a production incident you caused. How did you handle it?",
+        "question_type": "role_experience",
+        "retrieval_score": 0.6975,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Evaluates ownership, recovery, and post-mortem practices during critical production outages, addressing the core competency of Incident Response.",
+        "selection_track": "general",
+        "semantic_score": 0.70055,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Owns the mistake, walks through the recovery and root-cause work, and names a system-level change (not just \"I'm more careful now\")."
+        ],
+        "target_resume_anchor": "",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      }
+    ],
+    "request_id": "ms3-cloud-google-1637e047",
+    "retrieval": {
+      "candidate_count": 35,
+      "hard_role_filter": true,
+      "vector_db": {
+        "backend": "in-memory"
+      }
+    }
+  },
+  "evaluation": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "company_context": {
+      "company": "google",
+      "competency": "Evidence-based decisions",
+      "guidance": "Use a consistent behavioral rubric: identify the problem, the candidate action, reasoning, team impact, and outcome. These practice themes are our interpretation of structured interviewing guidance, not an official Google hiring scorecard.",
+      "guidance_url": "https://rework.withgoogle.com/intl/en/guides/a-guide-to-structured-interviewing-for-better-hiring-practices",
+      "provenance": "company_aligned_practice"
+    },
+    "data_persisted": false,
+    "evaluation": {
+      "company_feedback": [
+        "Google practice guidance emphasizes evidence-based decision-making; your use of query plans and concrete P95 metrics directly supports this criteria.",
+        "To better demonstrate broader engineering impact, detail how your release checklist change influenced other teams or future migrations across the organization."
+      ],
+      "content_feedback": [
+        "To add technical depth, briefly name the database engine or telemetry stack used during diagnosis.",
+        "Consider elaborating slightly on what made the index rollout 'safe' (e.g., zero-downtime execution or concurrent indexing)."
+      ],
+      "delivery_feedback": [],
+      "evidence": [
+        {
+          "dimension": "relevance",
+          "explanation": "The candidate directly answers how they defined the problem, investigated the data, and identified the root cause.",
+          "quote": "our API latency rose after a database migration. I owned the diagnosis, used traces and query plans to find an unindexed join",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "structure",
+          "explanation": "The response follows a clean STAR format, beginning with context, walking through investigation and remediation, and concluding with results and takeaways.",
+          "quote": "In my last role, our API latency rose after a database migration. I owned the diagnosis",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "specificity",
+          "explanation": "The candidate names specific technical artifacts and investigative techniques, though without naming specific technologies or systems involved.",
+          "quote": "used traces and query plans to find an unindexed join, coordinated a safe index rollout with the database team",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "individual_contribution",
+          "explanation": "The candidate clearly delineates their personal actions ('I owned', 'added') from team collaboration ('coordinated... with the database team').",
+          "quote": "I owned the diagnosis, used traces and query plans to find an unindexed join, coordinated a safe index rollout with the database team, and added a regression test and dashboard alert.",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "evidence",
+          "explanation": "The outcome is quantified with precise baseline and post-fix latency measurements.",
+          "quote": "P95 latency fell from 480 ms to 310 ms, a 35 percent improvement.",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "reflection",
+          "explanation": "The candidate specifies an operational takeaway and explains how they incorporated it into future process.",
+          "quote": "I learned to benchmark migrations before production and now make that part of our release checklist.",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "concision",
+          "explanation": "The narrative gets straight to the point without filler or unnecessary setup.",
+          "quote": "In my last role, our API latency rose after a database migration.",
+          "verified_in_answer": true
+        }
+      ],
+      "evidence_validation": {
+        "discarded_count": 0,
+        "unsupported_score_dimensions": [],
+        "verified_count": 7
+      },
+      "highest_priority_weakness": "specificity",
+      "recommended_follow_up": "What specific tooling did you use to trace the queries, and how did you verify that adding the index would not degrade write performance?",
+      "retry_instruction": "Expand slightly on the technical environment by mentioning the specific database or tracing tools used and describing the safety precautions taken during the index rollout.",
+      "scores": {
+        "concision": 5,
+        "evidence": 5,
+        "individual_contribution": 5,
+        "reflection": 5,
+        "relevance": 5,
+        "specificity": 4,
+        "structure": 5
+      },
+      "strengths": [
+        "Clear end-to-end STAR narrative with quantified impact ('P95 latency fell from 480 ms to 310 ms, a 35 percent improvement').",
+        "Explicit delineation of individual ownership versus cross-functional coordination with the database team.",
+        "Strong closing reflection showing institutionalization of learning into a release checklist."
+      ],
+      "uncertainty": []
+    },
+    "model": "gemini-3.8-flash",
+    "question": {
+      "competencies": [
+        "problem_solving",
+        "change_agility"
+      ],
+      "question_id": "ucb_4ad7a4de5661",
+      "question_text": "Tell us about a time you had to define a problem, collect and analyze the data, and draw a conclusion. What was the overall outcome of the project?"
+    },
+    "request_id": "ms3-cloud-google-1637e047-grade",
+    "rubric": {
+      "concision": "Stays focused and avoids repeated setup, filler, and unrelated side stories.",
+      "evidence": "Supports claims with observable outcomes, metrics when available, and exact answer evidence.",
+      "individual_contribution": "Clearly distinguishes the candidate's own decisions and actions from the team's work.",
+      "reflection": "Explains learning, what would change next time, or how later behavior improved.",
+      "relevance": "Directly answers the question and demonstrates the targeted competency.",
+      "specificity": "Uses concrete constraints, decisions, stakeholders, tools, and details instead of generic claims.",
+      "structure": "Uses a clear chronological STAR-like structure with enough context but no confusing jumps."
+    }
+  },
+  "duration_seconds": 54.7
+}

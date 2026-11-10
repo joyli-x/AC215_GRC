@@ -1,0 +1,143 @@
+{
+  "apiVersion": "serving.knative.dev/v1",
+  "kind": "Service",
+  "metadata": {
+    "annotations": {
+      "run.googleapis.com/client-name": "gcloud",
+      "run.googleapis.com/client-version": "592.0.0",
+      "run.googleapis.com/ingress": "all",
+      "run.googleapis.com/ingress-status": "all",
+      "run.googleapis.com/maxScale": "20",
+      "run.googleapis.com/operation-id": "e5ceb799-e175-432f-8dc0-1c0cca13ea5b",
+      "run.googleapis.com/urls": "[\"https://interview-rag-938429744133.us-central1.run.app\",\"https://interview-rag-ffhi3dlfja-uc.a.run.app\"]",
+      "serving.knative.dev/creator": "sicjoyli@gmail.com",
+      "serving.knative.dev/lastModifier": "sicjoyli@gmail.com"
+    },
+    "creationTimestamp": "2026-11-09T23:34:17.682908Z",
+    "generation": 2,
+    "labels": {
+      "cloud.googleapis.com/location": "us-central1"
+    },
+    "name": "interview-rag",
+    "namespace": "938429744133",
+    "resourceVersion": "AAZf4OKJfUs",
+    "selfLink": "/apis/serving.knative.dev/v1/namespaces/938429744133/services/interview-rag",
+    "uid": "12e7bb34-ce24-4f12-a474-dc057dbcda2c"
+  },
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "autoscaling.knative.dev/maxScale": "3",
+          "run.googleapis.com/client-name": "gcloud",
+          "run.googleapis.com/client-version": "592.0.0",
+          "run.googleapis.com/startup-cpu-boost": "true"
+        },
+        "labels": {
+          "client.knative.dev/nonce": "ffzvpmjlvr",
+          "run.googleapis.com/startupProbeType": "Default"
+        }
+      },
+      "spec": {
+        "containerConcurrency": 4,
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "GOOGLE_CLOUD_PROJECT",
+                "value": "ac215-peter"
+              },
+              {
+                "name": "GOOGLE_CLOUD_LOCATION",
+                "value": "global"
+              },
+              {
+                "name": "QUESTION_BANK_URI",
+                "value": "gs://ac215-grc-ml/question-bank/questions-v2/c38d0a004ecb13e3bac5b1fcdb9648a6bcef5daf3a7c26441e8526a74e7cffbb/questions-v2.json.gz"
+              },
+              {
+                "name": "GENERATION_MODEL",
+                "value": "gemini-3.8-flash"
+              },
+              {
+                "name": "EMBEDDING_MODEL",
+                "value": "gemini-embedding-001"
+              },
+              {
+                "name": "EMBEDDING_DIMENSION",
+                "value": "768"
+              },
+              {
+                "name": "SOURCE_COMMIT",
+                "value": "9b1ce2d05c2183dbf1749e1d477aa96320a1267e"
+              }
+            ],
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag:9b1ce2d05c21-20261110000625",
+            "ports": [
+              {
+                "containerPort": 8080,
+                "name": "http1"
+              }
+            ],
+            "resources": {
+              "limits": {
+                "cpu": "1",
+                "memory": "1Gi"
+              }
+            },
+            "startupProbe": {
+              "failureThreshold": 1,
+              "periodSeconds": 240,
+              "tcpSocket": {
+                "port": 8080
+              },
+              "timeoutSeconds": 240
+            }
+          }
+        ],
+        "sandboxes": {},
+        "serviceAccountName": "interview-rag@ac215-peter.iam.gserviceaccount.com",
+        "timeoutSeconds": 300
+      }
+    },
+    "traffic": [
+      {
+        "latestRevision": true,
+        "percent": 100
+      }
+    ]
+  },
+  "status": {
+    "address": {
+      "url": "https://interview-rag-ffhi3dlfja-uc.a.run.app"
+    },
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-11-10T00:08:58.133958Z",
+        "status": "True",
+        "type": "Ready"
+      },
+      {
+        "lastTransitionTime": "2026-11-10T00:08:49.121332Z",
+        "status": "True",
+        "type": "ConfigurationsReady"
+      },
+      {
+        "lastTransitionTime": "2026-11-10T00:08:58.072565Z",
+        "status": "True",
+        "type": "RoutesReady"
+      }
+    ],
+    "latestCreatedRevisionName": "interview-rag-00002-9bv",
+    "latestReadyRevisionName": "interview-rag-00002-9bv",
+    "observedGeneration": 2,
+    "traffic": [
+      {
+        "latestRevision": true,
+        "percent": 100,
+        "revisionName": "interview-rag-00002-9bv"
+      }
+    ],
+    "url": "https://interview-rag-ffhi3dlfja-uc.a.run.app"
+  }
+}

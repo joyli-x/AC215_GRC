@@ -1,7 +1,8 @@
 # Local RAG/LLM validation — 2026-11-09
 
 Implemented against main commit 83f4385d8fdf0c13d0b1f5dc5545d3336e79980b.
-These results apply to the modified local working tree; changes have not been pushed.
+This is the historical local validation record from before the first push.
+The later real cloud acceptance is documented in [cloud_validation.md](cloud_validation.md).
 
 - `src/interview-rag`: `GOOGLE_CLOUD_PROJECT=dummy .venv/bin/python -m pytest -q`
   → 53 passed, including real-bank ChromaDB parity and actual KFP workflow compilation.

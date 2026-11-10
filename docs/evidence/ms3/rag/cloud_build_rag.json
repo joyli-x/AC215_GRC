@@ -1,0 +1,125 @@
+{
+  "artifacts": {
+    "images": [
+      "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag:9b1ce2d05c21-20261110000625"
+    ]
+  },
+  "createTime": "2026-11-10T00:06:31.067774216Z",
+  "finishTime": "2026-11-10T00:08:16.169997Z",
+  "id": "97d6054e-9b41-49d3-beb8-0ebc7aad5931",
+  "images": [
+    "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag:9b1ce2d05c21-20261110000625"
+  ],
+  "logUrl": "https://console.cloud.google.com/cloud-build/builds/97d6054e-9b41-49d3-beb8-0ebc7aad5931?project=938429744133",
+  "logsBucket": "gs://938429744133.cloudbuild-logs.googleusercontent.com",
+  "name": "projects/938429744133/locations/global/builds/97d6054e-9b41-49d3-beb8-0ebc7aad5931",
+  "options": {
+    "logging": "LEGACY",
+    "pool": {},
+    "workerRelease": "legacy"
+  },
+  "projectId": "ac215-peter",
+  "queueTtl": "3600s",
+  "results": {
+    "buildStepImages": [
+      "sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36"
+    ],
+    "buildStepOutputs": [
+      ""
+    ],
+    "images": [
+      {
+        "artifactRegistryPackage": "projects/ac215-peter/locations/us-central1/repositories/grc/packages/interview-rag/versions/sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0",
+        "digest": "sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0",
+        "name": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag:9b1ce2d05c21-20261110000625",
+        "pushTiming": {
+          "endTime": "2026-11-10T00:08:15.356533356Z",
+          "startTime": "2026-11-10T00:07:25.739553490Z"
+        }
+      }
+    ],
+    "resourceUsage": {
+      "averageCpuUtilization": 0.64775246,
+      "averageMemoryUtilization": 0.09632191,
+      "peakCpuUtilization": 1.0,
+      "peakMemoryUtilization": 0.11618768,
+      "totalCpuDuration": "131.190s"
+    }
+  },
+  "serviceAccount": "projects/ac215-peter/serviceAccounts/938429744133-compute@developer.gserviceaccount.com",
+  "source": {
+    "storageSource": {
+      "bucket": "ac215-peter_cloudbuild",
+      "generation": "1794269190774143",
+      "object": "source/1794269189.294536-6b0a6ab166e74ac29a57ec37b741ab90.tgz"
+    }
+  },
+  "sourceProvenance": {
+    "fileHashes": {
+      "gs://ac215-peter_cloudbuild/source/1794269189.294536-6b0a6ab166e74ac29a57ec37b741ab90.tgz#1794269190774143": {
+        "fileHash": [
+          {
+            "type": "MD5",
+            "value": "eyp4JDVBgDE6fr_qHpdLAg=="
+          },
+          {
+            "type": "SHA256",
+            "value": "DM0TGJq1egyx0KFyr7qA8PcytTvxfxINbIuD-ksry58="
+          }
+        ]
+      }
+    },
+    "resolvedStorageSource": {
+      "bucket": "ac215-peter_cloudbuild",
+      "generation": "1794269190774143",
+      "object": "source/1794269189.294536-6b0a6ab166e74ac29a57ec37b741ab90.tgz"
+    }
+  },
+  "startTime": "2026-11-10T00:06:31.991188757Z",
+  "status": "SUCCESS",
+  "steps": [
+    {
+      "args": [
+        "build",
+        "--build-arg",
+        "SOURCE_COMMIT=9b1ce2d05c2183dbf1749e1d477aa96320a1267e",
+        "-t",
+        "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag:9b1ce2d05c21-20261110000625",
+        "."
+      ],
+      "name": "gcr.io/cloud-builders/docker",
+      "pullTiming": {
+        "endTime": "2026-11-10T00:06:36.732309391Z",
+        "startTime": "2026-11-10T00:06:36.724409918Z"
+      },
+      "status": "SUCCESS",
+      "timing": {
+        "endTime": "2026-11-10T00:07:25.707121409Z",
+        "startTime": "2026-11-10T00:06:36.724409918Z"
+      }
+    }
+  ],
+  "substitutions": {
+    "_IMAGE": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag:9b1ce2d05c21-20261110000625",
+    "_SOURCE_COMMIT": "9b1ce2d05c2183dbf1749e1d477aa96320a1267e"
+  },
+  "timeout": "3600s",
+  "timing": {
+    "BUILD": {
+      "endTime": "2026-11-10T00:07:25.739227361Z",
+      "startTime": "2026-11-10T00:06:36.067892367Z"
+    },
+    "FETCHSOURCE": {
+      "endTime": "2026-11-10T00:06:36.067628588Z",
+      "startTime": "2026-11-10T00:06:32.628455558Z"
+    },
+    "PUSH": {
+      "endTime": "2026-11-10T00:08:15.358549548Z",
+      "startTime": "2026-11-10T00:07:25.739533433Z"
+    },
+    "STORAGE_SOURCE": {
+      "endTime": "2026-11-10T00:06:36.067628588Z",
+      "startTime": "2026-11-10T00:06:32.628455558Z"
+    }
+  }
+}

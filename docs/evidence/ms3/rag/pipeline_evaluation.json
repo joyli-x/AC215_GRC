@@ -1,0 +1,349 @@
+{
+  "mode": "live",
+  "live_model_calls": true,
+  "quality_metrics_available": true,
+  "notice": "Offline seed vectors and deterministic ordering test mechanics only; they do not measure semantic retrieval or LLM quality.",
+  "bank_version": {
+    "beatview_count": 587,
+    "beatview_role_candidates": 72,
+    "company_catalog_version": "company-practice-v1",
+    "company_question_counts": {
+      "amazon": 15,
+      "google": 15,
+      "microsoft": 15
+    },
+    "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+    "division50_count": 26,
+    "division50_role_candidates": 13,
+    "embedding_created_count": 0,
+    "embedding_dimension": 768,
+    "embedding_model": "gemini-embedding-001",
+    "embedding_reused_count": 1000,
+    "question_count": 1000,
+    "questions_are_llm_generated": false,
+    "roles_in_bank": 81,
+    "source_distribution": {
+      "beatview_role_csv": 587,
+      "division50_role_kit": 26,
+      "ucb_original": 387
+    },
+    "ucb_original_count": 387,
+    "version": "questions-v2"
+  },
+  "bank_sha256": "33975f0d726cbfd4786dfdbf4d699cb0037a3ec53b42d6f7e562d7f3c656848e",
+  "baseline_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+  "cases_sha256": "5e62d1baab46d3f3fc6c88df3fbfb237ee346734200a24beb77862f98c33a737",
+  "git_commit": "9b1ce2d05c2183dbf1749e1d477aa96320a1267e",
+  "source_image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0",
+  "models": {
+    "generation": "gemini-3.8-flash",
+    "embedding": "gemini-embedding-001"
+  },
+  "metrics": {
+    "case_count": 10,
+    "policy_pass_rate": 1.0
+  },
+  "results": [
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "division50_edeb6c4bdeee",
+        "ucb_45f33003fe46"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "expected_role_family": "backend_engineer",
+      "allowed_role_families": [
+        "backend_engineer",
+        "software_engineer",
+        "data_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 1.0,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 34723,
+      "coverage_summary": "The selected interview set balances backend engineering depth and behavioral competencies across four distinct areas: API scaling under unexpected load, production incident ownership and mitigation, complex system design tradeoffs, and cross-functional team collaboration."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "amazon",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "ucb_ca0094cfa977",
+        "ucb_e02a018bbc5d"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "expected_role_family": "backend_engineer",
+      "allowed_role_families": [
+        "backend_engineer",
+        "software_engineer",
+        "data_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 0.8571428571428571,
+      "duration_ms": 40294,
+      "coverage_summary": "Selected 4 questions balancing role-specific backend competencies and Amazon leadership principles: 1 resume deep-dive on scaling API features tied to a resume anchor, 1 role-experience question on production incident handling and reliability, and 2 Amazon-tagged behavioral questions evaluating Bias for Action and Earn Trust."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "google",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_edeb6c4bdeee",
+        "ucb_0eef80b28c98",
+        "ucb_4ad7a4de5661"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "expected_role_family": "backend_engineer",
+      "allowed_role_families": [
+        "backend_engineer",
+        "software_engineer",
+        "data_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 50276,
+      "coverage_summary": "The set covers four distinct core competencies: Incident Response, System Architecture & Trade-offs, Evidence-Based Decision Making, and Cross-Functional Collaboration. It incorporates two role-specific questions and two Google-tagged company practice questions while directly anchoring on candidate resume experiences."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "microsoft",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_edeb6c4bdeee",
+        "ucb_0eef80b28c98",
+        "ucb_c4f2885cc404"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "expected_role_family": "backend_engineer",
+      "allowed_role_families": [
+        "backend_engineer",
+        "software_engineer",
+        "data_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 91610,
+      "coverage_summary": "Selected 4 distinct behavioral and role-experience questions: 2 backend-specific questions covering system architecture tradeoffs and incident management (anchored to the candidate's production incident review experience), alongside 2 Microsoft-tagged behavioral questions evaluating Collaboration and Inclusion."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "beatview_2e53f4654c0e",
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_425af25b5aae"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "data_scientist",
+        "data_analyst"
+      ],
+      "expected_role_family": "data_scientist",
+      "allowed_role_families": [
+        "data_scientist",
+        "data_analyst",
+        "data_engineer",
+        "software_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 42606,
+      "coverage_summary": "Selected 4 questions covering statistics & experimentation, problem framing & business impact, data cleaning & quality, and cross-functional collaboration, balanced between behavioral past-behavior inquiries and resume deep dives."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "amazon",
+      "passed": true,
+      "question_ids": [
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_ca0094cfa977",
+        "ucb_e02a018bbc5d"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "data_scientist"
+      ],
+      "expected_role_family": "data_scientist",
+      "allowed_role_families": [
+        "data_scientist",
+        "data_analyst",
+        "data_engineer",
+        "software_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 38873,
+      "coverage_summary": "Selected 4 questions covering end-to-end machine learning project delivery, experimental rigor and statistical verification, Amazon's 'Earn Trust' principle for cross-functional collaboration, and Amazon's 'Bias for Action' principle for rapid decision-making under uncertainty."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "google",
+      "passed": true,
+      "question_ids": [
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_0eef80b28c98",
+        "ucb_ca7eaaa2201d"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "data_scientist"
+      ],
+      "expected_role_family": "data_scientist",
+      "allowed_role_families": [
+        "data_scientist",
+        "data_analyst",
+        "data_engineer",
+        "software_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 45332,
+      "coverage_summary": "The selected set balances role-specific data science competencies (problem framing, business impact, and experimentation) with Google-aligned behavioral attributes (cross-functional collaboration and learning from failure). It anchors on past predictive modeling experience while avoiding hypotheticals and situational questions."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "microsoft",
+      "passed": true,
+      "question_ids": [
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_0eef80b28c98",
+        "ucb_84cb880cc039"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "data_scientist"
+      ],
+      "expected_role_family": "data_scientist",
+      "allowed_role_families": [
+        "data_scientist",
+        "data_analyst",
+        "data_engineer",
+        "software_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 40530,
+      "coverage_summary": "Selected four questions covering four distinct competencies: problem framing & business impact, statistics & experimentation, Growth Mindset, and cross-functional collaboration. Includes two Microsoft-specific competency questions and two role-matched data science questions linked to concrete resume anchors."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "baseline-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "division50_edeb6c4bdeee",
+        "ucb_45f33003fe46"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "expected_role_family": "backend_engineer",
+      "allowed_role_families": [
+        "backend_engineer",
+        "software_engineer",
+        "data_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 1.0,
+      "verified_evidence_rate": 0.8571428571428571,
+      "duration_ms": 39802,
+      "coverage_summary": "Covers four distinct core competencies for the Backend Engineer role: API scalability, incident management, system architecture tradeoffs, and cross-functional team collaboration, anchored directly to the candidate's scale and development experience."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "baseline-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "beatview_3c2614c2cfc3",
+        "beatview_9ecdd736c3b7",
+        "beatview_a44faecd7936",
+        "ucb_8e3d48fadae3"
+      ],
+      "role_gate_pass": true,
+      "profile_role_families": [
+        "data_scientist"
+      ],
+      "expected_role_family": "data_scientist",
+      "allowed_role_families": [
+        "data_scientist",
+        "data_analyst",
+        "data_engineer",
+        "software_engineer"
+      ],
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 1.0,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 47139,
+      "coverage_summary": "The selected set balances end-to-end DS delivery, statistical experimentation rigor, pragmatic model formulation, and cross-functional stakeholder alignment, drawing on concrete resume anchors and behavioral evidence without relying on hypotheticals."
+    }
+  ]
+}

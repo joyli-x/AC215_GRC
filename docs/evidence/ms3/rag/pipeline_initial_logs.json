@@ -1,0 +1,1598 @@
+[
+  {
+    "insertId": "1xxx0sudfha8",
+    "labels": {
+      "ml.googleapis.com/endpoint": "",
+      "ml.googleapis.com/job_state": "QUEUED"
+    },
+    "logName": "projects/ac215-peter/logs/ml.googleapis.com%2F823841600013598720",
+    "receiveTimestamp": "2026-11-09T23:44:23.885070585Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "service"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "textPayload": "Waiting for job to be provisioned.",
+    "timestamp": "2026-11-09T23:44:21.879906821Z"
+  },
+  {
+    "insertId": "1xxx0sudfha9",
+    "labels": {
+      "ml.googleapis.com/endpoint": ""
+    },
+    "logName": "projects/ac215-peter/logs/ml.googleapis.com%2F823841600013598720",
+    "receiveTimestamp": "2026-11-09T23:44:23.885070585Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "service"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "textPayload": "Waiting for training program to start.",
+    "timestamp": "2026-11-09T23:44:21.958824436Z"
+  },
+  {
+    "insertId": "1xxx0sudfhag",
+    "labels": {
+      "ml.googleapis.com/endpoint": "",
+      "ml.googleapis.com/job_state": "PREPARING"
+    },
+    "logName": "projects/ac215-peter/logs/ml.googleapis.com%2F823841600013598720",
+    "receiveTimestamp": "2026-11-09T23:44:26.381863939Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "service"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "textPayload": "Job is preparing.",
+    "timestamp": "2026-11-09T23:44:25.373416104Z"
+  },
+  {
+    "insertId": "1xxx0sudfhoc",
+    "labels": {
+      "ml.googleapis.com/endpoint": "",
+      "ml.googleapis.com/job_state": "RUNNING"
+    },
+    "logName": "projects/ac215-peter/logs/ml.googleapis.com%2F823841600013598720",
+    "receiveTimestamp": "2026-11-09T23:47:02.400642472Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "service"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "textPayload": "Job is running.",
+    "timestamp": "2026-11-09T23:47:00.931854363Z"
+  },
+  {
+    "insertId": "kzi0tf2tl5df",
+    "jsonPayload": {
+      "duration_ms": 172,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "62ce6a8bdf944c5fbe9a05010f7555de",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:21.230866477Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:18.910362529Z"
+  },
+  {
+    "insertId": "kzi0tf2tl5dg",
+    "jsonPayload": {
+      "duration_ms": 15510,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "62ce6a8bdf944c5fbe9a05010f7555de",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:21.230866477Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:18.910394283Z"
+  },
+  {
+    "insertId": "1ip1l0sf2dwci6",
+    "jsonPayload": {
+      "company": null,
+      "duration_ms": 8149,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "c86bea06f6af486e80efaa8e6a8c7e25",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:25.356701837Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:23.760613542Z"
+  },
+  {
+    "insertId": "1ip1l0sf2dwci7",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 8153,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "c86bea06f6af486e80efaa8e6a8c7e25",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:25.356701837Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:23.765760130Z"
+  },
+  {
+    "insertId": "yftpz2f290wbs",
+    "jsonPayload": {
+      "duration_ms": 159,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "1b7e0ca010524e47a54cb7a237ec7c60",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:32.454657143Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:30.839886877Z"
+  },
+  {
+    "insertId": "3bw0cvf369tpc",
+    "jsonPayload": {
+      "duration_ms": 17269,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "1b7e0ca010524e47a54cb7a237ec7c60",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:50.571952416Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:48.517826967Z"
+  },
+  {
+    "insertId": "1km367neyk050",
+    "jsonPayload": {
+      "company": "amazon",
+      "duration_ms": 8577,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "91f155c51a274b88be086a6bcffdfe03",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:59.643730100Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:57.097592311Z"
+  },
+  {
+    "insertId": "1km367neyk051",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 8578,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "91f155c51a274b88be086a6bcffdfe03",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:47:59.643730100Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:47:57.098554287Z"
+  },
+  {
+    "insertId": "18o836rf226yq8",
+    "jsonPayload": {
+      "duration_ms": 141,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "ad786a8eebc142d386b6d3164814789b",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:48:09.739758901Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:48:07.060185974Z"
+  },
+  {
+    "insertId": "j75tygf2rvz22",
+    "jsonPayload": {
+      "duration_ms": 17712,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "ad786a8eebc142d386b6d3164814789b",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:48:26.916991040Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:48:24.981948930Z"
+  },
+  {
+    "insertId": "1w1fxxaf29kyao",
+    "jsonPayload": {
+      "company": "google",
+      "duration_ms": 16016,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "12b73360a2c54c91b62697b5bfe6ec73",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:48:44.086557592Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:48:41.000369202Z"
+  },
+  {
+    "insertId": "1w1fxxaf29kyap",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 16017,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "12b73360a2c54c91b62697b5bfe6ec73",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:48:44.086557592Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:48:41.001822557Z"
+  },
+  {
+    "insertId": "1ny5hxjf2ofypk",
+    "jsonPayload": {
+      "duration_ms": 142,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "81e9c3a29f6942a8a7047aa5013ed7f2",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:48:52.154793019Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:48:49.397612639Z"
+  },
+  {
+    "insertId": "1mu4nvlf2snwaq",
+    "jsonPayload": {
+      "duration_ms": 18905,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "81e9c3a29f6942a8a7047aa5013ed7f2",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:49:11.280317498Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:49:08.487540957Z"
+  },
+  {
+    "insertId": "13zy8qrf2pzokh",
+    "jsonPayload": {
+      "company": "microsoft",
+      "duration_ms": 12957,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "f74d9fc122454f7bb4106746b1b16d2a",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:49:24.338191930Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:49:21.447531756Z"
+  },
+  {
+    "insertId": "13zy8qrf2pzoki",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 12958,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "f74d9fc122454f7bb4106746b1b16d2a",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:49:24.338191930Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:49:21.448501471Z"
+  },
+  {
+    "insertId": "18zod7bf2jsxtv",
+    "jsonPayload": {
+      "duration_ms": 155,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "09d11b79a76348dba445271460458105",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:50:01.521714792Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:49:59.143132360Z"
+  },
+  {
+    "insertId": "1k2b4u8f21pdfn",
+    "jsonPayload": {
+      "duration_ms": 22869,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "09d11b79a76348dba445271460458105",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:50:24.761222129Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:50:22.211831740Z"
+  },
+  {
+    "insertId": "lety4f2le6ea",
+    "jsonPayload": {
+      "company": null,
+      "duration_ms": 11674,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "b3f0950d70084cb59c5cf3693ffff527",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:50:35.867114618Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:50:33.890162904Z"
+  },
+  {
+    "insertId": "lety4f2le6eb",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 11675,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "b3f0950d70084cb59c5cf3693ffff527",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:50:35.867114618Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:50:33.891364758Z"
+  },
+  {
+    "insertId": "wrurpkf2jqnve",
+    "jsonPayload": {
+      "duration_ms": 137,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "75356ee559854c10ac2055951c8cad30",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:50:55.987966476Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:50:53.425829329Z"
+  },
+  {
+    "insertId": "1iz42epf2t0c3c",
+    "jsonPayload": {
+      "duration_ms": 25199,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "75356ee559854c10ac2055951c8cad30",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:51:21.119709956Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:51:18.806255228Z"
+  },
+  {
+    "insertId": "b8wejf2ka35a",
+    "jsonPayload": {
+      "company": "amazon",
+      "duration_ms": 9554,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "3a074261ed05490680e6434058b48544",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:51:31.204556857Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:51:28.362972168Z"
+  },
+  {
+    "insertId": "b8wejf2ka35b",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 9555,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "3a074261ed05490680e6434058b48544",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:51:31.204556857Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:51:28.364006650Z"
+  },
+  {
+    "insertId": "6nytdsf2mvn2x",
+    "jsonPayload": {
+      "duration_ms": 139,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "d4f47c7ecdf04dbd85f45716bab36b2b",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:51:44.318789895Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:51:41.831019450Z"
+  },
+  {
+    "insertId": "ftzw6af2hfa9j",
+    "jsonPayload": {
+      "duration_ms": 24619,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "d4f47c7ecdf04dbd85f45716bab36b2b",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:52:08.463568651Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:52:06.640935731Z"
+  },
+  {
+    "insertId": "2svp78f245l9f",
+    "jsonPayload": {
+      "company": "google",
+      "duration_ms": 9767,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "baf2a1aed156422498661a5423cd7a4a",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:52:18.566941358Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:52:16.411905714Z"
+  },
+  {
+    "insertId": "2svp78f245l9g",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 9769,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "baf2a1aed156422498661a5423cd7a4a",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:52:18.566941358Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:52:16.411940497Z"
+  },
+  {
+    "insertId": "qer8wyf2rxu8b",
+    "jsonPayload": {
+      "duration_ms": 166,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "2b35d7f42d1c44e38eed8c2cbcf18210",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:54:43.766771609Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:54:41.609345595Z"
+  },
+  {
+    "insertId": "1npfkjwf2lqlm5",
+    "jsonPayload": {
+      "duration_ms": 19894,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "2b35d7f42d1c44e38eed8c2cbcf18210",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:55:03.930773001Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:55:01.690048419Z"
+  },
+  {
+    "insertId": "6ef4tnf26t428",
+    "jsonPayload": {
+      "company": "microsoft",
+      "duration_ms": 10728,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "c8defd448464426da99fb599594f9da6",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:55:15.050993416Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:55:12.419608500Z"
+  },
+  {
+    "insertId": "6ef4tnf26t429",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 10729,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "c8defd448464426da99fb599594f9da6",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:55:15.050993416Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:55:12.420554906Z"
+  },
+  {
+    "insertId": "1vftj2ff2pdni1",
+    "jsonPayload": {
+      "duration_ms": 155,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "2386d852e41e4ab094d0fd1316b2dc39",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:55:30.223482553Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:55:27.543334099Z"
+  },
+  {
+    "insertId": "boqm8pf2kmdz1",
+    "jsonPayload": {
+      "duration_ms": 11739,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "2386d852e41e4ab094d0fd1316b2dc39",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:55:42.350078134Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:55:39.466793678Z"
+  },
+  {
+    "insertId": "1u1iqu8f2een9x",
+    "jsonPayload": {
+      "company": null,
+      "duration_ms": 9896,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "db34d33cc2974f209822ce1537109b81",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:55:52.459631591Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:55:49.364919281Z"
+  },
+  {
+    "insertId": "1u1iqu8f2een9y",
+    "jsonPayload": {
+      "bank_version": "questions-v1",
+      "duration_ms": 9898,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "db34d33cc2974f209822ce1537109b81",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:55:52.459631591Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:55:49.366124407Z"
+  },
+  {
+    "insertId": "s22tzpf2rj3a7",
+    "jsonPayload": {
+      "duration_ms": 139,
+      "levelname": "INFO",
+      "model": "gemini-embedding-001",
+      "request_id": "17cdf7bae44d4eb09dc84869359c6b4e",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:56:25.601956741Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:56:23.972673752Z"
+  },
+  {
+    "insertId": "7iu5k7f2fe3s9",
+    "jsonPayload": {
+      "duration_ms": 21158,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "17cdf7bae44d4eb09dc84869359c6b4e",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:56:47.727526039Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:56:45.327421308Z"
+  },
+  {
+    "insertId": "1nfn0yyf2l6b7x",
+    "jsonPayload": {
+      "company": null,
+      "duration_ms": 10103,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "9287bb05386a4460aace0a34c1477ff2",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:56:57.853446861Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:56:55.432898549Z"
+  },
+  {
+    "insertId": "1nfn0yyf2l6b7y",
+    "jsonPayload": {
+      "bank_version": "questions-v1",
+      "duration_ms": 10104,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "levelname": "INFO",
+      "model": "gemini-3.8-flash",
+      "request_id": "9287bb05386a4460aace0a34c1477ff2",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:56:57.853446861Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:56:55.434103371Z"
+  },
+  {
+    "insertId": "1nfn0yyf2l6b7z",
+    "jsonPayload": {
+      "case_count": 10,
+      "levelname": "INFO",
+      "policy_pass_rate": 0.8,
+      "service": "interview-rag",
+      "stage": "pipeline_evaluation"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:56:57.853446861Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-09T23:56:55.929184792Z"
+  },
+  {
+    "insertId": "1nfn0yyf2l6b80",
+    "jsonPayload": {
+      "levelname": "ERROR",
+      "message": "Live evaluation policy checks failed; candidate bank must not be deployed"
+    },
+    "labels": {
+      "compute.googleapis.com/resource_id": "3427463791625889609",
+      "compute.googleapis.com/resource_name": "gke-cml-1109-233750--e2-highmem-2-43e-0ad3c7bc-pj1z",
+      "compute.googleapis.com/zone": "us-central1-c",
+      "ml.googleapis.com/job_id/log_area": "root",
+      "ml.googleapis.com/tpu_worker_id": "",
+      "ml.googleapis.com/trial_id": "",
+      "ml.googleapis.com/trial_type": ""
+    },
+    "logName": "projects/ac215-peter/logs/workerpool0-0",
+    "receiveTimestamp": "2026-11-09T23:56:57.853446861Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "workerpool0-0"
+      },
+      "type": "ml_job"
+    },
+    "severity": "ERROR",
+    "timestamp": "2026-11-09T23:56:55.931955441Z"
+  },
+  {
+    "insertId": "1xxx0sudfiwz",
+    "labels": {
+      "ml.googleapis.com/endpoint": ""
+    },
+    "logName": "projects/ac215-peter/logs/ml.googleapis.com%2F823841600013598720",
+    "receiveTimestamp": "2026-11-09T23:57:17.478497059Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "service"
+      },
+      "type": "ml_job"
+    },
+    "severity": "ERROR",
+    "textPayload": "The replica workerpool0-0 exited with a non-zero status of 1. Termination reason: Error. To find out more about why your job exited please check the logs: https://console.cloud.google.com/logs/viewer?project=938429744133&resource=ml_job%2Fjob_id%2F823841600013598720&advancedFilter=resource.type%3D%22ml_job%22%0Aresource.labels.job_id%3D%22823841600013598720%22",
+    "timestamp": "2026-11-09T23:57:16.231890188Z"
+  },
+  {
+    "insertId": "1xxx0sudfiym",
+    "labels": {
+      "ml.googleapis.com/endpoint": ""
+    },
+    "logName": "projects/ac215-peter/logs/ml.googleapis.com%2F823841600013598720",
+    "receiveTimestamp": "2026-11-09T23:57:56.482380013Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "service"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "textPayload": "Finished tearing down training program.",
+    "timestamp": "2026-11-09T23:57:55.477620285Z"
+  },
+  {
+    "insertId": "1xxx0sudfiyo",
+    "labels": {
+      "ml.googleapis.com/endpoint": "",
+      "ml.googleapis.com/job_state": "FAILED"
+    },
+    "logName": "projects/ac215-peter/logs/ml.googleapis.com%2F823841600013598720",
+    "receiveTimestamp": "2026-11-09T23:57:57.481903665Z",
+    "resource": {
+      "labels": {
+        "job_id": "823841600013598720",
+        "project_id": "ac215-peter",
+        "task_name": "service"
+      },
+      "type": "ml_job"
+    },
+    "severity": "INFO",
+    "textPayload": "Job failed.",
+    "timestamp": "2026-11-09T23:57:56.351566123Z"
+  }
+]

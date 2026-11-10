@@ -32,6 +32,11 @@ and these rules, with the fallback identified in the response.
 
 ## Local setup and checks
 
+The deployed service was verified with `gemini-3.8-flash` for generation and
+`gemini-embedding-001` for embeddings. The generation default was migrated after
+`gemini-2.5-flash` retired; historical output files retain their original model names.
+[Model lifecycle](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions).
+
 Python 3.12, uv. Run from `src/interview-rag`:
 
 ```bash
