@@ -8,7 +8,9 @@
 #   ... DRY_RUN=1 ./submit.sh configs/gaze.yaml      # print the job config, build nothing
 #
 # Required: PROJECT, BUCKET, REPO (Artifact Registry repo), SA (training service account).
-# Optional: REGION (us-central1), MACHINE (n1-standard-4), WANDB_SECRET (Secret Manager name).
+# Optional: REGION (us-central1), MACHINE (n1-standard-4), WANDB_SECRET (Secret Manager name),
+#           WANDB_ENTITY (W&B team, so runs land in the team project, not a personal account),
+#           ALLOW_DIRTY=1 (submit with uncommitted changes; the commit is then tagged -dirty).
 set -euo pipefail
 
 CONFIG="${1:?usage: ./submit.sh CONFIG.yaml [DATA_URI]}"
@@ -20,6 +22,16 @@ WANDB_SECRET="${WANDB_SECRET:-projects/${PROJECT}/secrets/wandb-api-key/versions
 
 NAME="$(basename "${CONFIG}" .yaml)"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+# The image is built from the working tree, so uncommitted changes would make the recorded
+# commit lie about the code that ran. Refuse unless explicitly allowed.
+if [ -n "$(git status --porcelain -- . 2>/dev/null)" ]; then
+  if [ -z "${ALLOW_DIRTY:-}" ]; then
+    echo "Uncommitted changes in $(pwd). Commit first, or set ALLOW_DIRTY=1." >&2
+    git status --short -- . >&2
+    exit 1
+  fi
+  COMMIT="${COMMIT}-dirty"
+fi
 TAG="${COMMIT}-$(date +%Y%m%d-%H%M%S)"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/grc-training:${TAG}"
 OUTPUT="gs://${BUCKET}/training/${NAME}/runs/${TAG}"
@@ -41,6 +53,8 @@ workerPoolSpecs:
           value: ${WANDB_SECRET}
         - name: GIT_COMMIT
           value: "${COMMIT}"
+        - name: WANDB_ENTITY
+          value: "${WANDB_ENTITY:-}"
 serviceAccount: ${SA}
 baseOutputDirectory:
   outputUriPrefix: ${OUTPUT}
@@ -62,4 +76,4 @@ echo
 echo "Submitted. Follow it with:"
 echo "  gcloud ai custom-jobs list --project=${PROJECT} --region=${REGION} --limit=1"
 echo "  gcloud ai custom-jobs stream-logs JOB_ID --project=${PROJECT} --region=${REGION}"
-echo "Outputs: ${OUTPUT}/model/  (model.joblib, metrics.json, run_info.json)"
+echo "Outputs: ${OUTPUT}/model/  (model.joblib, metrics.json, errors.csv, run_info.json)"
