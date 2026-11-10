@@ -195,3 +195,131 @@ by experiment name, with every setting, the DVC data version, git commit, second
   timing is estimated across the gap.
 - Loudness (dB) depends on the microphone: compare within a recording, not between users.
 - The model runs on CPU, which is slow for long recordings.
+
+## 10. Deploying audio (Cloud Run)
+
+The audio service runs on Cloud Run as a **private** service. The image contains the Whisper and
+alignment models (downloaded at build time, so a cold start downloads nothing) and a copy of
+`templates/01_audio_features.schema.json`.
+
+### Request and response
+
+```
+POST /analyze   {"session_id": "abc123", "media_uri": "gs://<BUCKET>/sessions/abc123/raw.webm"}
+```
+
+- `media_uri` is a `gs://` object (cloud) or a local path (Docker Compose, local runs).
+  The old field name `media_path` is still accepted.
+- Returns the audio-feature JSON (`templates/01_audio_features.schema.json`).
+- `422` = bad input (missing field, file or object not found, no audio stream); `500` = a stage
+  failed. The error body names the stage: `{"detail": {"error": "...", "stage": "s1_transcribe"}}`.
+
+### One-time setup
+
+1. `gcloud auth login`, then `gcloud config set project <PROJECT>`.
+2. An Artifact Registry repo `<REPO>` in `<REGION>`.
+3. A service account for audio, `<AUDIO_SA>`, with **Storage Object Viewer** on `gs://<BUCKET>`.
+4. api-service's service account needs the **Cloud Run Invoker** role on the audio service.
+
+### Deploy and redeploy
+
+From the repo root:
+
+```bash
+PROJECT=<PROJECT> REGION=<REGION> REPO=<REPO> SA=<AUDIO_SA> \
+INVOKER_SA=<API_SERVICE_SA> bash src/audio/deploy.sh
+```
+
+The script copies the schema into the build folder, builds the image with Cloud Build (tagged with
+the git commit), and runs `gcloud run deploy`. **Redeploy = run the same command again** after
+merging a change. To roll back, list revisions with `gcloud run revisions list --service
+audio-service --region <REGION>` and route traffic to an earlier one with `gcloud run services
+update-traffic audio-service --to-revisions=<REVISION>=100 --region <REGION>`.
+
+### Settings and why
+
+| Setting | Value | Why |
+|---|---|---|
+| Memory / CPU | `4Gi` / `2` | Starting point for the `base` model; adjust from the measured numbers (model size comparison in `eval/EXPERIMENTS.md`). |
+| Concurrency | `1` | One answer at a time: each request runs the models on the CPU. |
+| Timeout | `900` s | Long enough for a long answer on CPU. |
+| Min instances | `0` | Scales to zero, so it costs nothing when idle. Cold starts are fast because the models are baked in. |
+| Access | private | `--no-allow-unauthenticated`; only api-service's service account may call it. |
+
+### Test the deployed service
+
+```bash
+URL=$(gcloud run services describe audio-service --region <REGION> --format='value(status.url)')
+TOKEN=$(gcloud auth print-identity-token)
+curl -H "Authorization: Bearer $TOKEN" $URL/health
+curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"session_id":"cloud1","media_uri":"gs://<BUCKET>/sessions/cloud1/raw.webm"}'
+```
+
+### Limitations of the deployment
+
+- Session files are written under `/tmp/sessions` and are not deleted after a request. Cloud Run's
+  filesystem is held in memory, so a long-lived instance accumulates them. Next step: delete the
+  session folder after responding.
+- Requests are synchronous: the caller waits for the whole answer to be processed.
+
+## 11. Monitoring
+
+Every pipeline stage writes **one JSON line to stdout**, and Cloud Logging turns each into a
+structured log entry.
+
+```json
+{"severity": "INFO", "session_id": "abc123", "service": "audio", "stage": "s1_transcribe",
+ "duration_ms": 4237, "status": "ok", "error": null}
+```
+
+| Field | Meaning |
+|---|---|
+| `severity` | `INFO` for a finished stage, `ERROR` for a failed one |
+| `session_id` | The id from the request, so one answer can be followed across stages (and services) |
+| `service` | Always `audio` |
+| `stage` | `s0_prep`, `s1_transcribe`, `s2_timing`, `s4_fillers`, `s3_prosody`, `s5_confidence`, `s6_assemble`, `s6_write` |
+| `duration_ms` | Time spent in that stage |
+| `status` | `ok` or `error` |
+| `error` | `null`, or `ExceptionType: message` |
+
+Other lines (library messages and the `INFO app.pipeline: ...` lines) are plain text. They appear
+in Cloud Logging as text entries and cannot be filtered by field. If prosody fails, the request
+still succeeds (the JSON carries a `PROSODY_UNAVAILABLE` warning); the failure is logged as a
+`s3_prosody` line with `status: error`.
+
+### Open the logs
+
+Console: **Logging → Logs Explorer**, paste a query below. Command line:
+`gcloud logging read '<QUERY>' --limit 20 --project <PROJECT>`.
+
+| To find | Query |
+|---|---|
+| All audio logs | `resource.type="cloud_run_revision" resource.labels.service_name="audio-service"` |
+| One session | add `jsonPayload.session_id="<SESSION_ID>"` |
+| One session across every service | `jsonPayload.session_id="<SESSION_ID>"` (works for services that use the same log format) |
+| Errors | add `severity>=ERROR` |
+| Failed stage | add `jsonPayload.status="error" jsonPayload.stage="s1_transcribe"` |
+| Slow stages | add `jsonPayload.duration_ms>5000` |
+
+### What to expect
+
+On a laptop CPU, a 26 s answer took about 4 to 5 s in total; almost all of it is `s1_transcribe`,
+and every other stage took under 0.2 s. Cloud Run numbers: <FILL FROM THE DEPLOYED SERVICE>.
+
+Dashboard: <LINK OR "see the team dashboard">.
+
+## 12. Changes since MS2 (audio)
+
+- **Cloud input.** `POST /analyze` takes `media_uri`: a `gs://` object (downloaded in `s0_prep`) or
+  a local path. `media_path` still works.
+- **Models baked into the image.** The Whisper and alignment models are downloaded at build time,
+  so a cold start downloads nothing.
+- **Cloud Run ready.** The container listens on `$PORT`, writes under `/tmp/sessions`
+  (`SESSIONS_DIR`), and is deployed with `src/audio/deploy.sh`.
+- **Structured logs.** One JSON line per stage (`session_id`, `service`, `stage`, `duration_ms`,
+  `status`, `error`); `s6_assemble` is split into `s6_assemble` and `s6_write`.
+- **Docker built with uv.** The image installs from `pyproject.toml` / `uv.lock` (CPU-only torch).
+- **Errors.** A missing `gs://` object is a `422`, like a missing local file.
+- **Tests.** New: `tests/test_media_uri.py` and `tests/test_cloud_input_and_logs.py` (request
+  fields, `gs://` download with a fake client, log format).
