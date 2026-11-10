@@ -166,7 +166,7 @@ async def companies():
 async def company_catalog():
     try:
         url = f"{RAG_URL}/v1/companies"
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=30) as client:
             r = await client.get(url, headers=await auth_headers(url))
             r.raise_for_status()
             return r.json()
