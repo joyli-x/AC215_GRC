@@ -118,8 +118,8 @@ comparison will be repeated on the larger labelled set.
 
 ## Next iteration
 
-1. **More data:** record and label about 10 more clips (different speakers, microphones, more
-   discourse markers), and hand-mark pauses so pause precision/recall can be measured.
+1. **More data:** 7 new recordings are versioned in DVC (`data@4b57aacd`, 15 files); next we label
+   them (transcript, fillers, pauses) and re-run both experiments on the larger set.
 2. **Repeat the model-size comparison** on the larger set, and try whether a stronger
    disfluency prompt recovers `small.en`'s filler recall.
 3. **Filler recall:** inspect the misses in `per_clip.csv`. If recall stays low, try a dedicated
