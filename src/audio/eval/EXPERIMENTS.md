@@ -109,6 +109,10 @@ comparison will be repeated on the larger labelled set.
 
 ## Known limitations
 
+- **Technical terms can be misheard with a good alignment score.** "k-nearest neighbor" was
+  transcribed as "Kenya's neighbor" (alignment score 0.61, above the 0.5 flag), so it was not
+  marked as uncertain. Planned fix: give Whisper the job description's technical terms as context
+  for each answer, and flag words using Whisper's own confidence as well as alignment.
 - Filler detection only finds fillers Whisper keeps in the transcript; recall is 0.73 even with
   the prompt.
 - `score` is the alignment model's match score, not transcription confidence.
