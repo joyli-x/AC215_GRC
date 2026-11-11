@@ -1,0 +1,206 @@
+{
+  "schema_version": "1.0.0",
+  "session_id": "umms",
+  "duration_s": 14.49,
+  "transcript": "Um, my favorite class, um, is, um, Machine Learning Operations because, um, Pablo is my favorite professor.",
+  "words": [
+    {
+      "word": "Um,",
+      "start": 0.69,
+      "end": 0.85,
+      "score": 0.908,
+      "interpolated": false
+    },
+    {
+      "word": "my",
+      "start": 1.171,
+      "end": 1.331,
+      "score": 0.984,
+      "interpolated": false
+    },
+    {
+      "word": "favorite",
+      "start": 1.391,
+      "end": 1.731,
+      "score": 0.866,
+      "interpolated": false
+    },
+    {
+      "word": "class,",
+      "start": 1.791,
+      "end": 2.432,
+      "score": 0.851,
+      "interpolated": false
+    },
+    {
+      "word": "um,",
+      "start": 2.812,
+      "end": 3.012,
+      "score": 0.863,
+      "interpolated": false
+    },
+    {
+      "word": "is,",
+      "start": 3.713,
+      "end": 3.973,
+      "score": 0.876,
+      "interpolated": false
+    },
+    {
+      "word": "um,",
+      "start": 3.993,
+      "end": 4.053,
+      "score": 0.333,
+      "interpolated": false
+    },
+    {
+      "word": "Machine",
+      "start": 8.257,
+      "end": 8.638,
+      "score": 0.849,
+      "interpolated": false
+    },
+    {
+      "word": "Learning",
+      "start": 8.658,
+      "end": 8.938,
+      "score": 0.772,
+      "interpolated": false
+    },
+    {
+      "word": "Operations",
+      "start": 9.018,
+      "end": 9.859,
+      "score": 0.776,
+      "interpolated": false
+    },
+    {
+      "word": "because,",
+      "start": 10.099,
+      "end": 10.82,
+      "score": 0.821,
+      "interpolated": false
+    },
+    {
+      "word": "um,",
+      "start": 11.38,
+      "end": 11.581,
+      "score": 0.773,
+      "interpolated": false
+    },
+    {
+      "word": "Pablo",
+      "start": 12.161,
+      "end": 12.622,
+      "score": 0.757,
+      "interpolated": false
+    },
+    {
+      "word": "is",
+      "start": 12.682,
+      "end": 12.782,
+      "score": 0.751,
+      "interpolated": false
+    },
+    {
+      "word": "my",
+      "start": 12.822,
+      "end": 12.982,
+      "score": 0.853,
+      "interpolated": false
+    },
+    {
+      "word": "favorite",
+      "start": 13.062,
+      "end": 13.442,
+      "score": 0.827,
+      "interpolated": false
+    },
+    {
+      "word": "professor.",
+      "start": 13.462,
+      "end": 14.003,
+      "score": 0.867,
+      "interpolated": false
+    }
+  ],
+  "metrics": {
+    "speech_start_s": 0.69,
+    "speech_end_s": 14.003,
+    "speaking_duration_s": 6.567,
+    "rate_mode": "articulation",
+    "speaking_rate_wpm": 155.322,
+    "pauses": [
+      {
+        "start": 0.85,
+        "end": 1.171,
+        "duration": 0.321,
+        "long": false
+      },
+      {
+        "start": 2.432,
+        "end": 2.812,
+        "duration": 0.38,
+        "long": false
+      },
+      {
+        "start": 3.012,
+        "end": 3.713,
+        "duration": 0.701,
+        "long": false
+      },
+      {
+        "start": 4.053,
+        "end": 8.257,
+        "duration": 4.204,
+        "long": true
+      },
+      {
+        "start": 10.82,
+        "end": 11.38,
+        "duration": 0.56,
+        "long": false
+      },
+      {
+        "start": 11.581,
+        "end": 12.161,
+        "duration": 0.58,
+        "long": false
+      }
+    ],
+    "pause_count": 6,
+    "long_pause_count": 1,
+    "pitch_mean_hz": 187.878,
+    "pitch_std_semitones": 4.21,
+    "energy_mean_db": 61.474,
+    "filler_words": [
+      {
+        "text": "Um,",
+        "start": 0.69,
+        "end": 0.85,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "um,",
+        "start": 2.812,
+        "end": 3.012,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "um,",
+        "start": 3.993,
+        "end": 4.053,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "um,",
+        "start": 11.38,
+        "end": 11.581,
+        "kind": "filled_pause"
+      }
+    ],
+    "filler_count": 4
+  },
+  "low_confidence_segments": [],
+  "warnings": []
+}

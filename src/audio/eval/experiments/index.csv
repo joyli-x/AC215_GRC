@@ -1,3 +1,5 @@
 run_id,name,description,aligned_dir,asr_model,initial_prompt,overrides,dataset_version,git_commit,n_clips,n_failed,wer,pause_precision,pause_recall,filler_precision,filler_recall,mean_wpm
 2026-10-20_171837_prompt,prompt,"base, disfluency prompt (what the service runs)",src/audio/eval/aligned/base_prompt,base,True,,data@d75ab114,2fd874e6+dirty,2,0,0.1525,,,0.8889,0.7273,141.5
 2026-10-20_171837_noprompt,noprompt,"base, no prompt",src/audio/eval/aligned/base_noprompt,base,False,,data@d75ab114,2fd874e6+dirty,2,0,0.2712,,,,0.0,119.8
+2026-11-09_140701_base,base,,src/audio/eval/aligned/base_prompt,base,True,,data@d75ab114,43323dc7+dirty,2,0,0.1525,,,0.8889,0.7273,141.5
+2026-11-09_140708_smallen,smallen,,src/audio/eval/aligned/smallen_prompt,small.en,True,,data@d75ab114,43323dc7+dirty,2,0,0.1356,,,0.8,0.3636,145.7

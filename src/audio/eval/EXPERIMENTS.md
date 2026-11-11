@@ -2,8 +2,10 @@
 
 The machine-written log is `experiments/index.csv` (one row per run), with full details in
 `experiments/{run_id}/`: settings, library versions, git commit, DVC data version, per-clip
-scores and every prediction. This page is the human summary: what we tried, what we found, and
-what we'll do next.
+scores and every prediction. Since MS3, every run is also tracked in Weights & Biases (team
+`benzyl`, project `grc-audio`, logged with `experiments.py run --wandb` or `sync`), with its
+settings, data version, git commit, seconds per clip and peak memory. This page is the human
+summary: what we tried, what we found, and what we'll do next.
 
 ## Baseline model
 
@@ -27,7 +29,7 @@ Python 3.12.14. All packages are pinned in `src/audio/uv.lock`; each run's exact
 | Whisper model size | `base` | `WHISPER_MODEL` env var; `asr_dump.py --model` |
 | Disfluency prompt | `"Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, yeah."` | `app/stages/s1_transcribe.py` (`INITIAL_PROMPT`); `asr_dump.py --no-prompt` turns it off |
 | Batch size / compute type | 8 / `int8` (CPU) | `s1_transcribe.py`, `asr_dump.py` |
-| `pause_min_s` / `long_pause_s` | 0.3 s / 3.0 s | `app/config.py` |
+| `pause_min_s` / `long_pause_s` | 0.3 s / 1.5 s | `app/config.py` |
 | `rate_mode` | articulation (pauses excluded, so thinking time is not penalised) | `app/config.py` |
 | `min_words_for_rate` | 5 | `app/config.py` |
 | Filler rules | um/uh/er/hm always; "like", "basically" only next to a comma; "so", "well" only at a clause start with a comma; "you know", "I mean" always | `app/stages/s4_fillers.py` |
@@ -77,6 +79,34 @@ Runtime on CPU: about 2–4 s per clip with the model loaded. Audio offsets meas
 **Caveat:** two clips and 59 reference words is a small sample. These results show direction,
 not final accuracy.
 
+### Run 2: model size, `base` vs `small.en` (2026-11-09, MS3)
+
+Question: is the larger English-only model worth it? Same clips, same disfluency prompt, same
+scoring; only the Whisper model differs. Both runs are in W&B (`benzyl/grc-audio`).
+
+| Run | Model | WER | Filler precision | Filler recall | Mean WPM | Seconds per clip | Peak memory |
+|---|---|---|---|---|---|---|---|
+| `2026-11-09_140701_base` | `base` (service setting) | 0.153 | **0.89** (8 of 9) | **0.73** (8 of 11) | 141.5 | **1.52** | 2,153 MB |
+| `2026-11-09_140708_smallen` | `small.en` | **0.136** | 0.80 (4 of 5) | 0.36 (4 of 11) | 145.7 | 2.42 | 2,173 MB |
+
+**Findings**
+
+- `small.en` gets slightly more words right (about one fewer error in 59 words) but finds **half
+  as many fillers**: it cleans up disfluencies more aggressively, and the prompt doesn't hold it
+  back as well.
+- It is about **1.6× slower** on CPU.
+- Peak memory is almost the same (about 2.2 GB). It is measured for the whole process, which is
+  dominated by parts both runs share (torch, the alignment model, voice-activity detection), so
+  model size barely moves it. The audio Cloud Run service is sized at 4 GiB for headroom.
+- **Reproducibility check:** the new `base` run reproduces Run 1 exactly (same WER, precision,
+  recall and WPM) from the same data version.
+
+**Decision:** keep `base`. Filler detection is the feature that depends most on transcription,
+and `base` is better at it, faster and cheaper to run.
+
+**Caveat:** 11 fillers in 2 clips; a 4-versus-8 difference could shift with more data, so this
+comparison will be repeated on the larger labelled set.
+
 ## Known limitations
 
 - Filler detection only finds fillers Whisper keeps in the transcript; recall is 0.73 even with
@@ -88,10 +118,10 @@ not final accuracy.
 
 ## Next iteration
 
-1. **More data:** record and label about 10 more clips (different speakers, microphones, more
-   discourse markers), and hand-mark pauses so pause precision/recall can be measured.
-2. **Model size:** compare `base` vs `small.en` on WER, filler recall and runtime
-   (`asr_dump.py --model small.en`), to decide whether the slower model is worth it.
+1. **More data:** 7 new recordings are versioned in DVC (`data@4b57aacd`, 15 files); next we label
+   them (transcript, fillers, pauses) and re-run both experiments on the larger set.
+2. **Repeat the model-size comparison** on the larger set, and try whether a stronger
+   disfluency prompt recovers `small.en`'s filler recall.
 3. **Filler recall:** inspect the misses in `per_clip.csv`. If recall stays low, try a dedicated
    disfluency detector or acoustic filled-pause detection instead of transcript keywords.
 4. **Rule tuning:** test whether the comma rules for "like" / "so" / "well" cost recall
