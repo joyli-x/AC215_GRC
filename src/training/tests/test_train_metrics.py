@@ -71,3 +71,12 @@ def test_balanced_run_trains_for_every_model_type(tmp_path):
                        model={"type": model, "params": {"max_iter": 300} if model != "random_forest" else {}})
         out = train.run(cfg, "demo", str(tmp_path / model), use_wandb="off", workdir=tmp_path / f"w_{model}")
         assert out["metrics"]["cv"]["model"]["balanced_accuracy_mean"] > 0.9
+
+
+def test_cv_per_target_covers_every_frame_once(tmp_path):
+    m = train.run(demo_cfg(tmp_path), "demo", str(tmp_path / "out"), use_wandb="off",
+                  workdir=tmp_path / "w")["metrics"]["cv"]
+    total = sum(f["n"] for f in m["folds"])
+    assert sum(r["n"] for r in m["per_target"]) == total               # each frame once, across all folds
+    assert sum(r["n"] for r in m["per_person_target"]) == total
+    assert {"person", "target", "model_accuracy", "baseline_accuracy"} <= set(m["per_person_target"][0])

@@ -13,7 +13,8 @@ What a run produces (in --output-dir, local or gs://):
     model.joblib     the fitted scikit-learn pipeline
     metrics.json     model and baseline metrics on the held-out test set: overall,
                      confusion matrices, per person, per target, and (cv:
-                     leave_one_group_out) the same comparison across every held-out person
+                     leave_one_group_out) the same comparison across every held-out person,
+                     including per target and per person x target over all folds
     errors.csv       the model's most confident mistakes on the test set, to look up in the video
     run_info.json    resolved config, data hash, row counts, git commit, versions
 
@@ -207,15 +208,17 @@ def confusion(y_true, y_pred) -> dict:
     return {"tp": int(tp), "fp": int(fp), "fn": int(fn), "tn": int(tn)}
 
 
-def breakdown(test: pd.DataFrame, label: str, y_pred, base, by: str) -> list[dict]:
-    """Model vs baseline for each value of `by` (a person, or a scripted target)."""
-    if by not in test.columns:
+def breakdown(test: pd.DataFrame, label: str, y_pred, base, by: str | list[str]) -> list[dict]:
+    """Model vs baseline for each value of `by` (a person, a scripted target, or both)."""
+    cols = [by] if isinstance(by, str) else list(by)
+    if any(c not in test.columns for c in cols):
         return []
     rows = []
     y_pred = np.asarray(y_pred)
-    for value, idx in test.groupby(by).indices.items():
+    for value, idx in test.groupby(cols if len(cols) > 1 else cols[0]).indices.items():
         y = test[label].to_numpy()[idx]
-        row = {by: value, "n": len(idx), "share_on_camera": round(float(y.mean()), 3),
+        keys = dict(zip(cols, value if isinstance(value, tuple) else (value,)))
+        row = {**keys, "n": len(idx), "share_on_camera": round(float(y.mean()), 3),
                "model_accuracy": round(float(accuracy_score(y, y_pred[idx])), 4)}
         if base is not None:
             row["baseline_accuracy"] = round(float(accuracy_score(y, base[idx])), 4)
@@ -266,18 +269,21 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
     group, label, features = cfg.get("group"), cfg["label"], list(cfg["features"])
     if cfg.get("cv") != "leave_one_group_out" or not group or df[group].nunique() < 3:
         return None
-    folds = []
+    folds, held_out, oof_model, oof_base = [], [], [], []
     for train_idx, test_idx in LeaveOneGroupOut().split(df, groups=df[group]):
         train, test = df.iloc[train_idx], df.iloc[test_idx]
         if train[label].nunique() < 2:
             continue
         model = fit_model(cfg, train)
-        fold = {group: str(test[group].iloc[0]), "n": len(test),
-                "model": score(test[label], model.predict(test[features]))}
+        pred = model.predict(test[features])
+        fold = {group: str(test[group].iloc[0]), "n": len(test), "model": score(test[label], pred)}
         base = baseline_predict(test, cfg)
         if base is not None:
             fold["baseline"] = score(test[label], base)
+            oof_base.append(base)
         folds.append(fold)
+        held_out.append(test)
+        oof_model.append(pred)
 
     def summarize(key: str) -> dict:
         out = {}
@@ -291,6 +297,14 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
     result = {"folds": folds, "model": summarize("model")}
     if any("baseline" in f for f in folds):
         result["baseline"] = summarize("baseline")
+    # Every frame predicted once, by a model that never saw that person ("out-of-fold"):
+    # per-target results over all people, and per person and target.
+    if held_out and "target" in df.columns:
+        oof = pd.concat(held_out, ignore_index=True)
+        pred = np.concatenate(oof_model)
+        base = np.concatenate(oof_base) if len(oof_base) == len(held_out) else None
+        result["per_target"] = breakdown(oof, label, pred, base, "target")
+        result["per_person_target"] = breakdown(oof, label, pred, base, [group, "target"])
     return result
 
 
@@ -347,6 +361,7 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
     cm_rows = [{"who": who, **cm} for who, cm in (metrics.get("confusion") or {}).items()]
     tables = {"confusion": cm_rows, "per_person": metrics.get("per_person"),
               "per_target": metrics.get("per_target"),
+              "cv_per_target": cv.get("per_target"), "cv_per_person_target": cv.get("per_person_target"),
               "cv_folds": [{"person": f.get(cfg.get("group")), "n": f["n"],
                             **{f"model_{k}": v for k, v in f["model"].items()},
                             **{f"baseline_{k}": v for k, v in (f.get("baseline") or {}).items()}}
