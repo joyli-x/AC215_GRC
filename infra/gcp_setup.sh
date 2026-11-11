@@ -10,8 +10,8 @@ AR_REPO="${AR_REPO:-grc}"                                   # images: $REGION-do
 SESSIONS_BUCKET="${SESSIONS_BUCKET:-ac215-grc-sessions}"   # gs://.../sessions/<session_id>/raw.webm + result.json
 ML_BUCKET="${ML_BUCKET:-ac215-grc-ml}"                     # training data, models, pipeline root, published question bank
 BUDGET_USD="${BUDGET_USD:-40}"
-# Teammates who may deploy services and submit Vertex AI jobs (Kefan: add your Google account here).
-TEAM=(elizabethijiang@gmail.com ehzhang@berkeley.edu sicjoyli@gmail.com)
+# Teammates who may deploy services and submit Vertex AI jobs.
+TEAM=(elizabethijiang@gmail.com ehzhang@berkeley.edu sicjoyli@gmail.com kefan_gu@g.harvard.edu ejiang@g.harvard.edu elainezhang@g.harvard.edu)
 
 gcloud config set project "$PROJECT" >/dev/null
 
