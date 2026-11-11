@@ -1,0 +1,30 @@
+# Gaze classifier on calibrated features: angles measured relative to each person's own
+# "looking at the camera" (their clip's first camera look). Needs a table built with
+#   make_gaze_table.py --calibrate
+# Train gaze.yaml on the SAME table, so raw and calibrated are scored on the same frames.
+# The baseline here is the same 12/15 rule applied to the calibrated angles.
+# Features come from visual's v2 stage (evaluate.parquet); labels from the recording script.
+name: gaze-calibrated
+data: gs://BUCKET/training/gaze/gaze_frames.csv   # replace BUCKET, or pass --data
+label: on_camera_label
+group: person            # hold out whole people, so test frames are from someone the model never saw
+test_size: 0.25          # share of people held out (or list them in test_groups)
+seed: 42
+cv: leave_one_group_out   # also report the comparison with each person held out in turn
+filter:
+  usable: true           # only frames where visual found a usable face
+abs_features: [rel_yaw, rel_pitch, rel_eye_yaw, rel_eye_pitch, rel_gaze_yaw_err, rel_gaze_pitch_err]
+features: [rel_yaw, rel_pitch, rel_eye_yaw, rel_eye_pitch, rel_gaze_yaw_err, rel_gaze_pitch_err,
+           abs_rel_yaw, abs_rel_pitch, abs_rel_eye_yaw, abs_rel_eye_pitch,
+           abs_rel_gaze_yaw_err, abs_rel_gaze_pitch_err, face_cx, face_cy]
+model:
+  type: logistic_regression   # or random_forest, mlp
+  params: {C: 1.0, max_iter: 1000, class_weight: balanced}   # ~1/3 of frames are on camera
+  # mlp example:  type: mlp
+  #               params: {hidden_layer_sizes: [32, 16], alpha: 0.001, max_iter: 2000, early_stopping: true}
+baseline:                # the current 12/15 rule, centred on each person instead of on zero
+  type: threshold
+  rules: {rel_gaze_yaw_err: 12.0, rel_gaze_pitch_err: 15.0}
+wandb:
+  project: grc-training
+  tags: [gaze, visual, calibrated]

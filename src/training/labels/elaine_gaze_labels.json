@@ -1,0 +1,166 @@
+{
+ "person": "elaine",
+ "source": "call-out times from the transcript's word timestamps (make_gaze_labels.py)",
+ "label_rule": "on_camera is true for targets ['camera']",
+ "clips": [
+  {
+   "file": "elaine_clip_1.mp4",
+   "segments": [
+    {
+     "start": 1.71,
+     "end": 7.97,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 8.65,
+     "end": 12.87,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 13.63,
+     "end": 18.03,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 18.75,
+     "end": 24.07,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 24.79,
+     "end": 31.79,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 32.8,
+     "end": 39.8,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 41.49,
+     "end": 48.49,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 52.66,
+     "end": 57.66,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "elaine_clip_2.mp4",
+   "segments": [
+    {
+     "start": 1.49,
+     "end": 7.3,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 7.94,
+     "end": 14.82,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 15.48,
+     "end": 21.39,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 22.01,
+     "end": 28.71,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 29.23,
+     "end": 34.71,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 35.07,
+     "end": 42.07,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 46.88,
+     "end": 53.88,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 57.93,
+     "end": 62.93,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "elaine_clip_3.mp4",
+   "segments": [
+    {
+     "start": 1.15,
+     "end": 6.91,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 7.61,
+     "end": 12.32,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 12.96,
+     "end": 19.74,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 20.4,
+     "end": 25.23,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 25.81,
+     "end": 31.67,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+    "start": 32.4, 
+    "end": 43.0, 
+    "target": "desk_note", 
+    "on_camera": false
+    },
+    {
+    "start": 45, 
+    "end": 60.8, 
+    "target": "screen_script", 
+    "on_camera": false
+    },
+    {
+    "start": 61.6, 
+    "end": 66.0, 
+    "target": "camera", 
+    "on_camera": true
+    }
+   ]
+  }
+ ]
+}

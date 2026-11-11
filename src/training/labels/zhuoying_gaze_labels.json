@@ -1,0 +1,124 @@
+{
+ "person": "zhuoying",
+ "source": "call-out times from the transcript's word timestamps (make_gaze_labels.py)",
+ "label_rule": "on_camera is true for targets ['camera']",
+ "clips": [
+  {
+   "file": "zhuoying_clip_1.mp4",
+   "segments": [
+    {
+     "start": 41.75,
+     "end": 44.87,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 45.67,
+     "end": 48.87,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 49.65,
+     "end": 52.12,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 53.0,
+     "end": 55.58,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 56.41,
+     "end": 59.15,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 59.99,
+     "end": 64.99,
+     "target": "desk_note",
+     "on_camera": false
+    }
+   ]
+  },
+  {
+   "file": "zhuoying_clip_2.mp4",
+   "segments": [
+    {
+     "start": 48.02,
+     "end": 53.49,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 54.27,
+     "end": 57.13,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 57.87,
+     "end": 60.3,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 61.16,
+     "end": 63.9,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 64.66,
+     "end": 69.66,
+     "target": "desk_note",
+     "on_camera": false
+    }
+   ]
+  },
+  {
+   "file": "zhuoying_clip_3.mp4",
+   "segments": [
+    {
+     "start": 49.82,
+     "end": 52.62,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 53.46,
+     "end": 55.96,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 56.78,
+     "end": 59.27,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 59.88,
+     "end": 62.59,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 63.33,
+     "end": 65.88,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 66.62,
+     "end": 71.62,
+     "target": "desk_note",
+     "on_camera": false
+    }
+   ]
+  }
+ ]
+}

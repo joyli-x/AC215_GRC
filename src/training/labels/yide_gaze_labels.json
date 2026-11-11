@@ -1,0 +1,161 @@
+{
+ "person": "yide",
+ "recorded": "2026-11-06",
+ "source": "Zoom local recording, 1280x720 25 fps; call-out times from Zoom's caption file (.vtt), accurate to about 0.5 s",
+ "label_rule": "on_camera is true only while looking into the webcam; the spoken answer was read from the script on screen, so it is labelled screen_script (not on camera). No desk note was used.",
+ "clips": [
+  {
+   "file": "yide_01_learn_fast_laptopmic.mp4",
+   "duration_s": 130.5,
+   "segments": [
+    {
+     "start": 0.0,
+     "end": 105.25,
+     "target": "screen_script",
+     "on_camera": false,
+     "note": "answering while reading the script from the screen"
+    },
+    {
+     "start": 105.25,
+     "end": 109.73,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 109.73,
+     "end": 114.05,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 114.05,
+     "end": 118.24,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 118.24,
+     "end": 122.77,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 122.77,
+     "end": 125.83,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 125.83,
+     "end": 130.5,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "yide_02_surprising_result_room2.mp4",
+   "duration_s": 156.4,
+   "segments": [
+    {
+     "start": 0.0,
+     "end": 139.45,
+     "target": "screen_script",
+     "on_camera": false,
+     "note": "answering while reading the script from the screen"
+    },
+    {
+     "start": 139.45,
+     "end": 141.74,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 141.74,
+     "end": 144.94,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 144.94,
+     "end": 148.13,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 148.13,
+     "end": 151.16,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 151.16,
+     "end": 153.23,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 153.23,
+     "end": 156.4,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "yide_03_project_walkthrough_room3.mp4",
+   "duration_s": 128.3,
+   "segments": [
+    {
+     "start": 0.0,
+     "end": 106.77,
+     "target": "screen_script",
+     "on_camera": false,
+     "note": "answering while reading the script from the screen"
+    },
+    {
+     "start": 106.77,
+     "end": 108.45,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 108.45,
+     "end": 113.99,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 113.99,
+     "end": 115.02,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 115.02,
+     "end": 116.91,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 116.91,
+     "end": 118.91,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 118.91,
+     "end": 125.66,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 125.66,
+     "end": 128.3,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  }
+ ]
+}

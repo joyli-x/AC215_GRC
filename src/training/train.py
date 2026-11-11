@@ -41,7 +41,7 @@ import pandas as pd
 import yaml
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precision_score, recall_score,
+from sklearn.metrics import (accuracy_score, balanced_accuracy_score, confusion_matrix, f1_score, precision_score, recall_score,
                              roc_auc_score)
 from sklearn.model_selection import GroupShuffleSplit, LeaveOneGroupOut, train_test_split
 from sklearn.neural_network import MLPClassifier
@@ -167,6 +167,9 @@ def build_model(cfg: dict):
 def score(y_true, y_pred, y_prob=None) -> dict:
     m = {
         "accuracy": accuracy_score(y_true, y_pred),
+        # mean of on-camera recall and off-camera recall: unlike accuracy and F1, not dominated by
+        # whichever class (e.g. long stretches of reading) makes up most of the frames
+        "balanced_accuracy": balanced_accuracy_score(y_true, y_pred) if len(set(y_true)) == 2 else float("nan"),
         "precision": precision_score(y_true, y_pred, zero_division=0),
         "recall": recall_score(y_true, y_pred, zero_division=0),
         "f1": f1_score(y_true, y_pred, zero_division=0),
@@ -256,8 +259,8 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
 
     def summarize(key: str) -> dict:
         out = {}
-        for metric in ("accuracy", "precision", "recall", "f1"):
-            vals = [f[key][metric] for f in folds if key in f]
+        for metric in ("accuracy", "balanced_accuracy", "precision", "recall", "f1"):
+            vals = [f[key][metric] for f in folds if key in f and not np.isnan(f[key][metric])]
             if vals:
                 out[f"{metric}_mean"] = round(float(np.mean(vals)), 4)
                 out[f"{metric}_std"] = round(float(np.std(vals)), 4)
