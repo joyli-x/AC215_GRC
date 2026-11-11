@@ -133,7 +133,7 @@ services:
       - path: .env
         required: false
     environment:
-      - GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT:-final215}
+      - GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT:-ac215-peter}
       - GOOGLE_CLOUD_LOCATION=${GOOGLE_CLOUD_LOCATION:-global}
       - GOOGLE_APPLICATION_CREDENTIALS=/secrets/${GCP_KEY_FILE:-interview-rag-sa.json}
       - CHROMA_HOST=chromadb

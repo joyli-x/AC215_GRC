@@ -1,0 +1,249 @@
+{
+  "mode": "live",
+  "live_model_calls": true,
+  "quality_metrics_available": true,
+  "notice": "Offline seed vectors and deterministic ordering test mechanics only; they do not measure semantic retrieval or LLM quality.",
+  "bank_version": {
+    "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+    "beatview_count": 587,
+    "beatview_role_candidates": 72,
+    "company_catalog_version": "company-practice-v1",
+    "company_question_counts": {
+      "amazon": 15,
+      "google": 15,
+      "microsoft": 15
+    },
+    "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+    "division50_count": 26,
+    "division50_role_candidates": 13,
+    "embedding_created_count": 0,
+    "embedding_dimension": 768,
+    "embedding_model": "gemini-embedding-001",
+    "embedding_reused_count": 1000,
+    "question_count": 1000,
+    "questions_are_llm_generated": false,
+    "roles_in_bank": 81,
+    "source_distribution": {
+      "beatview_role_csv": 587,
+      "division50_role_kit": 26,
+      "ucb_original": 387
+    },
+    "ucb_original_count": 387,
+    "version": "questions-v2"
+  },
+  "bank_sha256": "c38d0a004ecb13e3bac5b1fcdb9648a6bcef5daf3a7c26441e8526a74e7cffbb",
+  "baseline_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+  "cases_sha256": "d3ff899533d3b667e9eeb889b61a0b1e8a0901c89829a5b06ea5de6f9d754ac6",
+  "git_commit": "3399c8ea32dc3f1f2468faea2adfeb28be57ecbe",
+  "source_image": null,
+  "models": {
+    "generation": "gemini-3.8-flash",
+    "embedding": "gemini-embedding-001"
+  },
+  "metrics": {
+    "case_count": 10,
+    "policy_pass_rate": 0.8
+  },
+  "results": [
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": null,
+      "passed": false,
+      "question_ids": [
+        "beatview_bb9b2afff20f",
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "ucb_45f33003fe46"
+      ],
+      "role_gate_pass": false,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 0.8571428571428571,
+      "duration_ms": 43373,
+      "coverage_summary": "The 4 questions cover core backend competencies: high-scale API engineering and operational reliability, incident management and ownership, code quality and engineering collaboration, and cross-functional team execution, aligning with key profile anchors."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "amazon",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "ucb_01fa0e13613e",
+        "ucb_4ad7a4de5661"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 0.8571428571428571,
+      "duration_ms": 39924,
+      "coverage_summary": "The selected set covers two core Amazon leadership competencies (Dive Deep and Ownership) alongside two backend role-specific behavioral questions assessing incident handling and high-scale API debugging, with direct anchors to the candidate's resume achievements."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "google",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_edeb6c4bdeee",
+        "ucb_0eef80b28c98",
+        "ucb_4ad7a4de5661"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 36926,
+      "coverage_summary": "The selected interview set balances core backend technical competencies with Google-aligned behavioral expectations. It covers system architecture and trade-offs, incident management and recovery, cross-functional collaboration, and evidence-based problem solving, while probing three distinct resume anchors."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "microsoft",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "ucb_0eef80b28c98",
+        "ucb_84cb880cc039"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 0.8571428571428571,
+      "duration_ms": 33074,
+      "coverage_summary": "The selected set balances role-specific backend depth (scaling challenges and incident management) with two Microsoft-tagged behavioral competencies (Growth Mindset and Collaboration), while grounding discussions in key resume anchors."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": null,
+      "passed": false,
+      "question_ids": [
+        "beatview_2e53f4654c0e",
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_425af25b5aae"
+      ],
+      "role_gate_pass": false,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 34956,
+      "coverage_summary": "The selected set spans four core competencies required for the Data Scientist role: business problem formulation (beatview_3c2614c2cfc3), experimentation and statistics (beatview_a44faecd7936), data cleaning and preparation (beatview_2e53f4654c0e), and cross-functional collaboration (ucb_425af25b5aae). It prioritizes past-behavioral evidence and resume deep dives, avoids hypotheticals, leverages two concrete resume anchors, and limits generic UCB questions to one to cover stakeholder alignment."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "amazon",
+      "passed": true,
+      "question_ids": [
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_45cdfe13f599",
+        "ucb_e02a018bbc5d"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 55865,
+      "coverage_summary": "Selected two Amazon-aligned behavioral questions covering Ownership and Bias for Action, alongside two role-specific data science questions addressing end-to-end project execution and experimentation rigor, anchored to the candidate's forecasting work."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "google",
+      "passed": true,
+      "question_ids": [
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_0eef80b28c98",
+        "ucb_ca7eaaa2201d"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 47480,
+      "coverage_summary": "The selected set balances Google's company competencies (Team contribution and Reflection) with role-specific data science competencies (problem framing, business impact, and statistical experimentation). It provides past-behavior behavioral and resume deep-dive questions without hypotheticals or situational prompts, directly testing cross-functional work and concrete resume anchors."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "microsoft",
+      "passed": true,
+      "question_ids": [
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_84cb880cc039",
+        "ucb_c4f2885cc404"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 34868,
+      "coverage_summary": "Selected 4 questions covering end-to-end problem framing and business impact, statistical experimentation rigor tied to a concrete resume anchor, and two Microsoft core competencies (Growth Mindset and Inclusion)."
+    },
+    {
+      "case": "backend-incident",
+      "variant": "baseline-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "division50_edeb6c4bdeee",
+        "ucb_45f33003fe46"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 1.0,
+      "verified_evidence_rate": 0.8571428571428571,
+      "duration_ms": 40554,
+      "coverage_summary": "Selected 4 questions covering API scaling under load, incident recovery and root-cause analysis, complex system design tradeoffs, and cross-functional team collaboration, while directly probing multiple concrete resume anchors."
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "baseline-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "beatview_128b541b27f4",
+        "beatview_3c2614c2cfc3",
+        "beatview_a44faecd7936",
+        "ucb_425af25b5aae"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": 1.0,
+      "duration_ms": 30381,
+      "coverage_summary": "Selected 4 questions covering end-to-end product delivery, A/B experimentation validation, non-experimental causal inference, and cross-functional collaboration, with targeted deep dives into the candidate's demand forecasting and causal analysis projects."
+    }
+  ]
+}

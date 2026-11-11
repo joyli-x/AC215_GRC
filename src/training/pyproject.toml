@@ -1,0 +1,22 @@
+[project]
+name = "grc-training"
+version = "0.1.0"
+description = "Config-driven training jobs (Vertex AI custom jobs, tracked in W&B)"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "pandas>=2",
+    "pyarrow",
+    "numpy",
+    "scikit-learn",
+    "joblib",
+    "pyyaml",
+    "wandb",
+    "google-cloud-storage",
+    "google-cloud-secret-manager",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

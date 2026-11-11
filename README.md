@@ -6,6 +6,103 @@ and **how you said it** (pace, fillers, pauses, pitch, gaze, face visibility).
 
 Milestone 2: every component runs in its own container, and one command starts the whole app.
 
+Milestone 3 RAG/LLM implementation adds optional Microsoft/Amazon/Google practice (15
+curated questions per company), validated selection/grading, structured logs, a private
+Cloud Run deploy script, and a training-free Vertex AI preprocessing/evaluation pipeline.
+See [RAG setup and API](src/interview-rag/README.md) and [MS3 deployment and acceptance](src/interview-rag/MS3.md).
+Real Gemini selection/grading, private Cloud Run deployment, public RAG preview and a
+successful three-step Vertex AI Pipeline were verified on November 9, 2026 (ET).
+Try the [real RAG preview](https://interview-rag-preview-ffhi3dlfja-uc.a.run.app) or see
+[cloud acceptance evidence](docs/evidence/ms3/rag/cloud_validation.md).
+This preview covers question retrieval and LLM integration; audio/visual services are
+not deployed behind it. The team's existing mock `api-service` deployment is preserved.
+
+## Milestone 3: what changed since MS2
+
+| MS3 objective | What we built | Where |
+|---|---|---|
+| **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`. Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: it found twice as many filler words as `small.en` and was 1.6× faster. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
+| **Serverless training (Vertex AI)** | One config-driven trainer, run as Vertex AI custom jobs and logged to W&B (`benzyl/grc-training`). The model is a **gaze classifier** ("is this person looking at the camera?") trained on our own scripted recordings and compared with the fixed 12°/15° rule, tested on people the model never saw (leave-one-person-out). Three runs succeeded on 2026-11-11: base features, plus expression (blendshape) features, plus blendshapes with class balancing. [FILL IN: one line with the headline result, e.g. "the model beat / matched the rule: F1 X vs Y across held-out people", from the visual owner] Multi-GPU is not applicable: small scikit-learn models train in seconds on one CPU machine. | [`src/training/`](src/training/README.md) |
+| **ML pipeline (Vertex AI Pipelines)** | interview-rag question bank: preprocessing → evaluation pipeline, successful run on 2026-11-09. | [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) |
+| **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). [FILL IN: what is and isn't deployed for visual and the full video analysis, from Yide] | Deploy table below |
+| **Production monitoring** | Services log one JSON line per stage (`service`, `stage`, `duration_ms`, `status`, `session_id`/`request_id`), collected by Cloud Logging; queries documented. | Monitoring section below |
+| **Working API** | api-service endpoints documented and tested with the other services mocked; private downstream calls use identity tokens. interview-rag API documented and tested. | [`src/api-service/README.md`](src/api-service/README.md), [`src/interview-rag/README.md`](src/interview-rag/README.md) |
+
+Also new: company-specific practice questions (Microsoft, Amazon, Google) with validated grading (interview-rag).
+
+### Reproduce a training run
+
+```bash
+cd src/training
+uv sync && uv run pytest                                        # 24 tests
+uv run python train.py --config configs/demo.yaml --wandb off   # local, synthetic data
+
+# Vertex AI (project ac215-peter). Commit first: submit.sh refuses uncommitted changes.
+export PROJECT=ac215-peter BUCKET=ac215-grc-ml REPO=grc \
+       SA=training@ac215-peter.iam.gserviceaccount.com WANDB_ENTITY=benzyl
+./submit.sh configs/demo.yaml
+./submit.sh configs/gaze.yaml gs://ac215-grc-ml/training/gaze/gaze_frames.csv
+```
+
+The W&B key is read from Secret Manager (`wandb-api-key`), never from the repo. Each run saves
+`model.joblib`, `metrics.json`, `errors.csv` and `run_info.json` (config, data hash, git commit,
+library versions) to `gs://ac215-grc-ml/training/<config>/runs/<commit>-<time>/model/`.
+Building the gaze table from recordings: [`src/training/README.md`](src/training/README.md).
+Audio experiments: [`src/audio/README.md`](src/audio/README.md) section 7.
+
+### Deploy and redeploy
+
+| Service | Command (redeploy = run it again) | Settings | Docs |
+|---|---|---|---|
+| interview-rag | `src/interview-rag/deploy.sh` | private, attached service account | [`MS3.md`](src/interview-rag/MS3.md) |
+| Public preview (api-service + real RAG) | `src/api-service/deploy_rag_preview.sh` | public, 512 MiB | [`MS3.md`](src/interview-rag/MS3.md) |
+| audio | `PROJECT=... REGION=... REPO=grc SA=... bash src/audio/deploy.sh` | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private | [`src/audio/README.md`](src/audio/README.md) section 10 |
+| visual | [FILL IN: deploy command, or "runs in Docker Compose only for MS3"] | | |
+| api-service (full app with video analysis) | [FILL IN: deploy command, or "full analysis runs in Docker Compose; Cloud Storage version is next"] | | |
+
+### Run the ML pipeline
+
+See [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) (Vertex AI Pipeline): compile and submit
+`vertex_pipeline.py`. Run graph: `docs/evidence/ms3/rag/cloud_screenshots/pipeline_success.jpg`.
+
+### Use the API
+
+Public preview: https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
+
+```bash
+URL=https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
+curl $URL/health
+curl -X POST $URL/questions -H "Content-Type: application/json" \
+  -d '{"job_description": "Data scientist working on experimentation and A/B tests", "resume_text": "Analyst with Python and SQL experience", "num_questions": 4}'
+```
+
+All endpoints, inputs, outputs and error codes: [`src/api-service/README.md`](src/api-service/README.md).
+
+### Monitoring
+
+Cloud Run sends each service's output to Cloud Logging. Open
+[Logs Explorer](https://console.cloud.google.com/logs/query?project=ac215-peter) and filter:
+
+| To see | Query |
+|---|---|
+| One service | `resource.type="cloud_run_revision" resource.labels.service_name="interview-rag"` (or `audio-service`) |
+| Errors only | add `severity>=ERROR` |
+| One answer across services | `jsonPayload.session_id="<SESSION_ID>"` |
+
+What each service logs: [audio](src/audio/README.md) section 11, [interview-rag](src/interview-rag/MS3.md).
+Request counts, error rates and latency come from Cloud Run's built-in metrics.
+
+### Evidence (MS3)
+
+| What | File |
+|---|---|
+| Training runs on Vertex AI (3 gaze runs, pipeline steps) | `docs/evidence/ms3/training/vertex_jobs_succeeded.png` |
+| A training run tracked in W&B | `docs/evidence/ms3/training/wandb_vertex_demo_run_1.png`, `_2.png` (demo); [FILL IN: gaze run screenshot file name] |
+| Audio experiments in W&B | `docs/evidence/ms3/audio/wandb_audio_runs.png`, `wandb_audio_run_detail.png` |
+| Vertex AI pipeline run | `docs/evidence/ms3/rag/cloud_screenshots/pipeline_success.jpg` |
+| Deployed service answering a request | `docs/evidence/ms3/rag/public_health.json`, `cloud_acceptance/`; [FILL IN: curl screenshot file name] |
+| Cloud Logging | `docs/evidence/ms3/rag/cloud_logging.json` |
+
 ## Architecture
 
 ```text
@@ -177,8 +274,8 @@ The working app at `http://localhost:8000`:
 
 | Container | Data | Version record |
 |---|---|---|
-| `interview-rag` | Question bank, 1,000 human-written questions (UC Berkeley, Beatview, Division50) | `src/interview-rag/data/MANIFEST.json`: `questions-v1`, hash `b4a0781473baaa94`. The loader writes this into the ChromaDB collection, and every `/questions` response reports it. |
-| `interview-rag` | Models | `gemini-embedding-001` (768-d) for embeddings, `gemini-2.5-flash` for profile, rerank and grading |
+| `interview-rag` | Question bank, 1,000 human-written questions (UC Berkeley, Beatview, Division50), plus company practice mappings | `src/interview-rag/data/MANIFEST.json`: `questions-v2`, hash `d593f1b6377428af`. Original v1 text/vectors are preserved; v2 adds company tags and content/reuse metadata. |
+| `interview-rag` | Models | `gemini-embedding-001` (768-d) for embeddings, `gemini-3.8-flash` for profile, rerank and grading (generation model configurable) |
 | `audio` | Labeled evaluation clips | DVC: `data.dvc` in git, files in `gs://ac215_grc` (`dvc pull`). Each experiment run records the `.dvc` md5 (`src/audio/eval/EXPERIMENTS.md`). |
 | `audio` | Models | Whisper `base` via WhisperX, wav2vec2 alignment, Praat (pinned in `src/audio/uv.lock`) |
 | `visual` | Model | MediaPipe `face_landmarker` float16 v1, downloaded at image build time |

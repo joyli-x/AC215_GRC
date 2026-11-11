@@ -29,6 +29,7 @@ Behind it, it calls three services over the compose network:
 | `GET /health` | `{"ok": true, "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}` |
 | `GET /sample` | a saved real result (`static/sample.json`), for demos without uploading |
 | `POST /questions` | JSON `{job_description, resume_text, num_questions}` → RAG question selection |
+| `GET /companies` | Proxies RAG's supported company practice catalog |
 | `POST /analyze` | multipart: `video` (required), `session_id`, `question_id`, `question_text` (optional) |
 
 `POST /analyze` response:
@@ -91,3 +92,19 @@ uv run pytest
 The tests replace the three services with fakes, so no other container needs to be running. They cover
 the merge of the three answers, Cloud Storage mode (faked bucket), the identity-token header, mock mode,
 the JSON stage logs, bad input (422) and a failing service (502).
+
+## Company practice and Cloud Run authentication
+
+`POST /questions` additionally accepts `company_specific` (boolean, default false),
+`company` (`microsoft`, `amazon`, `google`) and `exclude_question_ids`. The page loads
+the catalog from `/companies` and enables a company selector when opted in. Company
+practice is clearly marked as curated practice, rather than verified company questions.
+
+`POST /analyze` additionally accepts multipart `company_specific` and `company`;
+the page sends the context belonging to the selected question. The gateway forwards
+it for grading and the result page displays `company_feedback`, verified quotations
+and uncertainty alongside the existing seven scores.
+
+Every request has an echoed/propagated `X-Request-ID`; grading also carries
+`X-Session-ID`. HTTPS downstream URLs get a cached audience-specific identity token
+from the gateway's attached GCP account; local HTTP URLs do not. Cloud Storage mode and deployment are described in the sections above.

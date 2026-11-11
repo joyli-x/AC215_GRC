@@ -1,0 +1,13 @@
+{
+  "run_id": "2026-11-09_140708_smallen",
+  "name": "smallen",
+  "description": "",
+  "n_clips": 2,
+  "n_failed": 0,
+  "wer": 0.1356,
+  "pause_precision": null,
+  "pause_recall": null,
+  "filler_precision": 0.8,
+  "filler_recall": 0.3636,
+  "mean_wpm": 145.7
+}

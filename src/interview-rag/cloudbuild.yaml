@@ -1,0 +1,4 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, --build-arg, 'SOURCE_COMMIT=${_SOURCE_COMMIT}', -t, '${_IMAGE}', .]
+images: ['${_IMAGE}']

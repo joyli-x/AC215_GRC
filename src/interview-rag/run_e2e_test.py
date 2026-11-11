@@ -32,9 +32,9 @@ def command(*args: str) -> str:
 
 
 def start_proxy() -> tuple[subprocess.Popen[str], str]:
-    project = os.environ.get("GOOGLE_CLOUD_PROJECT", "final215")
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT", "ac215-peter")
     region = os.environ.get("CLOUD_RUN_REGION", "us-central1")
-    service = os.environ.get("SERVICE_NAME", "interview-rag-mvp")
+    service = os.environ.get("SERVICE_NAME", "interview-rag")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -107,6 +107,7 @@ def main() -> None:
         type=Path,
         default=Path("examples/backend_engineer_case.json"),
     )
+    parser.add_argument("--company", choices=["microsoft", "amazon", "google"])
     args = parser.parse_args()
     case = json.loads(args.case.read_text(encoding="utf-8"))
 
@@ -127,6 +128,8 @@ def main() -> None:
                 "job_description": case["job_description"],
                 "resume_text": case["resume_text"],
                 "num_questions": case.get("num_questions", 4),
+                "company_specific": bool(args.company),
+                "company": args.company,
             },
             identity_token,
         )
@@ -136,7 +139,11 @@ def main() -> None:
         role_family = case["expected_role_family"]
         assert role_family in selection["candidate_profile"]["role_families"], selection
         role_matches = sum(bool(question.get("role_match")) for question in questions)
-        assert role_matches >= max(1, len(questions) - 1), selection
+        general = [q for q in questions if q.get("selection_track") != "company"]
+        if args.company:
+            assert selection["company_mode"]["selected_company_questions"] == (len(questions) + 1) // 2
+            assert all(q["company_context"]["company"] == args.company for q in questions if q.get("selection_track") == "company")
+        assert sum(bool(q.get("role_match")) for q in general) >= max(0, len(general) - 1), selection
 
         selected_question = choose_evaluation_question(
             questions,
@@ -148,6 +155,8 @@ def main() -> None:
             {
                 "question": selected_question,
                 "answer_text": case["answer_text"],
+                "company_specific": bool(selected_question.get("company_context")),
+                "company": args.company,
             },
             identity_token,
         )

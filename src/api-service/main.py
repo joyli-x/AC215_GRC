@@ -12,6 +12,7 @@ Settings (environment variables):
   MOCK=1                           answer from static/sample.json without calling any service
 """
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -39,6 +40,7 @@ SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 
 app = FastAPI(title="api-service", description=__doc__)
+REQUEST_ID = contextvars.ContextVar("request_id", default="")
 
 
 # ---- logging: one JSON line per stage (Cloud Logging parses these into fields) ----
@@ -47,9 +49,30 @@ def log_stage(session_id: str, stage: str, started: float, status: str = "ok", e
     line = {
         "severity": "INFO" if status == "ok" else "ERROR",
         "session_id": session_id, "service": "api-service", "stage": stage,
+        "request_id": REQUEST_ID.get(),
         "duration_ms": int((time.monotonic() - started) * 1000), "status": status, "error": error,
     }
     print(json.dumps(line), file=sys.stdout, flush=True)
+
+
+@app.middleware("http")
+async def request_trace(request: Request, call_next):
+    supplied = request.headers.get("X-Request-ID", "")
+    rid = supplied if SESSION_ID.fullmatch(supplied) else uuid.uuid4().hex
+    token = REQUEST_ID.set(rid)
+    started = time.monotonic()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = rid
+        return response
+    finally:
+        print(json.dumps({"severity": "INFO" if status < 400 else "ERROR", "service": "api-service",
+            "stage": "request", "request_id": rid, "endpoint": request.url.path,
+            "duration_ms": round((time.monotonic() - started) * 1000),
+            "status": "ok" if status < 400 else "error", "http_status": status}), flush=True)
+        REQUEST_ID.reset(token)
 
 
 # ---- storage: local folder (compose) or the sessions bucket (Cloud Run) ----
@@ -95,17 +118,20 @@ def fetch_id_token(audience: str) -> str:
 _tokens: dict[str, tuple[str, float]] = {}
 
 
-async def auth_headers(url: str) -> dict:
-    """Identity token for api-service's own service account, only for https (Cloud Run) services."""
-    if not url.startswith("https://"):
-        return {}
-    audience = url.split("/", 3)[2]
-    audience = f"https://{audience}"
-    token, expires = _tokens.get(audience, ("", 0.0))
-    if time.monotonic() > expires:
-        token = await asyncio.to_thread(fetch_id_token, audience)
-        _tokens[audience] = (token, time.monotonic() + 50 * 60)  # tokens last 60 min
-    return {"Authorization": f"Bearer {token}"}
+async def auth_headers(url: str, session_id: str = "") -> dict:
+    """Request/session ids for tracing, plus an identity token for api-service's own
+    service account when the target is an https (private Cloud Run) service."""
+    headers = {"X-Request-ID": REQUEST_ID.get()}
+    if session_id:
+        headers["X-Session-ID"] = session_id
+    if url.startswith("https://"):
+        audience = "https://" + url.split("/", 3)[2]
+        token, expires = _tokens.get(audience, ("", 0.0))
+        if time.monotonic() >= expires:
+            token = await asyncio.to_thread(fetch_id_token, audience)
+            _tokens[audience] = (token, time.monotonic() + 50 * 60)  # tokens last 60 min
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 
 class ServiceError(Exception):
@@ -117,7 +143,7 @@ class ServiceError(Exception):
 async def post_json(service: str, url: str, payload: dict) -> dict:
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            r = await client.post(url, json=payload, headers=await auth_headers(url))
+            r = await client.post(url, json=payload, headers=await auth_headers(url, payload.get("session_id", "")))
     except Exception as e:  # httpx errors, or no identity token available
         raise ServiceError(service, f"unreachable ({type(e).__name__})") from e
     if r.status_code != 200:
@@ -202,13 +228,41 @@ def sample():
 @app.post("/questions")
 async def questions(request: Request):
     """Forward JD + résumé to the RAG service, which picks questions from the bank."""
-    payload = await request.json()
+    try:
+        payload = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Request body must be JSON")
     if MOCK:
         return {"mock": True, "questions": [sample_result()["question"]]}
-    url = f"{RAG_URL}/v1/questions/select"
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        r = await client.post(url, json=payload, headers=await auth_headers(url))
-    return JSONResponse(r.json(), status_code=r.status_code)
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            url = f"{RAG_URL}/v1/questions/select"
+            r = await client.post(url, json=payload, headers=await auth_headers(url))
+        body = r.json()
+    except Exception as exc:
+        raise HTTPException(502, "RAG service unavailable") from exc
+    return JSONResponse(body, status_code=r.status_code)
+
+
+@app.get("/companies")
+async def companies():
+    if MOCK:
+        return {"companies": []}
+    try:
+        return await company_catalog()
+    except ServiceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+async def company_catalog():
+    try:
+        url = f"{RAG_URL}/v1/companies"
+        async with httpx.AsyncClient(timeout=30) as client:
+            r = await client.get(url, headers=await auth_headers(url))
+            r.raise_for_status()
+            return r.json()
+    except Exception as exc:
+        raise ServiceError("rag", "company catalog unavailable") from exc
 
 
 @app.post("/analyze")
@@ -217,6 +271,8 @@ async def analyze(
     session_id: str = Form(""),
     question_id: str = Form(""),
     question_text: str = Form(""),
+    company_specific: bool = Form(False),
+    company: str = Form(""),
 ):
     """Analyze one recorded answer: audio + visual in parallel, then the RAG evaluator."""
     total = time.monotonic()
@@ -249,7 +305,9 @@ async def analyze(
         signals = delivery_signals(audio, visual)
         evaluation = None
         if (question or question_id) and audio.get("transcript", "").strip():
-            ask = {"answer_text": audio["transcript"], "delivery_signals": signals}
+            ask = {"answer_text": audio["transcript"], "delivery_signals": signals, "session_id": session_id}
+            if company_specific:
+                ask.update(company_specific=True, company=company)
             # A bank id lets RAG use the question's competencies; free text works too.
             ask.update({"question_id": question_id} if question_id else {"question": question})
             evaluation = await call("rag", session_id, f"{RAG_URL}/v1/answers/evaluate", ask)

@@ -1,0 +1,20 @@
+# Synthetic gaze-like data: proves the training path (local, Vertex AI, W&B) before real data exists.
+name: demo-gaze
+data: demo
+label: on_camera_label
+group: person
+test_size: 0.34
+seed: 42
+cv: leave_one_group_out
+abs_features: [yaw, pitch, eye_yaw, eye_pitch, gaze_yaw_err, gaze_pitch_err]   # adds abs_<col>
+features: [yaw, pitch, eye_yaw, eye_pitch, gaze_yaw_err, gaze_pitch_err, face_cx, face_cy,
+           abs_yaw, abs_pitch, abs_eye_yaw, abs_eye_pitch, abs_gaze_yaw_err, abs_gaze_pitch_err]
+model:
+  type: logistic_regression
+  params: {max_iter: 1000}
+baseline:
+  type: threshold
+  rules: {gaze_yaw_err: 12.0, gaze_pitch_err: 15.0}
+wandb:
+  project: grc-training
+  tags: [demo]

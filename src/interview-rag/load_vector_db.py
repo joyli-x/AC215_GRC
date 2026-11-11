@@ -35,7 +35,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
-    bank_path = Path(os.environ.get("QUESTION_BANK_URI", "data/questions-v1.json.gz"))
+    bank_path = Path(os.environ.get("QUESTION_BANK_URI", "data/questions-v2.json.gz"))
     bank = json.loads(gzip.decompress(bank_path.read_bytes()).decode("utf-8"))
     version = data_version(bank_path)
     log.info("bank %s: %d questions, %s, data %s (%s)", bank_path, len(bank["questions"]),

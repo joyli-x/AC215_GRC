@@ -1,0 +1,43 @@
+{
+  "checked_at": "2026-11-10T00:11:30.318821+00:00",
+  "live_model_calls": true,
+  "passed": true,
+  "results": [
+    {
+      "company": null,
+      "passed": true,
+      "selection_request_id": "ms3-cloud-general-c66c87d8",
+      "evaluation_request_id": "ms3-cloud-general-c66c87d8-grade"
+    },
+    {
+      "company": "google",
+      "passed": true,
+      "selection_request_id": "ms3-cloud-google-1637e047",
+      "evaluation_request_id": "ms3-cloud-google-1637e047-grade"
+    },
+    {
+      "company": "microsoft",
+      "passed": true,
+      "selection_request_id": "ms3-cloud-microsoft-d6d9660d",
+      "evaluation_request_id": "ms3-cloud-microsoft-d6d9660d-grade"
+    },
+    {
+      "company": "amazon",
+      "passed": true,
+      "selection_request_id": "ms3-cloud-amazon-b3b99ba9",
+      "evaluation_request_id": "ms3-cloud-amazon-b3b99ba9-grade"
+    }
+  ],
+  "private_unauthenticated_status": 403,
+  "invalid_input_status": 400,
+  "preview_health": {
+    "ok": true,
+    "services": {
+      "audio": "down",
+      "visual": "down",
+      "rag": "ok"
+    }
+  },
+  "preview_url": "https://interview-rag-preview-ffhi3dlfja-uc.a.run.app",
+  "rag_url": "https://interview-rag-ffhi3dlfja-uc.a.run.app"
+}

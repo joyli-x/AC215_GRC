@@ -16,6 +16,9 @@ from pathlib import Path
 from app.config import CONFIG, AudioConfig
 from app.stages import s1_transcribe, s2_timing, s3_prosody, s4_fillers, s5_confidence, s6_assemble
 from app.stages.s0_prep import prep_audio
+import contextvars
+import json
+import time
 
 log = logging.getLogger(__name__)
 SESSIONS_DIR = Path(os.environ.get("SESSIONS_DIR", "/sessions"))
@@ -30,11 +33,27 @@ class StageError(RuntimeError):
         self.original = original
 
 
+_session_id = contextvars.ContextVar("session_id", default=None)
+
+
+def _log(stage, status, t0, error=None):
+    print(json.dumps({
+        "severity": "ERROR" if status == "error" else "INFO",
+        "session_id": _session_id.get(), "service": "audio", "stage": stage,
+        "duration_ms": round((time.perf_counter() - t0) * 1000),
+        "status": status, "error": error,
+    }), flush=True)
+
+
 def _stage(name, fn, *args, **kwargs):
+    t0 = time.perf_counter()
     try:
-        return fn(*args, **kwargs)
+        out = fn(*args, **kwargs)
     except Exception as e:
+        _log(name, "error", t0, f"{type(e).__name__}: {e}")
         raise StageError(name, e) from e
+    _log(name, "ok", t0)
+    return out
 
 
 # ---------- helpers ----------
@@ -80,6 +99,7 @@ def media_duration_s(prep: dict, offset: float) -> float:
 # ---------- main entry point ----------
 
 def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG) -> dict:
+    _session_id.set(session_id)
     out_dir = SESSIONS_DIR / session_id
 
     prep = _stage("s0_prep", prep_audio, media_path, out_dir)
@@ -93,18 +113,21 @@ def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG)
     fillers = _stage("s4_fillers", s4_fillers.detect, timing.words, config)
 
     # Prosody is optional: if it fails, s6 adds PROSODY_UNAVAILABLE instead of crashing.
+    t0 = time.perf_counter()
     try:
         bounds = timing.speech_bounds
         prosody = s3_prosody.extract(prep["wav_path"], config, offset_s=offset, speech_bounds=bounds)
         s3_prosody.write_frames(prosody.frames, out_dir)
-    except Exception:
+        _log("s3_prosody", "ok", t0)
+    except Exception as e:
         log.exception("s3_prosody failed; continuing without pitch/energy")
+        _log("s3_prosody", "error", t0, f"{type(e).__name__}: {e}")
         prosody = None
 
     low_conf = _stage("s5_confidence", s5_confidence.flag_low_confidence, timing.words, config)
 
     data = _stage("s6_assemble", s6_assemble.build, session_id, media_duration_s(prep, offset),
                   timing, fillers, prosody, low_conf, config=config)
-    _stage("s6_assemble", s6_assemble.write, data, out_dir)
+    _stage("s6_write", s6_assemble.write, data, out_dir)
     log.info("session %s: wrote %s", session_id, out_dir / s6_assemble.OUTPUT_FILE)
     return data

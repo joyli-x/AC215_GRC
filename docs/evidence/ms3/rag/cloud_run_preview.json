@@ -1,0 +1,127 @@
+{
+  "apiVersion": "serving.knative.dev/v1",
+  "kind": "Service",
+  "metadata": {
+    "annotations": {
+      "run.googleapis.com/client-name": "gcloud",
+      "run.googleapis.com/client-version": "592.0.0",
+      "run.googleapis.com/ingress": "all",
+      "run.googleapis.com/ingress-status": "all",
+      "run.googleapis.com/maxScale": "20",
+      "run.googleapis.com/operation-id": "08643b8e-4d5c-458c-b177-81f51e10cb90",
+      "run.googleapis.com/urls": "[\"https://interview-rag-preview-938429744133.us-central1.run.app\",\"https://interview-rag-preview-ffhi3dlfja-uc.a.run.app\"]",
+      "serving.knative.dev/creator": "sicjoyli@gmail.com",
+      "serving.knative.dev/lastModifier": "sicjoyli@gmail.com"
+    },
+    "creationTimestamp": "2026-11-09T23:39:28.365209Z",
+    "generation": 2,
+    "labels": {
+      "cloud.googleapis.com/location": "us-central1"
+    },
+    "name": "interview-rag-preview",
+    "namespace": "938429744133",
+    "resourceVersion": "AAZf4RpFbi8",
+    "selfLink": "/apis/serving.knative.dev/v1/namespaces/938429744133/services/interview-rag-preview",
+    "uid": "2fcce010-85df-4d43-9f3a-c6ec1ba28eee"
+  },
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "autoscaling.knative.dev/maxScale": "1",
+          "run.googleapis.com/client-name": "gcloud",
+          "run.googleapis.com/client-version": "592.0.0",
+          "run.googleapis.com/startup-cpu-boost": "true"
+        },
+        "labels": {
+          "client.knative.dev/nonce": "bokfhyyafk",
+          "run.googleapis.com/startupProbeType": "Default"
+        }
+      },
+      "spec": {
+        "containerConcurrency": 4,
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "RAG_URL",
+                "value": "https://interview-rag-ffhi3dlfja-uc.a.run.app"
+              },
+              {
+                "name": "AUDIO_URL",
+                "value": "http://127.0.0.1:9"
+              },
+              {
+                "name": "VISUAL_URL",
+                "value": "http://127.0.0.1:9"
+              }
+            ],
+            "image": "us-central1-docker.pkg.dev/ac215-peter/grc/api-service:rag-8fe8f23-20261110002328",
+            "ports": [
+              {
+                "containerPort": 8080,
+                "name": "http1"
+              }
+            ],
+            "resources": {
+              "limits": {
+                "cpu": "1",
+                "memory": "512Mi"
+              }
+            },
+            "startupProbe": {
+              "failureThreshold": 1,
+              "periodSeconds": 240,
+              "tcpSocket": {
+                "port": 8080
+              },
+              "timeoutSeconds": 240
+            }
+          }
+        ],
+        "sandboxes": {},
+        "serviceAccountName": "api-service@ac215-peter.iam.gserviceaccount.com",
+        "timeoutSeconds": 300
+      }
+    },
+    "traffic": [
+      {
+        "latestRevision": true,
+        "percent": 100
+      }
+    ]
+  },
+  "status": {
+    "address": {
+      "url": "https://interview-rag-preview-ffhi3dlfja-uc.a.run.app"
+    },
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-11-10T00:24:33.302063Z",
+        "status": "True",
+        "type": "Ready"
+      },
+      {
+        "lastTransitionTime": "2026-11-10T00:24:27.164218Z",
+        "status": "True",
+        "type": "ConfigurationsReady"
+      },
+      {
+        "lastTransitionTime": "2026-11-10T00:24:33.260831Z",
+        "status": "True",
+        "type": "RoutesReady"
+      }
+    ],
+    "latestCreatedRevisionName": "interview-rag-preview-00002-mbz",
+    "latestReadyRevisionName": "interview-rag-preview-00002-mbz",
+    "observedGeneration": 2,
+    "traffic": [
+      {
+        "latestRevision": true,
+        "percent": 100,
+        "revisionName": "interview-rag-preview-00002-mbz"
+      }
+    ],
+    "url": "https://interview-rag-preview-ffhi3dlfja-uc.a.run.app"
+  }
+}
