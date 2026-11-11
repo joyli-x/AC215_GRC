@@ -7,3 +7,7 @@ tests/
 *.csv
 !configs/*.csv
 .env
+.env.*
+*.parquet
+job.generated.yaml
+.git/

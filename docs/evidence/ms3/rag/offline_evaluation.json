@@ -1,0 +1,249 @@
+{
+  "mode": "offline",
+  "live_model_calls": false,
+  "quality_metrics_available": false,
+  "notice": "Offline seed vectors and deterministic ordering test mechanics only; they do not measure semantic retrieval or LLM quality.",
+  "bank_version": {
+    "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+    "beatview_count": 587,
+    "beatview_role_candidates": 72,
+    "company_catalog_version": "company-practice-v1",
+    "company_question_counts": {
+      "amazon": 15,
+      "google": 15,
+      "microsoft": 15
+    },
+    "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+    "division50_count": 26,
+    "division50_role_candidates": 13,
+    "embedding_created_count": 0,
+    "embedding_dimension": 768,
+    "embedding_model": "gemini-embedding-001",
+    "embedding_reused_count": 1000,
+    "question_count": 1000,
+    "questions_are_llm_generated": false,
+    "roles_in_bank": 81,
+    "source_distribution": {
+      "beatview_role_csv": 587,
+      "division50_role_kit": 26,
+      "ucb_original": 387
+    },
+    "ucb_original_count": 387,
+    "version": "questions-v2"
+  },
+  "bank_sha256": "c38d0a004ecb13e3bac5b1fcdb9648a6bcef5daf3a7c26441e8526a74e7cffbb",
+  "baseline_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+  "cases_sha256": "d3ff899533d3b667e9eeb889b61a0b1e8a0901c89829a5b06ea5de6f9d754ac6",
+  "git_commit": "83f4385d8fdf0c13d0b1f5dc5545d3336e79980b",
+  "source_image": null,
+  "models": {
+    "generation": "gemini-2.5-flash",
+    "embedding": "gemini-embedding-001"
+  },
+  "metrics": {
+    "case_count": 10,
+    "policy_pass_rate": 1.0
+  },
+  "results": [
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "division50_edeb6c4bdeee",
+        "ucb_ca7eaaa2201d"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 1.0,
+      "verified_evidence_rate": null,
+      "duration_ms": 82,
+      "coverage_summary": []
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "amazon",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_edeb6c4bdeee",
+        "ucb_8d143b420d77",
+        "ucb_ca0094cfa977"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": null,
+      "duration_ms": 82,
+      "coverage_summary": []
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "google",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_edeb6c4bdeee",
+        "ucb_8d143b420d77",
+        "ucb_ca7eaaa2201d"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": null,
+      "duration_ms": 82,
+      "coverage_summary": []
+    },
+    {
+      "case": "backend-incident",
+      "variant": "company-bank",
+      "company": "microsoft",
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_edeb6c4bdeee",
+        "ucb_84cb880cc039",
+        "ucb_ca0094cfa977"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": null,
+      "duration_ms": 82,
+      "coverage_summary": []
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "beatview_0ccf0a8744a5",
+        "beatview_3c2614c2cfc3",
+        "beatview_68610241e106",
+        "beatview_9ecdd736c3b7"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": null,
+      "duration_ms": 83,
+      "coverage_summary": []
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "amazon",
+      "passed": true,
+      "question_ids": [
+        "beatview_0ccf0a8744a5",
+        "beatview_3c2614c2cfc3",
+        "ucb_ca0094cfa977",
+        "ucb_dcdbfe3ba73f"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.3333333333333333,
+      "verified_evidence_rate": null,
+      "duration_ms": 83,
+      "coverage_summary": []
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "google",
+      "passed": true,
+      "question_ids": [
+        "beatview_0ccf0a8744a5",
+        "beatview_3c2614c2cfc3",
+        "ucb_4ad7a4de5661",
+        "ucb_ca7eaaa2201d"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.3333333333333333,
+      "verified_evidence_rate": null,
+      "duration_ms": 83,
+      "coverage_summary": []
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "company-bank",
+      "company": "microsoft",
+      "passed": true,
+      "question_ids": [
+        "beatview_0ccf0a8744a5",
+        "beatview_3c2614c2cfc3",
+        "ucb_11662b584ac1",
+        "ucb_ca0094cfa977"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.3333333333333333,
+      "verified_evidence_rate": null,
+      "duration_ms": 83,
+      "coverage_summary": []
+    },
+    {
+      "case": "backend-incident",
+      "variant": "baseline-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "division50_3538a8475b4a",
+        "division50_c614c886a750",
+        "division50_edeb6c4bdeee",
+        "ucb_ca7eaaa2201d"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 1.0,
+      "verified_evidence_rate": null,
+      "duration_ms": 84,
+      "coverage_summary": []
+    },
+    {
+      "case": "data-science-experiment",
+      "variant": "baseline-bank",
+      "company": null,
+      "passed": true,
+      "question_ids": [
+        "beatview_0ccf0a8744a5",
+        "beatview_3c2614c2cfc3",
+        "beatview_68610241e106",
+        "beatview_9ecdd736c3b7"
+      ],
+      "role_gate_pass": true,
+      "company_quota_pass": true,
+      "unique_count": 4,
+      "candidate_label_recall": 1.0,
+      "selected_label_recall": 0.6666666666666666,
+      "verified_evidence_rate": null,
+      "duration_ms": 83,
+      "coverage_summary": []
+    }
+  ]
+}

@@ -4,9 +4,11 @@
 __pycache__/
 *.pyc
 sources/
-data/
 *.zip
 *.accdr
 *.backup.py
 examples/
 run_e2e_test.py
+.venv/
+.pytest_cache/
+outputs/

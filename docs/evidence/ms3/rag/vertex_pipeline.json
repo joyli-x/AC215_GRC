@@ -1,0 +1,327 @@
+{
+  "components": {
+    "comp-embeddings": {
+      "executorLabel": "exec-embeddings",
+      "inputDefinitions": {
+        "artifacts": {
+          "prepared": {
+            "artifactType": {
+              "schemaTitle": "system.Dataset",
+              "schemaVersion": "0.0.1"
+            }
+          }
+        },
+        "parameters": {
+          "location": {
+            "parameterType": "STRING"
+          },
+          "project": {
+            "parameterType": "STRING"
+          },
+          "source_uri": {
+            "parameterType": "STRING"
+          }
+        }
+      },
+      "outputDefinitions": {
+        "artifacts": {
+          "bank": {
+            "artifactType": {
+              "schemaTitle": "system.Dataset",
+              "schemaVersion": "0.0.1"
+            }
+          }
+        }
+      }
+    },
+    "comp-evaluate-bank": {
+      "executorLabel": "exec-evaluate-bank",
+      "inputDefinitions": {
+        "artifacts": {
+          "bank": {
+            "artifactType": {
+              "schemaTitle": "system.Dataset",
+              "schemaVersion": "0.0.1"
+            }
+          }
+        },
+        "parameters": {
+          "generation_model": {
+            "parameterType": "STRING"
+          },
+          "location": {
+            "parameterType": "STRING"
+          },
+          "project": {
+            "parameterType": "STRING"
+          },
+          "source_uri": {
+            "parameterType": "STRING"
+          }
+        }
+      },
+      "outputDefinitions": {
+        "artifacts": {
+          "report": {
+            "artifactType": {
+              "schemaTitle": "system.Artifact",
+              "schemaVersion": "0.0.1"
+            }
+          }
+        }
+      }
+    },
+    "comp-preprocess": {
+      "executorLabel": "exec-preprocess",
+      "inputDefinitions": {
+        "parameters": {
+          "project": {
+            "parameterType": "STRING"
+          },
+          "source_uri": {
+            "parameterType": "STRING"
+          }
+        }
+      },
+      "outputDefinitions": {
+        "artifacts": {
+          "bank": {
+            "artifactType": {
+              "schemaTitle": "system.Dataset",
+              "schemaVersion": "0.0.1"
+            }
+          }
+        }
+      }
+    }
+  },
+  "deploymentSpec": {
+    "executors": {
+      "exec-embeddings": {
+        "container": {
+          "args": [
+            "embed",
+            "--input",
+            "{{$.inputs.artifacts['prepared'].path}}",
+            "--output",
+            "{{$.outputs.artifacts['bank'].path}}",
+            "--cache",
+            "{{$.inputs.parameters['source_uri']}}",
+            "--project",
+            "{{$.inputs.parameters['project']}}",
+            "--location",
+            "{{$.inputs.parameters['location']}}"
+          ],
+          "command": [
+            "python",
+            "pipeline_tasks.py"
+          ],
+          "env": [
+            {
+              "name": "SOURCE_IMAGE",
+              "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0"
+            }
+          ],
+          "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0",
+          "resources": {
+            "cpuLimit": 1.0,
+            "memoryLimit": 2.147483648,
+            "resourceCpuLimit": "1",
+            "resourceMemoryLimit": "2Gi"
+          }
+        }
+      },
+      "exec-evaluate-bank": {
+        "container": {
+          "args": [
+            "evaluate",
+            "--input",
+            "{{$.inputs.artifacts['bank'].path}}",
+            "--output",
+            "{{$.outputs.artifacts['report'].path}}",
+            "--cache",
+            "{{$.inputs.parameters['source_uri']}}",
+            "--project",
+            "{{$.inputs.parameters['project']}}",
+            "--location",
+            "{{$.inputs.parameters['location']}}",
+            "--generation-model",
+            "{{$.inputs.parameters['generation_model']}}"
+          ],
+          "command": [
+            "python",
+            "pipeline_tasks.py"
+          ],
+          "env": [
+            {
+              "name": "SOURCE_IMAGE",
+              "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0"
+            }
+          ],
+          "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0",
+          "resources": {
+            "cpuLimit": 1.0,
+            "memoryLimit": 2.147483648,
+            "resourceCpuLimit": "1",
+            "resourceMemoryLimit": "2Gi"
+          }
+        }
+      },
+      "exec-preprocess": {
+        "container": {
+          "args": [
+            "prepare",
+            "--input",
+            "{{$.inputs.parameters['source_uri']}}",
+            "--output",
+            "{{$.outputs.artifacts['bank'].path}}",
+            "--project",
+            "{{$.inputs.parameters['project']}}"
+          ],
+          "command": [
+            "python",
+            "pipeline_tasks.py"
+          ],
+          "env": [
+            {
+              "name": "SOURCE_IMAGE",
+              "value": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0"
+            }
+          ],
+          "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:9cdef7871e9d06a2ecabe29c04aacbece3596dd783390e549fa827e061effbe0",
+          "resources": {
+            "cpuLimit": 1.0,
+            "memoryLimit": 2.147483648,
+            "resourceCpuLimit": "1",
+            "resourceMemoryLimit": "2Gi"
+          }
+        }
+      }
+    }
+  },
+  "pipelineInfo": {
+    "name": "interview-rag-preprocess-evaluate"
+  },
+  "root": {
+    "dag": {
+      "tasks": {
+        "embeddings": {
+          "cachingOptions": {
+            "enableCache": true
+          },
+          "componentRef": {
+            "name": "comp-embeddings"
+          },
+          "dependentTasks": [
+            "preprocess"
+          ],
+          "inputs": {
+            "artifacts": {
+              "prepared": {
+                "taskOutputArtifact": {
+                  "outputArtifactKey": "bank",
+                  "producerTask": "preprocess"
+                }
+              }
+            },
+            "parameters": {
+              "location": {
+                "componentInputParameter": "location"
+              },
+              "project": {
+                "componentInputParameter": "project"
+              },
+              "source_uri": {
+                "componentInputParameter": "source_uri"
+              }
+            }
+          },
+          "taskInfo": {
+            "name": "embeddings"
+          }
+        },
+        "evaluate-bank": {
+          "cachingOptions": {},
+          "componentRef": {
+            "name": "comp-evaluate-bank"
+          },
+          "dependentTasks": [
+            "embeddings"
+          ],
+          "inputs": {
+            "artifacts": {
+              "bank": {
+                "taskOutputArtifact": {
+                  "outputArtifactKey": "bank",
+                  "producerTask": "embeddings"
+                }
+              }
+            },
+            "parameters": {
+              "generation_model": {
+                "componentInputParameter": "generation_model"
+              },
+              "location": {
+                "componentInputParameter": "location"
+              },
+              "project": {
+                "componentInputParameter": "project"
+              },
+              "source_uri": {
+                "componentInputParameter": "source_uri"
+              }
+            }
+          },
+          "taskInfo": {
+            "name": "evaluate-bank"
+          }
+        },
+        "preprocess": {
+          "cachingOptions": {
+            "enableCache": true
+          },
+          "componentRef": {
+            "name": "comp-preprocess"
+          },
+          "inputs": {
+            "parameters": {
+              "project": {
+                "componentInputParameter": "project"
+              },
+              "source_uri": {
+                "componentInputParameter": "source_uri"
+              }
+            }
+          },
+          "taskInfo": {
+            "name": "preprocess"
+          }
+        }
+      }
+    },
+    "inputDefinitions": {
+      "parameters": {
+        "generation_model": {
+          "defaultValue": "gemini-3.8-flash",
+          "isOptional": true,
+          "parameterType": "STRING"
+        },
+        "location": {
+          "defaultValue": "global",
+          "isOptional": true,
+          "parameterType": "STRING"
+        },
+        "project": {
+          "parameterType": "STRING"
+        },
+        "source_uri": {
+          "defaultValue": "data/questions-v1.json.gz",
+          "isOptional": true,
+          "parameterType": "STRING"
+        }
+      }
+    }
+  },
+  "schemaVersion": "2.1.0",
+  "sdkVersion": "kfp-2.18.0"
+}

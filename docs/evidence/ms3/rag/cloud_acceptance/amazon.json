@@ -1,0 +1,440 @@
+{
+  "live_model_calls": true,
+  "company": "amazon",
+  "passed": true,
+  "service_url": "https://interview-rag-ffhi3dlfja-uc.a.run.app",
+  "request": {
+    "job_description": "Backend Engineer. Build reliable Python APIs and data services on GCP, optimize PostgreSQL performance, lead incident response, and collaborate with product and analytics. Requires 3+ years of backend experience.",
+    "resume_text": "Software engineer with four years of Python and SQL experience. Built Flask APIs serving 2 million requests per day, cut p95 latency by 35% through query optimization, led a production incident review, and worked with analysts to launch a reporting pipeline.",
+    "num_questions": 4,
+    "company_specific": true,
+    "company": "amazon"
+  },
+  "selection": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "candidate_profile": {
+      "gaps_to_probe": [
+        "Hands-on experience deploying and operating services on GCP",
+        "Specific depth with PostgreSQL versus general SQL optimization",
+        "Experience collaborating directly with product managers to define requirements"
+      ],
+      "industry": "Technology",
+      "job_tasks": [
+        "Build reliable Python APIs and data services on GCP",
+        "Optimize PostgreSQL performance",
+        "Lead incident response",
+        "Collaborate with product and analytics teams"
+      ],
+      "keywords": [
+        "Python",
+        "GCP",
+        "PostgreSQL",
+        "Flask",
+        "SQL",
+        "APIs",
+        "Incident Response",
+        "Data Services"
+      ],
+      "resume_anchors": [
+        {
+          "evidence": "Built Flask APIs serving 2 million requests per day",
+          "skills": [
+            "Python",
+            "Flask",
+            "API Development"
+          ],
+          "title": "API Scaling"
+        },
+        {
+          "evidence": "cut p95 latency by 35% through query optimization",
+          "skills": [
+            "SQL",
+            "Query Optimization",
+            "Performance Tuning"
+          ],
+          "title": "Database Optimization"
+        },
+        {
+          "evidence": "led a production incident review",
+          "skills": [
+            "Incident Response",
+            "Post-mortem"
+          ],
+          "title": "Incident Handling"
+        },
+        {
+          "evidence": "worked with analysts to launch a reporting pipeline",
+          "skills": [
+            "Data Pipelines",
+            "Analytics Collaboration"
+          ],
+          "title": "Data Pipeline Delivery"
+        }
+      ],
+      "role_families": [
+        "backend_engineer",
+        "software_engineer"
+      ],
+      "seniority": "mid",
+      "target_company": "amazon",
+      "target_role_title": "Backend Engineer",
+      "top_competencies": [
+        "API Development",
+        "Database Optimization",
+        "Incident Response",
+        "Cross-Functional Collaboration"
+      ]
+    },
+    "company_mode": {
+      "company": "amazon",
+      "enabled": true,
+      "requested_company_questions": 2,
+      "selected_company_questions": 2
+    },
+    "coverage_summary": "The selected set balances Amazon-specific behavioral assessment with backend technical depth. Two company-tagged questions probe Amazon Leadership Principles (Ownership and Bias for Action), while two role-matched backend engineering questions evaluate system architecture tradeoffs and probe the candidate's resume anchor on API scaling under real-world production conditions.",
+    "data_persisted": false,
+    "models": {
+      "embedding": "gemini-embedding-001",
+      "generation": "gemini-3.8-flash"
+    },
+    "questions": [
+      {
+        "company_context": {
+          "company": "amazon",
+          "competency": "Ownership",
+          "guidance_url": "https://amazon.jobs/content/en/our-workplace/leadership-principles",
+          "name": "Amazon",
+          "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained.",
+          "provenance": "company_aligned_practice"
+        },
+        "competencies": [
+          "collaboration"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "ucb_01fa0e13613e",
+        "question_text": "Tell us about a time you pitched in to help a team member finish a project even though it \"wasn't your job.\" What was the result?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.49583,
+        "role_families": [
+          "generic"
+        ],
+        "role_match": false,
+        "selection_reason": "Targets Amazon's core Leadership Principle of Ownership by evaluating whether the candidate looks beyond their immediate responsibilities to help teammates deliver results.",
+        "selection_track": "company",
+        "semantic_score": 0.60435,
+        "seniority": [
+          "entry",
+          "manager",
+          "mid",
+          "senior"
+        ],
+        "source_group": "collaboration",
+        "source_name": "UC Berkeley Behavioral Interview Questions Database",
+        "source_role": "generic",
+        "source_type": "ucb_original",
+        "source_url": "https://hr.berkeley.edu/grow/grow-your-resources/uc-systemwide-core-competency-abcs/interview-questions-database",
+        "strong_answer_signals": [
+          "a specific past situation",
+          "the candidate's individual actions",
+          "an observable result",
+          "reflection or learning"
+        ],
+        "target_resume_anchor": ""
+      },
+      {
+        "company_context": {
+          "company": "amazon",
+          "competency": "Bias for Action",
+          "guidance_url": "https://amazon.jobs/content/en/our-workplace/leadership-principles",
+          "name": "Amazon",
+          "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained.",
+          "provenance": "company_aligned_practice"
+        },
+        "competencies": [
+          "problem_solving",
+          "change_agility"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "ucb_e02a018bbc5d",
+        "question_text": "Tell us about a time when you had to make a decision rapidly but you didn\u2019t have all the information needed to make a good decision.",
+        "question_type": "behavioral",
+        "retrieval_score": 0.48898,
+        "role_families": [
+          "generic"
+        ],
+        "role_match": false,
+        "selection_reason": "Evaluates Amazon's Bias for Action Leadership Principle by assessing how the candidate evaluates calculated risks and makes timely decisions amid ambiguity.",
+        "selection_track": "company",
+        "semantic_score": 0.59997,
+        "seniority": [
+          "entry",
+          "manager",
+          "mid",
+          "senior"
+        ],
+        "source_group": "problem_solving, change_agility",
+        "source_name": "UC Berkeley Behavioral Interview Questions Database",
+        "source_role": "generic",
+        "source_type": "ucb_original",
+        "source_url": "https://hr.berkeley.edu/grow/grow-your-resources/uc-systemwide-core-competency-abcs/interview-questions-database",
+        "strong_answer_signals": [
+          "a specific past situation",
+          "the candidate's individual actions",
+          "an observable result",
+          "reflection or learning"
+        ],
+        "target_resume_anchor": ""
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_c614c886a750",
+        "question_text": "Walk me through a feature you launched that had unexpected behavior at scale.",
+        "question_type": "resume_deep_dive",
+        "retrieval_score": 0.70153,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Probes real-world experience handling scale and diagnostic processes, directly verifying the candidate's experience scaling APIs to high traffic volumes.",
+        "selection_track": "general",
+        "semantic_score": 0.70662,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Specific: what they thought would happen vs what did, how they noticed, and what the diagnostic process looked like."
+        ],
+        "target_resume_anchor": "API Scaling",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      },
+      {
+        "competencies": [
+          "role_specific_behavioral_questions_for_backend_engineer"
+        ],
+        "follow_up_probes": [
+          "What was your individual contribution?",
+          "What measurable result did your actions produce?",
+          "What did you learn, and what would you do differently now?"
+        ],
+        "question_id": "division50_edeb6c4bdeee",
+        "question_text": "Tell me about the most complex system you've designed and shipped. What were the hard tradeoffs?",
+        "question_type": "behavioral",
+        "retrieval_score": 0.68783,
+        "role_families": [
+          "backend_engineer"
+        ],
+        "role_match": true,
+        "selection_reason": "Assesses mid-level backend architectural depth, architectural decision-making, and ability to navigate technical tradeoffs when shipping complex systems.",
+        "selection_track": "general",
+        "semantic_score": 0.68452,
+        "seniority": [
+          "entry",
+          "mid",
+          "senior",
+          "manager"
+        ],
+        "source_group": "Role-specific behavioral questions for Backend Engineer",
+        "source_name": "Division50 role interview question bank",
+        "source_role": "backend engineer",
+        "source_type": "division50_role_kit",
+        "source_url": "https://division50.com/tools/interview-questions/backend-engineer",
+        "strong_answer_signals": [
+          "Names the actual tradeoff (consistency vs latency, build vs buy, scope cut), why they landed where they landed, and what they'd do differently now."
+        ],
+        "target_resume_anchor": "",
+        "why_ask": "Human-curated evidence probe for this role and competency."
+      }
+    ],
+    "request_id": "ms3-cloud-amazon-b3b99ba9",
+    "retrieval": {
+      "candidate_count": 35,
+      "hard_role_filter": true,
+      "vector_db": {
+        "backend": "in-memory"
+      }
+    }
+  },
+  "evaluation": {
+    "bank_version": {
+      "base_sha256": "d1dc449cf5c8d3e60de8a9daa448adecab123e13605e1023a5c3a668a511c929",
+      "beatview_count": 587,
+      "beatview_role_candidates": 72,
+      "company_catalog_version": "company-practice-v1",
+      "company_question_counts": {
+        "amazon": 15,
+        "google": 15,
+        "microsoft": 15
+      },
+      "content_sha256": "7ba37760dac64ff0cd59501f9fe4a6647e66af3be4db81adb4c8d6642fb5121c",
+      "division50_count": 26,
+      "division50_role_candidates": 13,
+      "embedding_created_count": 0,
+      "embedding_dimension": 768,
+      "embedding_model": "gemini-embedding-001",
+      "embedding_reused_count": 1000,
+      "question_count": 1000,
+      "questions_are_llm_generated": false,
+      "roles_in_bank": 81,
+      "source_distribution": {
+        "beatview_role_csv": 587,
+        "division50_role_kit": 26,
+        "ucb_original": 387
+      },
+      "ucb_original_count": 387,
+      "version": "questions-v2"
+    },
+    "company_context": {
+      "company": "amazon",
+      "competency": "Ownership",
+      "guidance": "Look for a specific customer need, personal ownership, evidence behind decisions, tradeoffs, results, and lessons. Use only the mapped principles relevant to the question; do not require every principle in one answer.",
+      "guidance_url": "https://amazon.jobs/content/en/our-workplace/leadership-principles",
+      "provenance": "company_aligned_practice"
+    },
+    "data_persisted": false,
+    "evaluation": {
+      "company_feedback": [
+        "Amazon Ownership practice context: While resolving an unindexed join shows good technical accountability, Amazon's 'Ownership' principle in this prompt context asks for stepping up beyond your assigned boundaries ('never say that\u2019s not my job') to support a peer or project in need. Ground the story in who needed help and why it went beyond your direct remit."
+      ],
+      "content_feedback": [
+        "The story does not answer the prompt: it focuses on resolving a post-migration incident rather than helping a teammate finish a project that fell outside your standard responsibilities.",
+        "Clarify who the colleague was, why the project was at risk, and why stepping in was outside your core job scope to demonstrate collaboration."
+      ],
+      "delivery_feedback": [],
+      "evidence": [
+        {
+          "dimension": "relevance",
+          "explanation": "The answer discusses addressing an operational performance issue rather than describing a situation where the candidate stepped in to help a specific teammate finish a project outside their job scope.",
+          "quote": "our API latency rose after a database migration. I owned the diagnosis",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "specificity",
+          "explanation": "Concrete technical actions, tools, and remediation steps are clearly cited.",
+          "quote": "used traces and query plans to find an unindexed join, coordinated a safe index rollout with the database team, and added a regression test and dashboard alert",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "individual_contribution",
+          "explanation": "The candidate clearly separates their personal actions and leadership from the broader database team.",
+          "quote": "I owned the diagnosis, used traces and query plans to find an unindexed join, coordinated a safe index rollout",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "evidence",
+          "explanation": "The outcome is validated by concrete before-and-after performance metrics.",
+          "quote": "P95 latency fell from 480 ms to 310 ms, a 35 percent improvement",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "reflection",
+          "explanation": "The candidate outlines a clear takeaway and how it changed future team processes.",
+          "quote": "I learned to benchmark migrations before production and now make that part of our release checklist",
+          "verified_in_answer": true
+        },
+        {
+          "dimension": "concision",
+          "explanation": "The narrative is direct, compact, and free of extraneous filler.",
+          "quote": "In my last role, our API latency rose after a database migration. I owned the diagnosis, used traces and query plans to find an unindexed join, coordinated a safe index rollout with the database team, and added a regression test and dashboard alert. P95 latency fell from 480 ms to 310 ms, a 35 percent improvement. I learned to benchmark migrations before production and now make that part of our release checklist.",
+          "verified_in_answer": true
+        }
+      ],
+      "evidence_validation": {
+        "discarded_count": 1,
+        "unsupported_score_dimensions": [
+          "structure"
+        ],
+        "verified_count": 6
+      },
+      "highest_priority_weakness": "relevance",
+      "recommended_follow_up": "Whose project was this originally, and what made stepping in something that was 'not your job' rather than standard production incident triage?",
+      "retry_instruction": "Select an example where another team member was struggling or behind on a deliverable that was not your responsibility, and detail why you chose to help them, how you partnered, and the end result.",
+      "scores": {
+        "concision": 5,
+        "evidence": 4,
+        "individual_contribution": 4,
+        "reflection": 4,
+        "relevance": 2,
+        "specificity": 4,
+        "structure": 4
+      },
+      "strengths": [
+        "Delivers measurable before-and-after impact ('P95 latency fell from 480 ms to 310 ms, a 35 percent improvement').",
+        "Clear individual ownership and technical specificity ('used traces and query plans to find an unindexed join').",
+        "Concise structure with an actionable future-looking takeaway ('make that part of our release checklist')."
+      ],
+      "uncertainty": [
+        "Unverified evidence citations were removed for: structure",
+        "Some rubric scores lack verified answer quotations; treat those scores as provisional."
+      ]
+    },
+    "model": "gemini-3.8-flash",
+    "question": {
+      "competencies": [
+        "collaboration"
+      ],
+      "question_id": "ucb_01fa0e13613e",
+      "question_text": "Tell us about a time you pitched in to help a team member finish a project even though it \"wasn't your job.\" What was the result?"
+    },
+    "request_id": "ms3-cloud-amazon-b3b99ba9-grade",
+    "rubric": {
+      "concision": "Stays focused and avoids repeated setup, filler, and unrelated side stories.",
+      "evidence": "Supports claims with observable outcomes, metrics when available, and exact answer evidence.",
+      "individual_contribution": "Clearly distinguishes the candidate's own decisions and actions from the team's work.",
+      "reflection": "Explains learning, what would change next time, or how later behavior improved.",
+      "relevance": "Directly answers the question and demonstrates the targeted competency.",
+      "specificity": "Uses concrete constraints, decisions, stakeholders, tools, and details instead of generic claims.",
+      "structure": "Uses a clear chronological STAR-like structure with enough context but no confusing jumps."
+    }
+  },
+  "duration_seconds": 80.03
+}

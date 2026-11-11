@@ -1,0 +1,932 @@
+[
+  {
+    "insertId": "6af260b30009af12049791a1",
+    "jsonPayload": {
+      "duration_ms": 8698,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-general-c66c87d8",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "profile",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:23.715877827Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:23.634642Z",
+    "trace": "projects/ac215-peter/traces/55aa1de1fffdc1de8bfe47c58222513e"
+  },
+  {
+    "insertId": "6af260b3000c13edb81ad433",
+    "jsonPayload": {
+      "duration_ms": 157,
+      "model": "gemini-embedding-001",
+      "request_id": "ms3-cloud-general-c66c87d8",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:24.041276811Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:23.791533Z",
+    "trace": "projects/ac215-peter/traces/55aa1de1fffdc1de8bfe47c58222513e"
+  },
+  {
+    "insertId": "6af260b400013fbe442df849",
+    "jsonPayload": {
+      "company": null,
+      "duration_ms": 447,
+      "request_id": "ms3-cloud-general-c66c87d8",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "retrieval",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:24.377195756Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:24.081854Z",
+    "trace": "projects/ac215-peter/traces/55aa1de1fffdc1de8bfe47c58222513e"
+  },
+  {
+    "insertId": "6af260bc00090364fd439d28",
+    "jsonPayload": {
+      "duration_ms": 9291,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-google-1637e047",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "profile",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd8dc50670b46e369be46d9736be15d891bd19fe97eff6ccbc35308063d6efe80100d6a831bc9133df7fa98ff4006a1cf848369fde4196f0a011d4df8dc2c3fcea302deeff663ff540c73db299a8ee2620948f9cb7"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:32.598621410Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:32.590692Z",
+    "trace": "projects/ac215-peter/traces/ce0fcb78a61d2f293d61baded6bd43e3"
+  },
+  {
+    "insertId": "6af260bc000b6a1da6892543",
+    "jsonPayload": {
+      "duration_ms": 157,
+      "model": "gemini-embedding-001",
+      "request_id": "ms3-cloud-google-1637e047",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd8dc50670b46e369be46d9736be15d891bd19fe97eff6ccbc35308063d6efe80100d6a831bc9133df7fa98ff4006a1cf848369fde4196f0a011d4df8dc2c3fcea302deeff663ff540c73db299a8ee2620948f9cb7"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:32.928999440Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:32.748061Z",
+    "trace": "projects/ac215-peter/traces/ce0fcb78a61d2f293d61baded6bd43e3"
+  },
+  {
+    "insertId": "6af260bc000d87551e901309",
+    "jsonPayload": {
+      "company": "google",
+      "duration_ms": 296,
+      "request_id": "ms3-cloud-google-1637e047",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "retrieval",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd8dc50670b46e369be46d9736be15d891bd19fe97eff6ccbc35308063d6efe80100d6a831bc9133df7fa98ff4006a1cf848369fde4196f0a011d4df8dc2c3fcea302deeff663ff540c73db299a8ee2620948f9cb7"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:32.928999440Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:32.886613Z",
+    "trace": "projects/ac215-peter/traces/ce0fcb78a61d2f293d61baded6bd43e3"
+  },
+  {
+    "insertId": "6af260c7000ce9b51fc91d90",
+    "jsonPayload": {
+      "duration_ms": 19764,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-general-c66c87d8",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:44.026398700Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:43.846261Z",
+    "trace": "projects/ac215-peter/traces/55aa1de1fffdc1de8bfe47c58222513e"
+  },
+  {
+    "insertId": "6af260c7000cec3fc336c448",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 28911,
+      "endpoint": "/v1/questions/select",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-general-c66c87d8",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:44.026398700Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:43.846911Z",
+    "trace": "projects/ac215-peter/traces/55aa1de1fffdc1de8bfe47c58222513e"
+  },
+  {
+    "insertId": "6af260ce000389a2bb4087a6",
+    "jsonPayload": {
+      "duration_ms": 17344,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-google-1637e047",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd8dc50670b46e369be46d9736be15d891bd19fe97eff6ccbc35308063d6efe80100d6a831bc9133df7fa98ff4006a1cf848369fde4196f0a011d4df8dc2c3fcea302deeff663ff540c73db299a8ee2620948f9cb7"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:50.246074847Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:50.231842Z",
+    "trace": "projects/ac215-peter/traces/ce0fcb78a61d2f293d61baded6bd43e3"
+  },
+  {
+    "insertId": "6af260ce00039393c5fbecd5",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 27826,
+      "endpoint": "/v1/questions/select",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-google-1637e047",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd8dc50670b46e369be46d9736be15d891bd19fe97eff6ccbc35308063d6efe80100d6a831bc9133df7fa98ff4006a1cf848369fde4196f0a011d4df8dc2c3fcea302deeff663ff540c73db299a8ee2620948f9cb7"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:50.246074847Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:50.234387Z",
+    "trace": "projects/ac215-peter/traces/ce0fcb78a61d2f293d61baded6bd43e3"
+  },
+  {
+    "insertId": "6af260d0000967f44b31c0cc",
+    "jsonPayload": {
+      "company": null,
+      "duration_ms": 8645,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-general-c66c87d8-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:52.683577814Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:52.616436Z",
+    "trace": "projects/ac215-peter/traces/a2f0faff373b73580d21739ae6ce1d3b"
+  },
+  {
+    "insertId": "6af260d0000969c84a35f8ac",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 8646,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-general-c66c87d8-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:09:52.683577814Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:09:52.616904Z",
+    "trace": "projects/ac215-peter/traces/a2f0faff373b73580d21739ae6ce1d3b"
+  },
+  {
+    "insertId": "6af260df000643c99ef7a459",
+    "jsonPayload": {
+      "duration_ms": 14654,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-microsoft-d6d9660d",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "profile",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:07.667679307Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:07.410569Z",
+    "trace": "projects/ac215-peter/traces/0d8666f8c3ca38a0f2b495347a766131"
+  },
+  {
+    "insertId": "6af260df000879e8fce3a694",
+    "jsonPayload": {
+      "duration_ms": 145,
+      "model": "gemini-embedding-001",
+      "request_id": "ms3-cloud-microsoft-d6d9660d",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:07.667679307Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:07.555496Z",
+    "trace": "projects/ac215-peter/traces/0d8666f8c3ca38a0f2b495347a766131"
+  },
+  {
+    "insertId": "6af260df000cbcd6b3a5081f",
+    "jsonPayload": {
+      "company": "microsoft",
+      "duration_ms": 424,
+      "request_id": "ms3-cloud-microsoft-d6d9660d",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "retrieval",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:08.001131692Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:07.834774Z",
+    "trace": "projects/ac215-peter/traces/0d8666f8c3ca38a0f2b495347a766131"
+  },
+  {
+    "insertId": "6af260e100076e163ce654a3",
+    "jsonPayload": {
+      "company": "google",
+      "duration_ms": 19110,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-google-1637e047-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:09.667614170Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:09.486934Z",
+    "trace": "projects/ac215-peter/traces/dc1a11ba658208d03364a359664146ac"
+  },
+  {
+    "insertId": "6af260e100076f43817b0941",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 19110,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-google-1637e047-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:09.667614170Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:09.487235Z",
+    "trace": "projects/ac215-peter/traces/dc1a11ba658208d03364a359664146ac"
+  },
+  {
+    "insertId": "6af260ea0006aad4268f932e",
+    "jsonPayload": {
+      "duration_ms": 8846,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-amazon-b3b99ba9",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "profile",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:18.658054667Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:18.436948Z",
+    "trace": "projects/ac215-peter/traces/12df23f5a43c8f8fa93376e97ebe7aec"
+  },
+  {
+    "insertId": "6af260ea0008fad272b1db37",
+    "jsonPayload": {
+      "duration_ms": 151,
+      "model": "gemini-embedding-001",
+      "request_id": "ms3-cloud-amazon-b3b99ba9",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "embedding",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:18.658054667Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:18.588498Z",
+    "trace": "projects/ac215-peter/traces/12df23f5a43c8f8fa93376e97ebe7aec"
+  },
+  {
+    "insertId": "6af260ea000d3c7679c279c7",
+    "jsonPayload": {
+      "company": "amazon",
+      "duration_ms": 430,
+      "request_id": "ms3-cloud-amazon-b3b99ba9",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "retrieval",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:18.994004192Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:18.867446Z",
+    "trace": "projects/ac215-peter/traces/12df23f5a43c8f8fa93376e97ebe7aec"
+  },
+  {
+    "insertId": "6af260f20002276b7077260e",
+    "jsonPayload": {
+      "duration_ms": 18307,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-microsoft-d6d9660d",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:26.318965235Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:26.141163Z",
+    "trace": "projects/ac215-peter/traces/0d8666f8c3ca38a0f2b495347a766131"
+  },
+  {
+    "insertId": "6af260f200022ada702e7d9e",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 33386,
+      "endpoint": "/v1/questions/select",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-microsoft-d6d9660d",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:26.318965235Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:26.142042Z",
+    "trace": "projects/ac215-peter/traces/0d8666f8c3ca38a0f2b495347a766131"
+  },
+  {
+    "insertId": "6af2610000087c5323b9efe7",
+    "jsonPayload": {
+      "duration_ms": 21689,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-amazon-b3b99ba9",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "rerank",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:40.636710489Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:40.556115Z",
+    "trace": "projects/ac215-peter/traces/12df23f5a43c8f8fa93376e97ebe7aec"
+  },
+  {
+    "insertId": "6af2610000087f9fb1b73534",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 30967,
+      "endpoint": "/v1/questions/select",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-amazon-b3b99ba9",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:10:40.636710489Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:10:40.556959Z",
+    "trace": "projects/ac215-peter/traces/12df23f5a43c8f8fa93376e97ebe7aec"
+  },
+  {
+    "insertId": "6af261150001c06b41c13619",
+    "jsonPayload": {
+      "company": "microsoft",
+      "duration_ms": 34838,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-microsoft-d6d9660d-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:11:01.289227231Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:11:01.114795Z",
+    "trace": "projects/ac215-peter/traces/282c62c8102baaa84c19246bf7e5a65e"
+  },
+  {
+    "insertId": "6af261150001c1c85e617d85",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 34839,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-microsoft-d6d9660d-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:11:01.289227231Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:11:01.115144Z",
+    "trace": "projects/ac215-peter/traces/282c62c8102baaa84c19246bf7e5a65e"
+  },
+  {
+    "insertId": "6af261310007e7725ddbf867",
+    "jsonPayload": {
+      "company": "amazon",
+      "duration_ms": 48862,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-amazon-b3b99ba9-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "evaluation",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:11:29.597280881Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:11:29.518002Z",
+    "trace": "projects/ac215-peter/traces/bcd90ec8a155b385056971d173e1a9b4"
+  },
+  {
+    "insertId": "6af261310007e8fa480dc76d",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 48863,
+      "endpoint": "/v1/answers/evaluate",
+      "http_status": 200,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-amazon-b3b99ba9-grade",
+      "service": "interview-rag",
+      "session_id": "ms3-cloud-acceptance",
+      "stage": "request",
+      "status": "ok"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:11:29.597280881Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-10T00:11:29.518394Z",
+    "trace": "projects/ac215-peter/traces/bcd90ec8a155b385056971d173e1a9b4"
+  },
+  {
+    "insertId": "6af2613200017d83488ef2bb",
+    "jsonPayload": {
+      "bank_version": "questions-v2",
+      "duration_ms": 0,
+      "endpoint": "/v1/questions/select",
+      "http_status": 400,
+      "model": "gemini-3.8-flash",
+      "request_id": "ms3-cloud-invalid-input",
+      "service": "interview-rag",
+      "session_id": null,
+      "stage": "request",
+      "status": "error"
+    },
+    "labels": {
+      "instanceId": "00e8a408bd14de7e898b59cdaac6071508ad313e237268048fd972d5269c1ddf55f23f840201dd9e1eaa8c1c2134a60bf4dcd548b790227372752034daca5de39ad5edc5ae354fe66d9c98eb15a9ddad0b535ae7432cd92b05"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:11:30.264527724Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-00002-9bv",
+        "service_name": "interview-rag"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "ERROR",
+    "timestamp": "2026-11-10T00:11:30.097667Z",
+    "trace": "projects/ac215-peter/traces/20cc2aca7cceb767be4e51ad16029e68"
+  },
+  {
+    "insertId": "6af261320001974f2c06e6ad",
+    "jsonPayload": {
+      "duration_ms": 54,
+      "endpoint": "/questions",
+      "http_status": 400,
+      "request_id": "ms3-cloud-invalid-input",
+      "service": "api-service",
+      "stage": "request",
+      "status": "error"
+    },
+    "labels": {
+      "instanceId": "00e8a408bdb0371cd625e79b7b857963656cb8ec7ea4c38bfa3f250fe6e20f6926c2e3944beda69c7cceafc3d81d50febfc26deb17215ab8119fcfdc970b64db710e3843f36b70812ffa8884c055936434627f50abf284cc2b"
+    },
+    "logName": "projects/ac215-peter/logs/run.googleapis.com%2Fstdout",
+    "receiveTimestamp": "2026-11-10T00:11:30.263737932Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "interview-rag-preview",
+        "location": "us-central1",
+        "project_id": "ac215-peter",
+        "revision_name": "interview-rag-preview-00001-tmw",
+        "service_name": "interview-rag-preview"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "ERROR",
+    "timestamp": "2026-11-10T00:11:30.104271Z"
+  }
+]

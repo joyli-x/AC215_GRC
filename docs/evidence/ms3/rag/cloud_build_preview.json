@@ -1,0 +1,123 @@
+{
+  "artifacts": {
+    "images": [
+      "us-central1-docker.pkg.dev/ac215-peter/grc/api-service:rag-8fe8f23-20261110002328"
+    ]
+  },
+  "createTime": "2026-11-10T00:23:29.848852943Z",
+  "finishTime": "2026-11-10T00:24:15.774478Z",
+  "id": "3ac464ac-74a7-405a-9f91-3028ed0b17c4",
+  "images": [
+    "us-central1-docker.pkg.dev/ac215-peter/grc/api-service:rag-8fe8f23-20261110002328"
+  ],
+  "logUrl": "https://console.cloud.google.com/cloud-build/builds/3ac464ac-74a7-405a-9f91-3028ed0b17c4?project=938429744133",
+  "logsBucket": "gs://938429744133.cloudbuild-logs.googleusercontent.com",
+  "name": "projects/938429744133/locations/global/builds/3ac464ac-74a7-405a-9f91-3028ed0b17c4",
+  "options": {
+    "logging": "LEGACY",
+    "pool": {},
+    "workerRelease": "legacy"
+  },
+  "projectId": "ac215-peter",
+  "queueTtl": "3600s",
+  "results": {
+    "buildStepImages": [
+      "sha256:245c2a8d88bf9bb5d4949a150e8cfa933ee3fe08b3e216e74e361eced26e9cd1"
+    ],
+    "buildStepOutputs": [
+      ""
+    ],
+    "images": [
+      {
+        "artifactRegistryPackage": "projects/ac215-peter/locations/us-central1/repositories/grc/packages/api-service/versions/sha256:afc9886dfa2bcf4c136d9f3c9d8f9ff63f99ea3b7b7b1a7aea3aa2d15cdc1a16",
+        "digest": "sha256:afc9886dfa2bcf4c136d9f3c9d8f9ff63f99ea3b7b7b1a7aea3aa2d15cdc1a16",
+        "name": "us-central1-docker.pkg.dev/ac215-peter/grc/api-service:rag-8fe8f23-20261110002328",
+        "pushTiming": {
+          "endTime": "2026-11-10T00:24:13.655182845Z",
+          "startTime": "2026-11-10T00:23:56.808902337Z"
+        }
+      }
+    ],
+    "resourceUsage": {
+      "averageCpuUtilization": 0.6302807,
+      "averageMemoryUtilization": 0.090158276,
+      "peakCpuUtilization": 1.0,
+      "peakMemoryUtilization": 0.1039922,
+      "totalCpuDuration": "54.080s"
+    }
+  },
+  "serviceAccount": "projects/ac215-peter/serviceAccounts/938429744133-compute@developer.gserviceaccount.com",
+  "source": {
+    "storageSource": {
+      "bucket": "ac215-peter_cloudbuild",
+      "generation": "1794270209526013",
+      "object": "source/1794270209.008607-9f6cb10b11654db1adfcce5ba1f3fd9f.tgz"
+    }
+  },
+  "sourceProvenance": {
+    "fileHashes": {
+      "gs://ac215-peter_cloudbuild/source/1794270209.008607-9f6cb10b11654db1adfcce5ba1f3fd9f.tgz#1794270209526013": {
+        "fileHash": [
+          {
+            "type": "MD5",
+            "value": "JHsd5Cn6zbb7ezzibON6Tw=="
+          },
+          {
+            "type": "SHA256",
+            "value": "VE5yzvNKN9Ae_tJENIbenxiqZMc1bwRXjTU3cBoyuj4="
+          }
+        ]
+      }
+    },
+    "resolvedStorageSource": {
+      "bucket": "ac215-peter_cloudbuild",
+      "generation": "1794270209526013",
+      "object": "source/1794270209.008607-9f6cb10b11654db1adfcce5ba1f3fd9f.tgz"
+    }
+  },
+  "startTime": "2026-11-10T00:23:30.645286883Z",
+  "status": "SUCCESS",
+  "steps": [
+    {
+      "args": [
+        "docker",
+        "build",
+        "--network",
+        "cloudbuild",
+        "--no-cache",
+        "-t",
+        "us-central1-docker.pkg.dev/ac215-peter/grc/api-service:rag-8fe8f23-20261110002328",
+        "."
+      ],
+      "name": "gcr.io/cloud-builders/gcb-internal",
+      "pullTiming": {
+        "endTime": "2026-11-10T00:23:35.601533195Z",
+        "startTime": "2026-11-10T00:23:35.599376278Z"
+      },
+      "status": "SUCCESS",
+      "timing": {
+        "endTime": "2026-11-10T00:23:56.762244132Z",
+        "startTime": "2026-11-10T00:23:35.599376278Z"
+      }
+    }
+  ],
+  "timeout": "3600s",
+  "timing": {
+    "BUILD": {
+      "endTime": "2026-11-10T00:23:56.808397911Z",
+      "startTime": "2026-11-10T00:23:34.913898879Z"
+    },
+    "FETCHSOURCE": {
+      "endTime": "2026-11-10T00:23:34.913616266Z",
+      "startTime": "2026-11-10T00:23:31.730062090Z"
+    },
+    "PUSH": {
+      "endTime": "2026-11-10T00:24:13.658208509Z",
+      "startTime": "2026-11-10T00:23:56.808878686Z"
+    },
+    "STORAGE_SOURCE": {
+      "endTime": "2026-11-10T00:23:34.913616266Z",
+      "startTime": "2026-11-10T00:23:31.730062090Z"
+    }
+  }
+}

@@ -1,0 +1,236 @@
+{
+  "version": "company-practice-v1",
+  "companies": {
+    "microsoft": {
+      "name": "Microsoft",
+      "guidance_url": "https://careers.microsoft.com/v2/global/en/hiring-tips/interview-tips.html",
+      "focus": [
+        "Growth mindset",
+        "Collaboration",
+        "Inclusion",
+        "Customer focus"
+      ],
+      "evaluation_guidance": "Look for learning from feedback, collaboration across differences, customer perspective, and accountable actions. Assess only evidence in the answer.",
+      "questions": [
+        {
+          "question_id": "ucb_da46e4d8f422",
+          "competency": "Growth mindset"
+        },
+        {
+          "question_id": "ucb_e739b8a8e85c",
+          "competency": "Growth mindset"
+        },
+        {
+          "question_id": "ucb_2f6120841b37",
+          "competency": "Growth mindset"
+        },
+        {
+          "question_id": "ucb_a9eeeb369663",
+          "competency": "Growth mindset"
+        },
+        {
+          "question_id": "ucb_ca0094cfa977",
+          "competency": "Collaboration"
+        },
+        {
+          "question_id": "ucb_0eef80b28c98",
+          "competency": "Collaboration"
+        },
+        {
+          "question_id": "ucb_c4f2885cc404",
+          "competency": "Inclusion"
+        },
+        {
+          "question_id": "ucb_b28be436653c",
+          "competency": "Collaboration"
+        },
+        {
+          "question_id": "ucb_1d6fc4f13188",
+          "competency": "Collaboration"
+        },
+        {
+          "question_id": "ucb_d0d98ab8f6de",
+          "competency": "Customer focus"
+        },
+        {
+          "question_id": "ucb_08034b2f044b",
+          "competency": "Customer focus"
+        },
+        {
+          "question_id": "ucb_11662b584ac1",
+          "competency": "Inclusion"
+        },
+        {
+          "question_id": "ucb_2210123b2d67",
+          "competency": "Growth mindset"
+        },
+        {
+          "question_id": "ucb_84cb880cc039",
+          "competency": "Growth mindset"
+        },
+        {
+          "question_id": "ucb_01fa0e13613e",
+          "competency": "Collaboration"
+        }
+      ],
+      "provenance": "company_aligned_practice",
+      "reviewed_on": "2026-11-09",
+      "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained."
+    },
+    "amazon": {
+      "name": "Amazon",
+      "guidance_url": "https://amazon.jobs/content/en/our-workplace/leadership-principles",
+      "focus": [
+        "Customer Obsession",
+        "Ownership",
+        "Dive Deep",
+        "Bias for Action",
+        "Invent and Simplify",
+        "Learn and Be Curious",
+        "Earn Trust"
+      ],
+      "evaluation_guidance": "Look for a specific customer need, personal ownership, evidence behind decisions, tradeoffs, results, and lessons. Use only the mapped principles relevant to the question; do not require every principle in one answer.",
+      "questions": [
+        {
+          "question_id": "ucb_d0d98ab8f6de",
+          "competency": "Customer Obsession"
+        },
+        {
+          "question_id": "ucb_08034b2f044b",
+          "competency": "Customer Obsession"
+        },
+        {
+          "question_id": "ucb_01fa0e13613e",
+          "competency": "Ownership"
+        },
+        {
+          "question_id": "ucb_45cdfe13f599",
+          "competency": "Ownership"
+        },
+        {
+          "question_id": "ucb_8d143b420d77",
+          "competency": "Dive Deep"
+        },
+        {
+          "question_id": "ucb_73c243ff167b",
+          "competency": "Dive Deep"
+        },
+        {
+          "question_id": "ucb_4ad7a4de5661",
+          "competency": "Dive Deep"
+        },
+        {
+          "question_id": "ucb_e02a018bbc5d",
+          "competency": "Bias for Action"
+        },
+        {
+          "question_id": "ucb_dcbbdbc390e7",
+          "competency": "Invent and Simplify"
+        },
+        {
+          "question_id": "ucb_3b8948eb8c71",
+          "competency": "Invent and Simplify"
+        },
+        {
+          "question_id": "ucb_efa52a79b35a",
+          "competency": "Ownership"
+        },
+        {
+          "question_id": "ucb_84cb880cc039",
+          "competency": "Learn and Be Curious"
+        },
+        {
+          "question_id": "ucb_da46e4d8f422",
+          "competency": "Learn and Be Curious"
+        },
+        {
+          "question_id": "ucb_ca0094cfa977",
+          "competency": "Earn Trust"
+        },
+        {
+          "question_id": "ucb_dcdbfe3ba73f",
+          "competency": "Ownership"
+        }
+      ],
+      "provenance": "company_aligned_practice",
+      "reviewed_on": "2026-11-09",
+      "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained."
+    },
+    "google": {
+      "name": "Google",
+      "guidance_url": "https://rework.withgoogle.com/intl/en/guides/a-guide-to-structured-interviewing-for-better-hiring-practices",
+      "focus": [
+        "Role-relevant problem solving",
+        "Team contribution",
+        "Evidence-based decisions",
+        "Reflection"
+      ],
+      "evaluation_guidance": "Use a consistent behavioral rubric: identify the problem, the candidate action, reasoning, team impact, and outcome. These practice themes are our interpretation of structured interviewing guidance, not an official Google hiring scorecard.",
+      "questions": [
+        {
+          "question_id": "ucb_1466bf1253a5",
+          "competency": "Team contribution"
+        },
+        {
+          "question_id": "ucb_401a92c0f0fa",
+          "competency": "Team contribution"
+        },
+        {
+          "question_id": "ucb_095cfbb253a5",
+          "competency": "Team contribution"
+        },
+        {
+          "question_id": "ucb_239b596d7c4d",
+          "competency": "Team contribution"
+        },
+        {
+          "question_id": "ucb_0eef80b28c98",
+          "competency": "Team contribution"
+        },
+        {
+          "question_id": "ucb_4ad7a4de5661",
+          "competency": "Evidence-based decisions"
+        },
+        {
+          "question_id": "ucb_627f9e912b29",
+          "competency": "Evidence-based decisions"
+        },
+        {
+          "question_id": "ucb_f911a8a4866d",
+          "competency": "Evidence-based decisions"
+        },
+        {
+          "question_id": "ucb_8d143b420d77",
+          "competency": "Role-relevant problem solving"
+        },
+        {
+          "question_id": "ucb_dcbbdbc390e7",
+          "competency": "Role-relevant problem solving"
+        },
+        {
+          "question_id": "ucb_221779a372a1",
+          "competency": "Role-relevant problem solving"
+        },
+        {
+          "question_id": "ucb_3b8948eb8c71",
+          "competency": "Role-relevant problem solving"
+        },
+        {
+          "question_id": "ucb_ca7eaaa2201d",
+          "competency": "Reflection"
+        },
+        {
+          "question_id": "ucb_84cb880cc039",
+          "competency": "Reflection"
+        },
+        {
+          "question_id": "ucb_a9eeeb369663",
+          "competency": "Reflection"
+        }
+      ],
+      "provenance": "company_aligned_practice",
+      "reviewed_on": "2026-11-09",
+      "notice": "Human-authored practice questions curated for this company; not verified questions asked by the company. Original question sources are retained."
+    }
+  }
+}
