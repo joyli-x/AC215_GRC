@@ -26,9 +26,9 @@ def demo_cfg():
 def test_demo_run_writes_model_metrics_and_info(tmp_path):
     out = tmp_path / "out"
     result = train.run(demo_cfg(), "demo", str(out), use_wandb="off", workdir=tmp_path / "w")
-    assert {p.name for p in out.iterdir()} == {"model.joblib", "metrics.json", "run_info.json"}
+    assert {p.name for p in out.iterdir()} == {"model.joblib", "metrics.json", "run_info.json", "errors.csv"}
     m = json.loads((out / "metrics.json").read_text())
-    assert set(m) == {"model", "baseline"}
+    assert {"model", "baseline"} <= set(m)  # plus confusion, per_person, per_target, cv
     assert {"accuracy", "precision", "recall", "f1", "roc_auc"} <= set(m["model"])
     assert m["model"]["accuracy"] > 0.8                      # synthetic data is learnable
     assert result["info"]["data_sha256"] and result["info"]["n_test"] > 0
@@ -152,7 +152,7 @@ def test_example_labels_file_has_the_right_columns():
 
 def test_submit_dry_run_writes_job_config(tmp_path):
     env = {**os.environ, "PROJECT": "proj", "BUCKET": "bkt", "REPO": "grc",
-           "SA": "training@proj.iam.gserviceaccount.com", "DRY_RUN": "1"}
+           "SA": "training@proj.iam.gserviceaccount.com", "DRY_RUN": "1", "ALLOW_DIRTY": "1"}
     res = subprocess.run(["bash", "submit.sh", "configs/gaze.yaml", "gs://bkt/training/gaze/x.csv"],
                          cwd=ROOT, env=env, capture_output=True, text=True)
     assert res.returncode == 0, res.stderr

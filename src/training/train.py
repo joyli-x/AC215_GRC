@@ -164,6 +164,28 @@ def build_model(cfg: dict):
     return make_pipeline(StandardScaler(), cls(**params))
 
 
+def person_weights(df: pd.DataFrame, cfg: dict) -> np.ndarray | None:
+    """With balance_people: true, give every person the same total weight in training.
+
+    Each row of a person with n rows gets weight N / (P * n), so the weights still sum to N
+    (the number of rows) and every one of the P people counts equally, however many frames
+    they recorded. Without it (or without a group column), every frame counts the same.
+    """
+    group = cfg.get("group")
+    if not cfg.get("balance_people") or not group or group not in df.columns:
+        return None
+    counts = df[group].map(df[group].value_counts()).to_numpy(dtype=float)
+    return len(df) / (df[group].nunique() * counts)
+
+
+def fit_model(cfg: dict, train: pd.DataFrame):
+    """Build the pipeline and fit it, passing per-person weights to the classifier if asked."""
+    model = build_model(cfg)
+    weights = person_weights(train, cfg)
+    extra = {f"{model.steps[-1][0]}__sample_weight": weights} if weights is not None else {}
+    return model.fit(train[list(cfg["features"])], train[cfg["label"]], **extra)
+
+
 def score(y_true, y_pred, y_prob=None) -> dict:
     m = {
         "accuracy": accuracy_score(y_true, y_pred),
@@ -249,7 +271,7 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
         train, test = df.iloc[train_idx], df.iloc[test_idx]
         if train[label].nunique() < 2:
             continue
-        model = build_model(cfg).fit(train[features], train[label])
+        model = fit_model(cfg, train)
         fold = {group: str(test[group].iloc[0]), "n": len(test),
                 "model": score(test[label], model.predict(test[features]))}
         base = baseline_predict(test, cfg)
@@ -363,7 +385,7 @@ def run(cfg: dict, data_uri: str, output_uri: str, use_wandb: str = "auto", work
         raise SystemExit("the training split has only one class; record more varied data")
 
     features, label = list(cfg["features"]), cfg["label"]
-    model = build_model(cfg).fit(train[features], train[label])
+    model = fit_model(cfg, train)
     y_prob = model.predict_proba(test[features])[:, 1]
     y_pred = model.predict(test[features])
     metrics = {"model": score(test[label], y_pred, y_prob)}

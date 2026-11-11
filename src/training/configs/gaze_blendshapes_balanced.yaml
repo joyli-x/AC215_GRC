@@ -1,0 +1,33 @@
+# Same as gaze_blendshapes.yaml, with each person weighted equally in training (one person had ~64% of frames).
+# Gaze classifier with eye-state features added: the same as gaze.yaml plus eye openness and
+# MediaPipe's eye blendshapes. Train on the same table as gaze.yaml (built without --calibrate)
+# so the two runs are scored on the same frames.
+name: gaze-blendshapes-balanced
+data: gs://BUCKET/training/gaze/gaze_frames.csv   # replace BUCKET, or pass --data
+label: on_camera_label
+balance_people: true    # every person counts equally in training, however many frames they have
+group: person            # hold out whole people, so test frames are from someone the model never saw
+test_size: 0.25          # share of people held out (or list them in test_groups)
+seed: 42
+cv: leave_one_group_out   # also report the comparison with each person held out in turn
+filter:
+  usable: true           # only frames where visual found a usable face
+abs_features: [yaw, pitch, eye_yaw, eye_pitch, gaze_yaw_err, gaze_pitch_err]   # adds abs_<col>
+features: [yaw, pitch, eye_yaw, eye_pitch, gaze_yaw_err, gaze_pitch_err, face_cx, face_cy,
+           abs_yaw, abs_pitch, abs_eye_yaw, abs_eye_pitch, abs_gaze_yaw_err, abs_gaze_pitch_err,
+           # eye openness and MediaPipe's eye blendshapes: looking down at notes closes the eyes a
+           # little and raises eyeLookDown, even when the gaze angles barely change
+           eye_open, bs_eyeLookDownLeft, bs_eyeLookDownRight, bs_eyeLookUpLeft, bs_eyeLookUpRight,
+           bs_eyeLookInLeft, bs_eyeLookInRight, bs_eyeLookOutLeft, bs_eyeLookOutRight,
+           bs_eyeBlinkLeft, bs_eyeBlinkRight, bs_eyeSquintLeft, bs_eyeSquintRight]
+model:
+  type: logistic_regression   # or random_forest, mlp
+  params: {C: 1.0, max_iter: 1000, class_weight: balanced}   # ~1/3 of frames are on camera
+  # mlp example:  type: mlp
+  #               params: {hidden_layer_sizes: [32, 16], alpha: 0.001, max_iter: 2000, early_stopping: true}
+baseline:                # the current rule in src/visual/scripts/feature_config.py
+  type: threshold
+  rules: {gaze_yaw_err: 12.0, gaze_pitch_err: 15.0}
+wandb:
+  project: grc-training
+  tags: [gaze, visual, blendshapes, balanced]
