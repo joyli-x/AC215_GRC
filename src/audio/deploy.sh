@@ -25,7 +25,7 @@ mkdir -p src/audio/templates
 cp templates/01_audio_features.schema.json src/audio/templates/
 
 echo "Building ${IMAGE} ..."
-gcloud builds submit src/audio --project "${PROJECT}" --tag "${IMAGE}"
+gcloud builds submit src/audio --project "${PROJECT}" --tag "${IMAGE}" --timeout=30m
 
 echo "Deploying ${SERVICE} ..."
 gcloud run deploy "${SERVICE}" \
