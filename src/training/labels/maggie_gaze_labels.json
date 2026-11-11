@@ -1,0 +1,160 @@
+{
+ "person": "maggie",
+ "source": "call-out times from the transcript's word timestamps (make_gaze_labels.py)",
+ "label_rule": "on_camera is true for targets ['camera']",
+ "clips": [
+  {
+   "file": "maggie_clip_1.mp4",
+   "segments": [
+    {
+     "start": 3.97,
+     "end": 8.18,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 8.74,
+     "end": 14.0,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 14.52,
+     "end": 18.62,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 19.23,
+     "end": 22.63,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 23.17,
+     "end": 26.71,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 26.97,
+     "end": 37,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 40.75,
+     "end": 47.75,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 53.68,
+     "end": 60.68,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "maggie_clip_2.mp4",
+   "segments": [
+    {
+     "start": 3.44,
+     "end": 9.1,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 9.7,
+     "end": 14.52,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 19.6,
+     "end": 23.83,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 24.35,
+     "end": 30.99,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 31.37,
+     "end": 42,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 44.4,
+     "end": 51.4,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 54.36,
+     "end": 59.88,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "maggie_clip_3.mp4",
+   "segments": [
+    {
+     "start": 4.46,
+     "end": 9.41,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 9.91,
+     "end": 14.45,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 14.95,
+     "end": 19.87,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 20.41,
+     "end": 24.5,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 25.07,
+     "end": 30.4,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 30.64,
+     "end": 37.64,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 39.9,
+     "end": 46.9,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 51.61,
+     "end": 56.61,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  }
+ ]
+}

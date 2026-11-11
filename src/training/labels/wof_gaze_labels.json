@@ -1,0 +1,60 @@
+{
+ "person": "wof",
+ "source": "call-out times from the transcript's word timestamps (make_gaze_labels.py)",
+ "label_rule": "on_camera is true for targets ['camera']",
+ "clips": [
+  {
+   "file": "wof_clip_1.mp4",
+   "segments": [
+    {
+     "start": 3.52,
+     "end": 10.01,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 10.63,
+     "end": 16.55,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 17.17,
+     "end": 23.2,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 23.8,
+     "end": 29.64,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 30.18,
+     "end": 35.37,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 35.69,
+     "end": 42,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 43.72,
+     "end": 49.42,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 49.93,
+     "end": 54.41,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  }
+ ]
+}
