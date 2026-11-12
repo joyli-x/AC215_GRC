@@ -165,25 +165,56 @@ def build_model(cfg: dict):
     return make_pipeline(StandardScaler(), cls(**params))
 
 
-def person_weights(df: pd.DataFrame, cfg: dict) -> np.ndarray | None:
-    """With balance_people: true, give every person the same total weight in training.
+def balance_mode(cfg: dict) -> str | None:
+    """'person', 'person_target' or None. balance_people: true is the older spelling of 'person'."""
+    mode = cfg.get("balance") or ("person" if cfg.get("balance_people") else None)
+    if mode not in (None, "person", "person_target"):
+        raise SystemExit(f"balance must be 'person' or 'person_target', got {mode!r}")
+    return mode
 
-    Each row of a person with n rows gets weight N / (P * n), so the weights still sum to N
-    (the number of rows) and every one of the P people counts equally, however many frames
-    they recorded. Without it (or without a group column), every frame counts the same.
+
+def person_weights(df: pd.DataFrame, cfg: dict) -> np.ndarray | None:
+    """Per-frame training weights, scaled so they sum to the number of frames.
+
+    balance: person         every person gets the same total weight, however many frames they
+                            recorded (each frame of a person with n frames: N / (P * n)).
+    balance: person_target  every person gets the same total weight; within a person, on-camera
+                            and off-camera frames get half each; within each half, every scripted
+                            target gets an equal share. So one long look (a 100 s reading stretch)
+                            counts as much as one short look at a corner. A person with only one
+                            class (e.g. no camera frames left after calibration) puts all of their
+                            weight on it.
+    Without balancing (or without a group column), every frame counts the same.
     """
-    group = cfg.get("group")
-    if not cfg.get("balance_people") or not group or group not in df.columns:
+    mode, group, label = balance_mode(cfg), cfg.get("group"), cfg.get("label")
+    if not mode or not group or group not in df.columns:
         return None
-    counts = df[group].map(df[group].value_counts()).to_numpy(dtype=float)
-    return len(df) / (df[group].nunique() * counts)
+    if mode == "person":
+        counts = df[group].map(df[group].value_counts()).to_numpy(dtype=float)
+        return len(df) / (df[group].nunique() * counts)
+    if "target" not in df.columns:
+        raise SystemExit("balance: person_target needs a 'target' column in the data")
+    w = pd.Series(0.0, index=df.index)
+    for _, person in df.groupby(group):
+        classes = person.groupby(label)
+        for _, cls in classes:
+            targets = cls.groupby("target")
+            for _, cell in targets:
+                w[cell.index] = 1.0 / (len(classes) * len(targets) * len(cell))
+    w = w.to_numpy()
+    return w * len(df) / w.sum()
 
 
 def fit_model(cfg: dict, train: pd.DataFrame):
-    """Build the pipeline and fit it, passing per-person weights to the classifier if asked."""
+    """Build the pipeline and fit it, passing per-frame weights to the classifier if asked."""
     model = build_model(cfg)
     weights = person_weights(train, cfg)
-    extra = {f"{model.steps[-1][0]}__sample_weight": weights} if weights is not None else {}
+    step = model.steps[-1][0]
+    if balance_mode(cfg) == "person_target" and "class_weight" in model.steps[-1][1].get_params():
+        # the weights already balance the classes per person; scikit-learn's class_weight would be
+        # computed from raw frame counts and tilt the model back towards the rarer class
+        model.set_params(**{f"{step}__class_weight": None})
+    extra = {f"{step}__sample_weight": weights} if weights is not None else {}
     return model.fit(train[list(cfg["features"])], train[cfg["label"]], **extra)
 
 

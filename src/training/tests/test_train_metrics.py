@@ -137,3 +137,35 @@ def test_balanced_run_trains_for_every_model_type(tmp_path, model):
             model={"type": model, "params": {} if model == "random_forest" else {"max_iter": 300}})
     out = train.run(c, "demo", str(tmp_path / model), use_wandb="off", workdir=tmp_path / "w")
     assert out["metrics"]["cv"]["model"]["balanced_accuracy_mean"] > 0.9
+
+
+def test_person_target_balance_weights_people_classes_and_targets_equally():
+    df = pd.DataFrame({
+        "person": ["a"] * 110 + ["b"] * 30,
+        "target": ["camera"] * 10 + ["screen_script"] * 90 + ["top_left"] * 10
+                  + ["camera"] * 10 + ["screen_script"] * 10 + ["top_left"] * 10,
+        "on_camera_label": [1] * 10 + [0] * 100 + [1] * 10 + [0] * 20,
+    })
+    w = pd.Series(train.person_weights(df, {"group": "person", "label": "on_camera_label",
+                                            "balance": "person_target"}), index=df.index)
+    by = lambda mask: w[mask].sum()
+    a, b = df["person"] == "a", df["person"] == "b"
+    assert abs(by(a) - by(b)) < 1e-9                                         # people equal
+    assert abs(by(a & (df.on_camera_label == 1)) - by(a & (df.on_camera_label == 0))) < 1e-9  # classes equal
+    assert abs(by(a & (df.target == "screen_script")) - by(a & (df.target == "top_left"))) < 1e-9  # long = short
+    assert abs(w.sum() - len(df)) < 1e-9
+
+
+def test_person_target_balance_switches_off_class_weight(tmp_path):
+    c = cfg(cv="leave_one_group_out", balance="person_target",
+            model={"type": "logistic_regression", "params": {"class_weight": "balanced", "max_iter": 500}})
+    df = train.prepare(train.demo_data(), c)
+    assert train.fit_model(c, df).steps[-1][1].class_weight is None
+    out = train.run(c, "demo", str(tmp_path / "o"), use_wandb="off", workdir=tmp_path / "w")
+    assert out["metrics"]["cv"]["model"]["balanced_accuracy_mean"] > 0.9
+
+
+def test_balance_people_true_still_means_person():
+    assert train.balance_mode({"balance_people": True}) == "person"
+    with pytest.raises(SystemExit):
+        train.balance_mode({"balance": "everyone"})

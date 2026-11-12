@@ -7,6 +7,12 @@
    "file": "zhuoying_clip_1.mp4",
    "segments": [
     {
+     "start": 2,
+     "end": 40,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
      "start": 41.75,
      "end": 44.87,
      "target": "camera",
@@ -48,6 +54,12 @@
    "file": "zhuoying_clip_2.mp4",
    "segments": [
     {
+     "start": 2,
+     "end": 47,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
      "start": 48.02,
      "end": 53.49,
      "target": "camera",
@@ -82,6 +94,12 @@
   {
    "file": "zhuoying_clip_3.mp4",
    "segments": [
+    {
+     "start": 2,
+     "end": 48,
+     "target": "screen_script",
+     "on_camera": false
+    },
     {
      "start": 49.82,
      "end": 52.62,
