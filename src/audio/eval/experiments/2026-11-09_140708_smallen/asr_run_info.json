@@ -1,0 +1,33 @@
+{
+  "created_utc": "2026-11-09T19:07:00+00:00",
+  "asr": {
+    "model": "small.en",
+    "align_model": "WAV2VEC2_ASR_BASE_960H",
+    "device": "cpu",
+    "compute_type": "int8",
+    "batch_size": 8,
+    "language": "en",
+    "initial_prompt": "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, yeah."
+  },
+  "versions": {
+    "python": "3.12.14",
+    "whisperx": "3.8.6",
+    "faster-whisper": "1.2.1",
+    "ctranslate2": "4.8.3",
+    "torch": "2.8.0",
+    "transformers": "4.57.6"
+  },
+  "peak_memory_mb": 2173.1,
+  "clips": {
+    "long_pause": {
+      "runtime_s": 2.91,
+      "audio_offset_s": 0.065,
+      "duration_s": 26.61
+    },
+    "umms": {
+      "runtime_s": 1.92,
+      "audio_offset_s": 0.233,
+      "duration_s": 14.49
+    }
+  }
+}

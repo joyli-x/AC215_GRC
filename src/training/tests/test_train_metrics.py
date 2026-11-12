@@ -1,61 +1,127 @@
-"""The evaluation outputs promised for MS3: confusion matrices, per-person and per-target
-breakdowns, leave-one-person-out comparison, and the representative-errors file."""
+"""The evaluation outputs added in MS3: confusion matrices, per-person and per-target breakdowns,
+leave-one-person-out cross-validation, the error list, absolute-value features and the MLP option,
+plus balancing people and cross-validated per-target results."""
+
 import json
 import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 import train  # noqa: E402
 
 
-def demo_cfg(tmp_path, **overrides):
-    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "configs/demo.yaml").read_text())
-    cfg.update(overrides)
-    return cfg
+def cfg(**overrides):
+    base = yaml.safe_load((ROOT / "configs" / "demo.yaml").read_text())
+    return {**base, **overrides}
 
 
-def test_demo_run_writes_all_outputs(tmp_path):
+@pytest.fixture
+def result(tmp_path):
     out = tmp_path / "out"
-    result = train.run(demo_cfg(tmp_path), "demo", str(out), use_wandb="off", workdir=tmp_path / "work")
-    for name in ("model.joblib", "metrics.json", "run_info.json", "errors.csv"):
-        assert (out / name).exists(), name
-    m = json.loads((out / "metrics.json").read_text())
-    assert set(m["confusion"]) == {"model", "baseline"}
-    assert sum(m["confusion"]["model"].values()) == result["info"]["n_test"]
-    assert len(m["per_person"]) >= 1 and all(r["n"] > 0 for r in m["per_person"])
-    assert {r["target"] for r in m["per_target"]} >= {"camera"}
-    assert len(m["cv"]["folds"]) == 6  # demo data has 6 people, each held out once
+    r = train.run(cfg(cv="leave_one_group_out"), "demo", str(out), use_wandb="off", workdir=tmp_path / "w")
+    return r, out
 
 
-def test_abs_features_let_logistic_regression_beat_the_rule(tmp_path):
-    m = train.run(demo_cfg(tmp_path), "demo", str(tmp_path / "out"), use_wandb="off",
-                  workdir=tmp_path / "w")["metrics"]
-    assert m["cv"]["model"]["f1_mean"] > m["cv"]["baseline"]["f1_mean"]
+# ---------------------------------------------------------------- outputs and breakdowns
+
+def test_confusion_counts_add_up_to_the_test_set(result):
+    r, _ = result
+    n_test = r["info"]["n_test"]
+    for who in ("model", "baseline"):
+        cm = r["metrics"]["confusion"][who]
+        assert set(cm) == {"tp", "fp", "fn", "tn"}
+        assert sum(cm.values()) == n_test
 
 
-def test_baseline_rule_columns_with_nan_are_dropped_for_both(tmp_path):
-    cfg = demo_cfg(tmp_path, features=["yaw", "pitch"])  # rule columns no longer in features
-    df = train.demo_data()
-    df.loc[:9, "gaze_yaw_err"] = float("nan")
-    assert len(train.prepare(df, cfg)) == len(df) - 10
+def test_per_person_covers_exactly_the_held_out_people(result):
+    r, _ = result
+    held_out = r["info"]["split"].split(":", 1)[1]
+    people = {row["person"] for row in r["metrics"]["per_person"]}
+    assert people and all(p in held_out for p in people)
+    assert all({"n", "model_accuracy", "baseline_accuracy"} <= set(row) for row in r["metrics"]["per_person"])
 
 
-def test_errors_are_mistakes_sorted_by_confidence(tmp_path):
-    out = tmp_path / "out"
-    train.run(demo_cfg(tmp_path), "demo", str(out), use_wandb="off", workdir=tmp_path / "w")
+def test_per_target_has_one_row_per_scripted_target(result):
+    r, _ = result
+    targets = {row["target"] for row in r["metrics"]["per_target"]}
+    assert "camera" in targets and len(targets) >= 2
+    camera = next(row for row in r["metrics"]["per_target"] if row["target"] == "camera")
+    assert camera["share_on_camera"] == 1.0          # every camera look is labelled on camera
+
+
+def test_errors_csv_lists_only_mistakes_most_confident_first(result):
+    _, out = result
     errors = pd.read_csv(out / "errors.csv")
+    assert len(errors) <= 25
     assert (errors["predicted"] != errors["on_camera_label"]).all()
     conf = (errors["prob_on_camera"] - 0.5).abs()
     assert conf.is_monotonic_decreasing
+    assert {"person", "clip", "t_s", "target"} <= set(errors.columns)    # enough to find the frame
 
 
-def test_mlp_is_available():
-    cfg = {"seed": 0, "model": {"type": "mlp", "params": {"hidden_layer_sizes": [8], "max_iter": 50}}}
-    assert train.build_model(cfg).steps[-1][0] == "mlpclassifier"
+def test_metrics_json_matches_the_returned_metrics(result):
+    r, out = result
+    assert json.loads((out / "metrics.json").read_text()) == json.loads(json.dumps(r["metrics"]))
 
+
+# ---------------------------------------------------------------- cross-validation
+
+def test_leave_one_person_out_covers_every_person(result):
+    r, _ = result
+    cv = r["metrics"]["cv"]
+    assert len(cv["folds"]) == 6                       # demo data has 6 people
+    assert {"accuracy_mean", "accuracy_std", "f1_mean", "balanced_accuracy_mean"} <= set(cv["model"])
+    assert "baseline" in cv
+
+
+def test_cv_is_skipped_without_the_setting_or_with_too_few_people():
+    df = train.prepare(train.demo_data(n_people=6), cfg())
+    assert train.cross_validate(df, cfg(cv=None)) is None                # cv not requested
+    two = train.prepare(train.demo_data(n_people=2), cfg())
+    assert train.cross_validate(two, cfg(cv="leave_one_group_out")) is None
+
+
+def test_cv_per_target_covers_every_frame_once(result):
+    cv = result[0]["metrics"]["cv"]
+    total = sum(f["n"] for f in cv["folds"])
+    assert sum(r["n"] for r in cv["per_target"]) == total               # each frame once, across all folds
+    assert sum(r["n"] for r in cv["per_person_target"]) == total
+    assert {"person", "target", "model_accuracy", "baseline_accuracy"} <= set(cv["per_person_target"][0])
+
+
+# ---------------------------------------------------------------- features, data and models
+
+def test_abs_features_are_added_before_training():
+    df = train.prepare(train.demo_data(), cfg(abs_features=["gaze_yaw_err"],
+                                              features=["gaze_yaw_err", "abs_gaze_yaw_err"]))
+    assert (df["abs_gaze_yaw_err"] == df["gaze_yaw_err"].abs()).all()
+
+
+def test_abs_features_let_logistic_regression_beat_the_rule(result):
+    cv = result[0]["metrics"]["cv"]
+    assert cv["model"]["f1_mean"] > cv["baseline"]["f1_mean"]
+
+
+def test_baseline_rule_columns_with_nan_are_dropped_for_both():
+    c = cfg(features=["yaw", "pitch"])               # rule columns no longer among the features
+    df = train.demo_data()
+    df.loc[:9, "gaze_yaw_err"] = float("nan")
+    assert len(train.prepare(df, c)) == len(df) - 10
+
+
+def test_mlp_option_trains(tmp_path):
+    c = cfg(model={"type": "mlp", "params": {"hidden_layer_sizes": [16], "max_iter": 500}})
+    r = train.run(c, "demo", str(tmp_path / "o"), use_wandb="off", workdir=tmp_path / "w")
+    assert r["metrics"]["model"]["accuracy"] > 0.8
+
+
+# ---------------------------------------------------------------- balancing people
 
 def test_balance_people_gives_each_person_equal_total_weight():
     df = pd.DataFrame({"person": ["a"] * 90 + ["b"] * 10})
@@ -65,18 +131,9 @@ def test_balance_people_gives_each_person_equal_total_weight():
     assert train.person_weights(df, {"group": "person"}) is None
 
 
-def test_balanced_run_trains_for_every_model_type(tmp_path):
-    for model in ("logistic_regression", "random_forest", "mlp"):
-        cfg = demo_cfg(tmp_path, balance_people=True,
-                       model={"type": model, "params": {"max_iter": 300} if model != "random_forest" else {}})
-        out = train.run(cfg, "demo", str(tmp_path / model), use_wandb="off", workdir=tmp_path / f"w_{model}")
-        assert out["metrics"]["cv"]["model"]["balanced_accuracy_mean"] > 0.9
-
-
-def test_cv_per_target_covers_every_frame_once(tmp_path):
-    m = train.run(demo_cfg(tmp_path), "demo", str(tmp_path / "out"), use_wandb="off",
-                  workdir=tmp_path / "w")["metrics"]["cv"]
-    total = sum(f["n"] for f in m["folds"])
-    assert sum(r["n"] for r in m["per_target"]) == total               # each frame once, across all folds
-    assert sum(r["n"] for r in m["per_person_target"]) == total
-    assert {"person", "target", "model_accuracy", "baseline_accuracy"} <= set(m["per_person_target"][0])
+@pytest.mark.parametrize("model", ["logistic_regression", "random_forest", "mlp"])
+def test_balanced_run_trains_for_every_model_type(tmp_path, model):
+    c = cfg(cv="leave_one_group_out", balance_people=True,
+            model={"type": model, "params": {} if model == "random_forest" else {"max_iter": 300}})
+    out = train.run(c, "demo", str(tmp_path / model), use_wandb="off", workdir=tmp_path / "w")
+    assert out["metrics"]["cv"]["model"]["balanced_accuracy_mean"] > 0.9

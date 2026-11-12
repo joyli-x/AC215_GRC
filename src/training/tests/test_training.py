@@ -28,7 +28,7 @@ def test_demo_run_writes_model_metrics_and_info(tmp_path):
     result = train.run(demo_cfg(), "demo", str(out), use_wandb="off", workdir=tmp_path / "w")
     assert {p.name for p in out.iterdir()} == {"model.joblib", "metrics.json", "run_info.json", "errors.csv"}
     m = json.loads((out / "metrics.json").read_text())
-    assert {"model", "baseline"} <= set(m)  # plus confusion, per_person, per_target, cv
+    assert {"model", "baseline", "confusion", "per_person", "per_target"} <= set(m)
     assert {"accuracy", "precision", "recall", "f1", "roc_auc"} <= set(m["model"])
     assert m["model"]["accuracy"] > 0.8                      # synthetic data is learnable
     assert result["info"]["data_sha256"] and result["info"]["n_test"] > 0

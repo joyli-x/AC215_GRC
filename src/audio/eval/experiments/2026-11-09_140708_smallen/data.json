@@ -1,0 +1,14 @@
+{
+  "tool": "dvc",
+  "datasets": [
+    {
+      "dvc_file": "data.dvc",
+      "path": "data",
+      "md5": "d75ab1145f43d8781d2b153e2bca5fdc.dir",
+      "nfiles": "8",
+      "dvc_file_commit": "bbe750d",
+      "dvc_file_uncommitted": false
+    }
+  ],
+  "labels_dir": "src/audio/eval/labels"
+}
