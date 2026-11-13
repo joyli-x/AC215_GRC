@@ -4,8 +4,11 @@ Same interface as the audio service: the backend saves the upload, then calls PO
 the session id and where the video is. Returns visual.json (see scripts/aggregate.py), which is
 always the rule's answer.
 
-  media_uri   gs://<bucket>/sessions/<id>/raw.webm (Cloud Run) or a local path (Docker Compose)
-  media_path  the older name for a local path; still accepted
+  media_uri      gs://<bucket>/sessions/<id>/raw.webm (Cloud Run) or a local path (Docker Compose)
+  media_path     the older name for a local path; still accepted
+  keep_features  true only for sessions whose user consented to training: the per-frame features
+                 (evaluate.parquet) are saved next to the video as <video name>_evaluate.parquet,
+                 for the training ingest (docs/gaze_training_data.md). Default false: nothing kept.
 
 Every request runs the pipeline in its own temporary folder, deleted afterwards (uploads are all
 named raw.webm, so the pipeline's file-name cache must never be shared between sessions), and logs
@@ -74,6 +77,7 @@ class AnalyzeRequest(BaseModel):
     session_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")
     media_uri: str | None = None
     media_path: str | None = None
+    keep_features: bool = False
 
     @model_validator(mode="after")
     def _one_location(self):
@@ -123,6 +127,24 @@ def save_next_to(uri: str, name: str, obj: dict) -> str | None:
     return f"gs://{bucket}/{target}"
 
 
+def keep_features(req: AnalyzeRequest, video: Path, out_dir: Path) -> str | None:
+    """Save evaluate.parquet next to the video, only when the request says the user consented."""
+    if not req.keep_features:
+        return None
+    src = out_dir / pipeline.FILES["v2"]
+    name = f"{Path(req.location).stem}_evaluate.parquet"
+    if req.location.startswith("gs://"):
+        from google.cloud import storage
+
+        bucket, _, blob = req.location[len("gs://"):].partition("/")
+        target = f"{blob.rsplit('/', 1)[0]}/{name}" if "/" in blob else name
+        storage.Client().bucket(bucket).blob(target).upload_from_filename(str(src))
+        return f"gs://{bucket}/{target}"
+    dest = Path(req.location).parent / name
+    shutil.copy2(src, dest)
+    return str(dest)
+
+
 def run_shadow(req: AnalyzeRequest, out_dir: Path) -> None:
     m = shadow_model()
     if not m:
@@ -151,6 +173,10 @@ def analyze(req: AnalyzeRequest):
         result = pipeline.main(str(video), force_all=True, out_dir=out_dir, session_id=req.session_id,
                                log=stage_log)
         run_shadow(req, out_dir)
+        t_keep = time.perf_counter()
+        kept = keep_features(req, video, out_dir)
+        if kept:
+            log(req.session_id, "keep_features", "ok", round((time.perf_counter() - t_keep) * 1000), saved_to=kept)
         log(req.session_id, "request", "ok", round((time.perf_counter() - t0) * 1000),
             windows=len(result.get("windows", [])))
         return result

@@ -52,6 +52,13 @@ def evaluate_run(metrics: dict, rules: dict) -> dict:
                         ff is not None and ff <= rules["max_false_flags_per_min"],
                         "" if ho else "no operating point: rerun with the current train.py on a table with looks"))
 
+    covered, total = ho.get("people_with_setting"), ho.get("people_total")
+    checks.append(check("people_with_a_held_out_setting", f"{covered}/{total}" if total else None,
+                        "all", total is not None and covered == total,
+                        "" if covered == total else "no setting met the false-flag limit on the other people "
+                                                    "for some held-out people; recall and false flags above "
+                                                    "exclude them"))
+
     limit = rules["max_false_flags_per_min"]
     rule_rows = [r for r in (op.get("rule") or [])
                  if r.get("false_flags_per_min") is not None and r["false_flags_per_min"] <= limit and r.get("recall") is not None]

@@ -168,3 +168,14 @@ def test_every_stage_logs_a_json_line(client, capsys):
     lines = [l for l in logs(capsys) if l["session_id"] == "s9"]
     assert {"fetch", "v2", "request"} <= {l["stage"] for l in lines}
     assert all({"service", "stage", "duration_ms", "status", "error", "severity"} <= set(l) for l in lines)
+
+
+# ---------------------------------------------------------------- keeping features (consent)
+
+def test_features_are_kept_only_when_asked(client):
+    c, video, _ = client()
+    c.post("/analyze", json={"session_id": "s1", "media_uri": str(video)})
+    assert not (video.parent / "raw_evaluate.parquet").exists()
+    c.post("/analyze", json={"session_id": "s1", "media_uri": str(video), "keep_features": True})
+    kept = video.parent / "raw_evaluate.parquet"
+    assert kept.exists() and {"t_ms", "on_camera"} <= set(pd.read_parquet(kept).columns)

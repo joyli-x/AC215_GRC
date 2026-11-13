@@ -10,6 +10,7 @@ comments, because zsh doesn't accept them when pasted (or run `setopt interactiv
 - [3. Train on Vertex AI](#3-train-on-vertex-ai)
 - [4. The automated pipeline and promotion gate](#4-the-automated-pipeline-and-promotion-gate)
 - [5. Shadow mode in the visual service](#5-shadow-mode-in-the-visual-service)
+- [6. Training data from app users (with consent)](#6-training-data-from-app-users-with-consent)
 - [Reference](#reference)
 - [Troubleshooting](#troubleshooting)
 
@@ -396,6 +397,24 @@ gcloud logging read 'resource.labels.service_name="visual" AND jsonPayload.stage
 `jsonPayload.stage="shadow"` lists every comparison; `jsonPayload.model_only_events` (look-aways
 only the model flagged) and `jsonPayload.frame_agreement` are the numbers to chart on the
 monitoring dashboard as log-based metrics.
+
+## 6. Training data from app users (with consent)
+
+With consent, the app runs a one-minute guided calibration task, and its measurements (never the
+video) become labeled training data automatically. The contract between frontend, api-service,
+visual and training, with instructions for each, is in `docs/gaze_training_data.md`.
+
+To turn consented sessions into a new pipeline input version, keeping the team's own data:
+
+```zsh
+gcloud storage cp -r gs://$BUCKET/training/gaze/inputs/v1 inputs_team_v1
+uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2
+gcloud storage cp -r inputs_v2/* gs://$BUCKET/training/gaze/inputs/v2/
+./run_pipeline.sh v2
+```
+
+`inputs_v2/ingest_report.json` lists every session: accepted, or skipped and why (no consent,
+withdrawn, task not finished, features not kept, face not visible, mirrored video, ...).
 
 ## Reference
 

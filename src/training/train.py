@@ -448,7 +448,13 @@ def sweep_operating_points(frames: pd.DataFrame, prob_on: np.ndarray, base: np.n
             "recall": round(float((off["events"] > 0).mean()), 3) if len(off) else None,
             "false_flags": int(cam["events"].sum()),
             "false_flags_per_min": round(int(cam["events"].sum()) / cam_min, 2) if cam_min > 0 else None,
+            # recall and false flags above only cover people a setting could be chosen for
+            "people_with_setting": len(picked), "people_total": len(per_person),
             "per_person": per_person}
+    elif per_person:
+        result["held_out_choice"] = {"recall": None, "false_flags": None, "false_flags_per_min": None,
+                                     "people_with_setting": 0, "people_total": len(per_person),
+                                     "per_person": per_person}
     if base is not None:
         result["rule"] = [{"min_s": m, **event_summary(look_table(frames, base, label, group, {**ev, "min_s": m}), m)}
                           for m in op["min_s"]]

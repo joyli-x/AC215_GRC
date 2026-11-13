@@ -12,12 +12,14 @@ import gate  # noqa: E402
 RULES = yaml.safe_load((ROOT / "configs" / "promotion.yaml").read_text())
 
 
-def metrics(model_ba, rule_ba, ff, recall, rule_recall=0.4):
+def metrics(model_ba, rule_ba, ff, recall, rule_recall=0.4, covered=None):
+    covered = len(model_ba) if covered is None else covered
     folds = [{"person": f"p{i}", "n": 100, "model": {"balanced_accuracy": m}, "baseline": {"balanced_accuracy": r}}
              for i, (m, r) in enumerate(zip(model_ba, rule_ba))]
     return {"cv": {"folds": folds, "model": {"balanced_accuracy_mean": sum(model_ba) / len(model_ba)},
                    "operating_point": {"chosen": {"threshold": 0.3, "min_s": 3.0},
-                                       "held_out_choice": {"recall": recall, "false_flags_per_min": ff},
+                                       "held_out_choice": {"recall": recall, "false_flags_per_min": ff,
+                                                           "people_with_setting": covered, "people_total": len(model_ba)},
                                        "rule": [{"min_s": 2.0, "recall": rule_recall, "false_flags_per_min": 0.0}]}}}
 
 
@@ -63,3 +65,10 @@ def test_best_passing_candidate_wins(tmp_path):
     a = write_run(tmp_path, "a", metrics(**GOOD))
     b = write_run(tmp_path, "b", metrics(**{**GOOD, "recall": 0.9}))
     assert gate.decide([a, b], RULES)["promoted"] == str(b)
+
+
+def test_a_setting_that_only_works_for_some_people_is_rejected(tmp_path):
+    d = write_run(tmp_path, "partial", metrics(**GOOD, covered=4))
+    decision = gate.decide([d], RULES)
+    failed = [c["check"] for c in decision["candidates"][0]["checks"] if not c["passed"]]
+    assert decision["promoted"] is None and failed == ["people_with_a_held_out_setting"]

@@ -106,7 +106,9 @@ def operating_table(runs: dict[str, dict]) -> pd.DataFrame:
         rows.append({"run": name, "limit_per_min": op.get("max_false_flags_per_min"),
                      "threshold": ch.get("threshold"), "min_s": ch.get("min_s"),
                      "recall": ch.get("recall"), "false_flags_per_min": ch.get("false_flags_per_min"),
-                     "held_out_recall": ho.get("recall"), "held_out_false_flags_per_min": ho.get("false_flags_per_min")})
+                     "held_out_recall": ho.get("recall"), "held_out_false_flags_per_min": ho.get("false_flags_per_min"),
+                     "held_out_people": f"{ho.get('people_with_setting')}/{ho.get('people_total')}"
+                                        if ho.get("people_total") else None})
     return pd.DataFrame(rows).set_index("run") if rows else pd.DataFrame()
 
 
@@ -141,6 +143,9 @@ def main(argv: list[str] | None = None) -> None:
     print(operating.to_string() if not operating.empty else "  (none: rerun with the current train.py)")
     if not operating.empty and operating["threshold"].isna().any():
         print("  (blank threshold: no setting met the limit for that run)")
+    if not operating.empty and "held_out_people" in operating:
+        print("  (held_out_people: how many people a setting could be chosen for; the held-out recall and\n"
+              "   false flags only cover those people)")
     if args.csv:
         args.csv.mkdir(parents=True, exist_ok=True)
         people.to_csv(args.csv / "people.csv")
