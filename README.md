@@ -185,7 +185,67 @@ Uploads and results are written to `./sessions/<session_id>/` (git-ignored).
 **First start is slow.** `audio` downloads the Whisper and alignment models (a few minutes). They are
 cached in the `whisper_cache` volume after that.
 
-## Evidence that it works end to end
+## Changes since Milestone 2
+
+| Area | What changed | Where |
+|---|---|---|
+| Platform (Yide) | Shared GCP setup as a script: APIs, Artifact Registry, sessions + ML buckets, one service account per service, W&B secret, budget alert | `infra/gcp_setup.sh`, `infra/README.md` |
+| Platform (Yide) | api-service stores uploads in Cloud Storage (`SESSIONS_BUCKET`) and passes `gs://` addresses; the local folder mode still works for compose | `src/api-service/main.py` |
+| Platform (Yide) | api-service sends an identity token to private Cloud Run services; `MOCK=1` demo mode; one JSON log line per stage | `src/api-service/main.py` |
+| Platform (Yide) | Cloud Run deployment of api-service + web page, redeployable with one command; API docs and tests | `infra/deploy_api_service.sh`, `src/api-service/README.md`, `src/api-service/tests/` |
+| Contracts | Cloud conventions: `media_uri`, bucket layout, log format, mock mode, names | `templates/README.md` section 6 |
+
+Audio, visual and RAG owners: add your rows here (W&B tracking, Vertex AI training run, gaze classifier,
+Vertex AI Pipeline, Cloud Run deployments, monitoring).
+
+## Deploying the app (Cloud Run)
+
+One-time project setup, then one command per service. Details and names: `infra/README.md`.
+
+```bash
+bash infra/gcp_setup.sh                      # once: APIs, registry, buckets, service accounts, roles, secret, budget
+bash infra/deploy_api_service.sh             # build (Cloud Build) + deploy api-service and the web page
+MOCK=1 bash infra/deploy_api_service.sh      # demo mode while the other services are not deployed yet
+```
+
+The script prints the service URL and its `/health`. Redeploy = run it again. Logs: Logs Explorer with
+`jsonPayload.session_id="<id>"` shows one session across every service (`infra/README.md`).
+
+## Using the API
+
+Base URL: `http://localhost:8000` with compose, or the Cloud Run URL printed by the deploy script.
+Live reference with request/response schemas: `<base>/docs` (FastAPI).
+
+| Request | Body | Returns |
+|---|---|---|
+| `GET /health` | — | `{"ok": true, "mock": false, "storage": "gs://…", "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}` |
+| `GET /sample` | — | a saved real result, same shape as `/analyze` |
+| `POST /questions` | JSON `{"job_description": "...", "resume_text": "...", "num_questions": 4}` | the RAG selection: `questions[]`, candidate profile, bank version |
+| `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi, required), `session_id`, `question_id`, `question_text` (optional) | `{session_id, question, audio, visual, delivery_signals, evaluation}` |
+
+Errors: `422` bad input (file type, session id); `502` `{"detail": "<service> service failed: ..."}`
+when a service behind api-service fails.
+
+```bash
+BASE=https://api-service-xxxx-uc.a.run.app       # or http://localhost:8000
+curl -s $BASE/health
+curl -s -X POST $BASE/questions -H 'content-type: application/json' \
+  -d @docs/evidence/01_questions_request.json
+curl -s -X POST $BASE/analyze -F video=@data/clips/long_pause.webm \
+  -F session_id=demo1 -F question_text="Tell me about a time you led a migration."
+```
+
+Full example responses: `docs/evidence/02_questions_response.json` and `03_analyze_response.json`.
+
+## Evidence (Milestone 3)
+
+`docs/evidence/ms3/`: the deployed api-service answering `curl` (`api_service_curl.txt`, `cloud_run_health.png`),
+the web page served from Cloud Run (`cloud_run_web_page.png`), the Cloud Run console (`cloud_run_console.png`),
+and the per-stage JSON log lines in Cloud Logging (`cloud_logging_stage_lines.txt`). Live URL:
+https://api-service-ffhi3dlfja-uc.a.run.app (mock mode until the other services are deployed).
+Audio, visual and RAG owners: add your W&B, Vertex AI, pipeline and curl screenshots to the same folder.
+
+## Evidence that it works end to end (Milestone 2)
 
 `docs/evidence/` holds one full run from 2026-10-19 with the sample JD/résumé and the clip `long_pause.webm`:
 
@@ -254,5 +314,6 @@ templates/           JSON contracts between the services
 scripts/             data-manifest tooling
 docs/evidence/       sample run: inputs, outputs, logs, running containers
 docs/mockup/         screenshots of the app
+infra/               GCP setup and Cloud Run deploy scripts (Milestone 3)
 docker-compose.yml   the whole app
 ```

@@ -1,0 +1,76 @@
+# Cloud setup (Milestone 3)
+
+Everything the team shares on GCP, created once by `gcp_setup.sh`, and the deploy script for api-service.
+Each service owner keeps their own deploy script next to their service and follows the names below.
+
+## Names (decided Nov 5)
+
+| Item | Value |
+|---|---|
+| GCP project | `ac215-peter` (education billing, $50 credit; budget alert at $40) |
+| Region | `us-central1` (Gemini stays at location `global`) |
+| Artifact Registry | `us-central1-docker.pkg.dev/ac215-peter/grc/<service>:<git-sha>` |
+| Sessions bucket | `gs://ac215-grc-sessions/sessions/<session_id>/raw.<ext>`; results next to it (`result.json`, audio and visual outputs) |
+| ML bucket | `gs://ac215-grc-ml/` — `data/` (training tables), `models/<name>/<version>/`, `pipelines/` (pipeline root), `question-bank/<version>/` |
+| Cloud Run services | `api-service` (public), `audio`, `visual`, `interview-rag` (private: only api-service may call them) |
+| Service accounts | `api-service@`, `audio-service@` (ids need 6+ chars), `visual@`, `interview-rag@`, plus `training@` (Vertex AI custom jobs) and `pipeline@` (Vertex AI Pipelines), all `…@ac215-peter.iam.gserviceaccount.com` |
+| W&B | team (entity) `benzyl` (Yide's academic org; the plan allows one team), project `interview-coach` → `wandb.init(entity="benzyl", project="interview-coach")`; API key in Secret Manager `wandb-api-key` |
+| Access | api-service is public (anyone with the URL); the other three accept only identity tokens from api-service |
+
+Service-account roles (see the script for the exact bindings): api-service reads/writes the sessions
+bucket and may invoke Cloud Run services; audio and visual read/write the sessions bucket; interview-rag
+uses Vertex AI and reads the ML bucket; training and pipeline use Vertex AI, read images, read the
+W&B secret and read/write the ML bucket. All of them write logs.
+
+## Create everything (owner, once)
+
+```bash
+bash infra/gcp_setup.sh                 # APIs, Artifact Registry, buckets, service accounts, roles, secret, budget
+GRANT_TEAM=1 bash infra/gcp_setup.sh    # also gives the teammates listed in the script editor + deploy rights
+printf '%s' "$WANDB_API_KEY" | gcloud secrets versions add wandb-api-key --data-file=-   # W&B key, once
+```
+
+The script is idempotent: re-run it after adding a teammate or a bucket.
+
+## Deploy api-service (and the web page)
+
+```bash
+bash infra/deploy_api_service.sh             # builds with Cloud Build, deploys, prints the URL and /health
+MOCK=1 bash infra/deploy_api_service.sh      # demo mode: no other service needed
+```
+
+Redeploy = run it again (the image tag is the git commit). The other services' URLs are read from
+Cloud Run by name (`audio`, `visual`, `interview-rag`); pass `AUDIO_URL=…` etc. to override.
+
+## How a service becomes private, and how api-service calls it
+
+```bash
+gcloud run deploy audio ... --no-allow-unauthenticated --service-account audio-service@ac215-peter.iam.gserviceaccount.com
+gcloud run services add-iam-policy-binding audio --region us-central1 \
+  --member serviceAccount:api-service@ac215-peter.iam.gserviceaccount.com --role roles/run.invoker
+```
+
+api-service attaches an identity token for its own service account to every `https://` call
+(`auth_headers()` in `src/api-service/main.py`); `http://` addresses (docker compose) get none.
+To call a private service yourself:
+
+```bash
+curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" https://audio-xxxx-uc.a.run.app/health
+```
+
+## Logs
+
+Every service prints one JSON line per stage with the same fields:
+`session_id, service, stage, duration_ms, status, error` (plus `severity`). Cloud Logging turns them into
+fields, so one session across all services is:
+
+```
+jsonPayload.session_id="s20261105T201500_ab12cd"
+```
+
+Open Logs Explorer: https://console.cloud.google.com/logs/query?project=ac215-peter, or from a terminal:
+
+```bash
+gcloud logging read 'jsonPayload.session_id="<id>"' --project ac215-peter --limit 50 --format json
+gcloud run services logs read api-service --region us-central1 --project ac215-peter --limit 100
+```

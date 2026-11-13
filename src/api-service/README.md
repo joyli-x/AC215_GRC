@@ -47,6 +47,26 @@ Behind it, it calls three services over the compose network:
 
 If audio or visual fails, the response is `502` with `{"detail": "<service> service failed: ..."}`.
 
+Live API reference: `/docs` (FastAPI's page, generated from the code).
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AUDIO_URL`, `VISUAL_URL`, `RAG_URL` | localhost ports | the other services. `https://` addresses (Cloud Run) get an identity token for this service's service account on every call; `http://` (compose) get none |
+| `SESSIONS_DIR` | `sessions` | local folder shared with audio and visual |
+| `SESSIONS_BUCKET` | unset | if set, uploads go to `gs://<bucket>/sessions/<id>/raw.<ext>` and `result.json` is written next to it; the services receive the `gs://` address |
+| `MOCK` | unset | `1`: answer `/questions` and `/analyze` from `static/sample.json` without calling any service |
+
+Each request to audio, visual and RAG writes one JSON log line
+(`session_id, service, stage, duration_ms, status, error`), plus `upload` and `total` stages.
+
+## Deploy on Cloud Run
+
+```bash
+bash infra/deploy_api_service.sh          # from the repo root; see infra/README.md
+```
+
 ## Run
 
 From the repo root (the RAG service needs a GCP key in `../secrets`, see `src/interview-rag/README.md`):
@@ -69,7 +89,9 @@ uv sync
 uv run pytest
 ```
 
-The tests replace the three services with fakes, so no other container needs to be running.
+The tests replace the three services with fakes, so no other container needs to be running. They cover
+the merge of the three answers, Cloud Storage mode (faked bucket), the identity-token header, mock mode,
+the JSON stage logs, bad input (422) and a failing service (502).
 
 ## Company practice and Cloud Run authentication
 
@@ -85,6 +107,4 @@ and uncertainty alongside the existing seven scores.
 
 Every request has an echoed/propagated `X-Request-ID`; grading also carries
 `X-Session-ID`. HTTPS downstream URLs get a cached audience-specific identity token
-from the gateway's attached GCP account; local HTTP URLs do not. This matches
-`ms3-platform`'s private-service contract without merging its storage/deployment work.
-Use the platform branch for Cloud Storage integration of the full audio/video pipeline.
+from the gateway's attached GCP account; local HTTP URLs do not. Cloud Storage mode and deployment are described in the sections above.

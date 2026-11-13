@@ -288,9 +288,9 @@ async function pollHealth() {
   try {
     const r = await fetch("/health");
     const j = await r.json();
-    const down = Object.entries(j.services || {}).filter(([, v]) => v !== "ok").map(([k]) => k);
+    const down = Object.entries(j.services || {}).filter(([, v]) => v !== "ok" && v !== "mock").map(([k]) => k);
     pill.classList.toggle("down", down.length > 0);
-    $("pill-text").textContent = down.length ? "API · " + down.join(", ") + " down" : "API · ok" + (j.mode === "stub" ? " · demo" : "");
+    $("pill-text").textContent = down.length ? "API · " + down.join(", ") + " down" : "API · ok" + (j.mock ? " · mock" : "");
   } catch (e) {
     pill.classList.add("down");
     $("pill-text").textContent = "API · unreachable";
