@@ -75,7 +75,7 @@ def client(monkeypatch, tmp_path):
             monkeypatch.delenv(k, raising=False)
         for k, v in (env or {}).items():
             monkeypatch.setenv(k, v)
-        api._shadow.update({"model": None, "error": None, "loaded": False})
+        api._shadow.update({"model": None, "error": None, "loaded": False, "tried_at": 0.0})
         return TestClient(api.app), video, seen
     return make
 
@@ -179,3 +179,12 @@ def test_features_are_kept_only_when_asked(client):
     c.post("/analyze", json={"session_id": "s1", "media_uri": str(video), "keep_features": True})
     kept = video.parent / "raw_evaluate.parquet"
     assert kept.exists() and {"t_ms", "on_camera"} <= set(pd.read_parquet(kept).columns)
+
+
+def test_failed_shadow_load_is_retried_later(client, model_dir, monkeypatch, tmp_path):
+    c, video, _ = client({"GAZE_SHADOW_MODEL": str(tmp_path / "not_yet")})
+    assert c.get("/health").json()["shadow_error"]                       # e.g. permission not propagated
+    monkeypatch.setenv("GAZE_SHADOW_MODEL", str(model_dir))               # now it would work
+    assert c.get("/health").json()["shadow_model"] is None                # not retried within the window
+    monkeypatch.setattr(api, "SHADOW_RETRY_S", 0)
+    assert c.get("/health").json()["shadow_model"] == "gaze-test-1"       # retried after it

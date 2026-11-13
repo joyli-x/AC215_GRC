@@ -36,7 +36,8 @@ import pipeline
 import shadow
 
 SERVICE = "visual"
-_shadow: dict = {"model": None, "error": None, "loaded": False}
+_shadow: dict = {"model": None, "error": None, "loaded": False, "tried_at": 0.0}
+SHADOW_RETRY_S = 60      # a failed load (e.g. a permission that hasn't propagated yet) is retried
 
 
 def log(session_id: str | None, stage: str, status: str, duration_ms: int | None = None,
@@ -47,9 +48,13 @@ def log(session_id: str | None, stage: str, status: str, duration_ms: int | None
 
 
 def shadow_model():
-    """Load the shadow model once per container; a failure disables shadow mode, never the service."""
-    if not _shadow["loaded"]:
+    """Load the shadow model once per container; a failure disables shadow mode, never the service,
+    and is retried at most once every SHADOW_RETRY_S seconds."""
+    retry = _shadow["error"] is not None and time.monotonic() - _shadow["tried_at"] >= SHADOW_RETRY_S
+    if not _shadow["loaded"] or retry:
         _shadow["loaded"] = True
+        _shadow["tried_at"] = time.monotonic()
+        _shadow["error"] = None
         t0 = time.perf_counter()
         try:
             _shadow["model"] = shadow.ShadowModel.from_env()

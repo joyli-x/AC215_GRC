@@ -38,6 +38,13 @@ run() { echo "+ $*" >&2; [ -n "${DRY_RUN:-}" ] || "$@"; }
 echo "== build ${IMAGE}"
 run gcloud builds submit . --tag "${IMAGE}" --project "${PROJECT}" --quiet
 
+if [ -n "${SHADOW_MODEL:-}" ]; then
+  # before deploying: the new container loads the shadow model from the ML bucket at startup
+  echo "== shadow model access"
+  run gcloud storage buckets add-iam-policy-binding "gs://${ML_BUCKET}" \
+    --member "serviceAccount:${SA}" --role roles/storage.objectViewer --quiet >/dev/null
+fi
+
 echo "== deploy ${SERVICE}"
 # concurrency 1: one video per instance (MediaPipe uses the CPUs; temp files count against memory)
 # timeout 900: long answers take 1-2x their length to analyze on CPU
@@ -57,11 +64,6 @@ if [ -n "${INVOKERS:-}" ]; then
     run gcloud run services add-iam-policy-binding "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
       --member "${m}" --role roles/run.invoker --quiet >/dev/null
   done
-fi
-if [ -n "${SHADOW_MODEL:-}" ]; then
-  # shadow mode reads the model from the ML bucket
-  run gcloud storage buckets add-iam-policy-binding "gs://${ML_BUCKET}" \
-    --member "serviceAccount:${SA}" --role roles/storage.objectViewer --quiet >/dev/null
 fi
 
 [ -n "${DRY_RUN:-}" ] && { echo "DRY_RUN set: nothing was run."; exit 0; }
