@@ -163,3 +163,369 @@ frames = pd.read_parquet("out/my_clip/v2_features.parquet")   # any intermediate
 - `expression_variation`: 0-1, how much expressive blendshapes (brows, cheeks, mouth, nose, squint/wide; not blinks or eye direction) vary within the window. Speech movement counts.
 - `quality_flags` (window and video level): `face_not_visible`, `underexposed`, `overexposed`, `low_contrast`, `uneven_lighting`, `backlit`, `hazy`, plus `yaw_sign_suspect` / `pitch_sign_suspect` (video-level; the head-pose sign convention looks flipped) and `short_video`. `["ok"]` when none apply. A window gets a lighting flag if >= `flag_frac` of its face frames have it; the video gets one if >= `video_flag_frac` of windows do.
 
+## Deploying to Cloud Run
+
+`deploy.sh` builds the image with Cloud Build and deploys (or redeploys) the `visual` service. The
+same command does both: each run builds a new image tagged with the git commit and time, and Cloud
+Run switches traffic to it.
+
+```zsh
+cd src/visual
+./deploy.sh
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| Access | private (`--no-allow-unauthenticated`) | only api-service's service account may call it, plus anyone in `INVOKERS` |
+| Service account | `visual@ac215-peter.iam.gserviceaccount.com` | reads uploads from (and writes shadow results to) `gs://ac215-grc-sessions` |
+| CPU / memory | 2 / 4 GiB | MediaPipe runs on CPU; the downloaded video lives in memory-backed `/tmp` |
+| Concurrency | 1 | one video per instance, so analyses don't compete for CPU |
+| Timeout | 900 s | analysis takes about 1–2x the clip's length |
+| Instances | 0–3 | scales to zero when idle (no cost); first request after idle has a cold start |
+
+Options: `SHADOW_MODEL=gs://...` turns on shadow mode (below); `INVOKERS="user:tf@harvard.edu"`
+lets extra people call it directly (for the teaching staff); `DRY_RUN=1` prints the commands
+without running them. `.gcloudignore` keeps local outputs and videos out of the upload.
+
+## API
+
+The service is called by api-service, not the browser. Both endpoints need an identity token for
+an account with `roles/run.invoker`.
+
+### `GET /health`
+
+```json
+{"ok": true, "shadow_model": "gaze-blendshapes-balanced-20261113-213722", "shadow_error": null}
+```
+
+`shadow_model` is the loaded shadow model's run name (or `null`), and `shadow_error` says why it
+couldn't be loaded, if it couldn't.
+
+### `POST /analyze`
+
+Request (JSON):
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `session_id` | string | yes | letters, digits, `-`, `_`; up to 100 characters |
+| `media_uri` | string | yes (or `media_path`) | `gs://<bucket>/sessions/<id>/raw.webm` on Cloud Run, or a local path |
+| `media_path` | string | no | older name for a local path, still accepted |
+| `keep_features` | bool | no (`false`) | only for users who consented to training: saves the per-frame features next to the video (`docs/gaze_training_data.md`) |
+
+Response (200): `visual.json`, the rule's analysis in 2-second windows (schema in
+`scripts/aggregate.py`):
+
+```json
+{"session_id": "demo1", "fps_analyzed": 10,
+ "windows": [{"start": 0.0, "end": 2.0, "face_visible": true, "face_frac": 1.0,
+              "gaze_on_camera_ratio": 0.95, "head_pose": {"yaw": -3.2, "pitch": -1.3, "roll": 1.6},
+              "expression_variation": 0.16, "quality_flags": ["ok"]}],
+ "quality_flags": ["ok"]}
+```
+
+Errors: `422` if the request is invalid or the video doesn't exist; `500` if the analysis failed
+(the logs for that `session_id` say why).
+
+Example:
+
+```zsh
+URL=$(gcloud run services describe visual --region us-central1 --format='value(status.url)')
+TOKEN=$(gcloud auth print-identity-token)
+gcloud storage cp data/clips/kefan_clip_1.mov gs://ac215-grc-sessions/sessions/demo1/raw.mov
+curl -H "Authorization: Bearer $TOKEN" $URL/health
+curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"session_id":"demo1","media_uri":"gs://ac215-grc-sessions/sessions/demo1/raw.mov"}'
+```
+
+Tests: `uv run pytest -q` (the HTTP API, shadow mode and `keep_features`, with a stand-in for the
+video pipeline, so no video or MediaPipe is needed).
+
+## Shadow mode
+
+With `SHADOW_MODEL` set at deploy time, the trained gaze classifier also scores every frame, next to
+the rule. The response is unchanged (users only ever see the rule); the comparison is logged and,
+for `gs://` uploads, saved as `visual_shadow.json` next to the video. See
+`src/training/GAZE_RUNBOOK.md`, section 5.
+
+```zsh
+SHADOW_MODEL=gs://ac215-grc-ml/training/gaze/registry/CANDIDATE.json ./deploy.sh
+gcloud storage cat gs://ac215-grc-sessions/sessions/demo1/visual_shadow.json
+```
+
+## Monitoring
+
+Every request logs one JSON line per stage to stdout, which Cloud Logging turns into searchable
+fields: `session_id`, `service`, `stage`, `duration_ms`, `status`, `error`, `severity`.
+
+| Stage | Logged when |
+|---|---|
+| `shadow_load` | a container starts with a shadow model (its version, or the load error) |
+| `fetch` | the video was downloaded |
+| `v1`, `video_quality`, `v2`, `v3`, `v4` | each pipeline stage ran (or failed) |
+| `shadow` | model vs rule for this video: frame agreement, look-away events each flagged, events only the model flagged, feature ranges (for drift) |
+| `keep_features` | consented features were saved |
+| `request` | the request finished, with total time, or the error |
+
+Logs Explorer (console → Logging → Logs Explorer, project `ac215-peter`):
+
+```
+resource.type="cloud_run_revision" AND resource.labels.service_name="visual"
+resource.labels.service_name="visual" AND jsonPayload.session_id="demo1"
+resource.labels.service_name="visual" AND severity>=ERROR
+resource.labels.service_name="visual" AND jsonPayload.stage="shadow"
+```
+
+From a terminal:
+
+```zsh
+gcloud logging read 'resource.labels.service_name="visual" AND jsonPayload.stage="request"' --limit 20 --format json
+```
+
+Useful log-based metrics for a dashboard: request latency (`jsonPayload.duration_ms` where
+`stage="request"`), error count (`severity>=ERROR`), and for shadow mode `jsonPayload.frame_agreement`
+and `jsonPayload.model_only_events`. Cloud Run's own metrics (requests, latency, instances, memory)
+are on the service's Metrics tab.
+## Deploying to Cloud Run
+
+`deploy.sh` builds the image with Cloud Build and deploys (or redeploys) the `visual` service. The
+same command does both: each run builds a new image tagged with the git commit and time, and Cloud
+Run switches traffic to it.
+
+```zsh
+cd src/visual
+./deploy.sh
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| Access | private (`--no-allow-unauthenticated`) | only api-service's service account may call it, plus anyone in `INVOKERS` |
+| Service account | `visual@ac215-peter.iam.gserviceaccount.com` | reads uploads from (and writes shadow results to) `gs://ac215-grc-sessions` |
+| CPU / memory | 2 / 4 GiB | MediaPipe runs on CPU; the downloaded video lives in memory-backed `/tmp` |
+| Concurrency | 1 | one video per instance, so analyses don't compete for CPU |
+| Timeout | 900 s | analysis takes about 1–2x the clip's length |
+| Instances | 0–3 | scales to zero when idle (no cost); first request after idle has a cold start |
+
+Options: `SHADOW_MODEL=gs://...` turns on shadow mode (below); `INVOKERS="user:tf@harvard.edu"`
+lets extra people call it directly (for the teaching staff); `DRY_RUN=1` prints the commands
+without running them. `.gcloudignore` keeps local outputs and videos out of the upload.
+
+## API
+
+The service is called by api-service, not the browser. Both endpoints need an identity token for
+an account with `roles/run.invoker`.
+
+### `GET /health`
+
+```json
+{"ok": true, "shadow_model": "gaze-blendshapes-balanced-20261113-213722", "shadow_error": null}
+```
+
+`shadow_model` is the loaded shadow model's run name (or `null`), and `shadow_error` says why it
+couldn't be loaded, if it couldn't.
+
+### `POST /analyze`
+
+Request (JSON):
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `session_id` | string | yes | letters, digits, `-`, `_`; up to 100 characters |
+| `media_uri` | string | yes (or `media_path`) | `gs://<bucket>/sessions/<id>/raw.webm` on Cloud Run, or a local path |
+| `media_path` | string | no | older name for a local path, still accepted |
+| `keep_features` | bool | no (`false`) | only for users who consented to training: saves the per-frame features next to the video (`docs/gaze_training_data.md`) |
+
+Response (200): `visual.json`, the rule's analysis in 2-second windows (schema in
+`scripts/aggregate.py`):
+
+```json
+{"session_id": "demo1", "fps_analyzed": 10,
+ "windows": [{"start": 0.0, "end": 2.0, "face_visible": true, "face_frac": 1.0,
+              "gaze_on_camera_ratio": 0.95, "head_pose": {"yaw": -3.2, "pitch": -1.3, "roll": 1.6},
+              "expression_variation": 0.16, "quality_flags": ["ok"]}],
+ "quality_flags": ["ok"]}
+```
+
+Errors: `422` if the request is invalid or the video doesn't exist; `500` if the analysis failed
+(the logs for that `session_id` say why).
+
+Example:
+
+```zsh
+URL=$(gcloud run services describe visual --region us-central1 --format='value(status.url)')
+TOKEN=$(gcloud auth print-identity-token)
+gcloud storage cp data/clips/kefan_clip_1.mov gs://ac215-grc-sessions/sessions/demo1/raw.mov
+curl -H "Authorization: Bearer $TOKEN" $URL/health
+curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"session_id":"demo1","media_uri":"gs://ac215-grc-sessions/sessions/demo1/raw.mov"}'
+```
+
+Tests: `uv run pytest -q` (the HTTP API, shadow mode and `keep_features`, with a stand-in for the
+video pipeline, so no video or MediaPipe is needed).
+
+## Shadow mode
+
+With `SHADOW_MODEL` set at deploy time, the trained gaze classifier also scores every frame, next to
+the rule. The response is unchanged (users only ever see the rule); the comparison is logged and,
+for `gs://` uploads, saved as `visual_shadow.json` next to the video. See
+`src/training/GAZE_RUNBOOK.md`, section 5.
+
+```zsh
+SHADOW_MODEL=gs://ac215-grc-ml/training/gaze/registry/CANDIDATE.json ./deploy.sh
+gcloud storage cat gs://ac215-grc-sessions/sessions/demo1/visual_shadow.json
+```
+
+## Monitoring
+
+Every request logs one JSON line per stage to stdout, which Cloud Logging turns into searchable
+fields: `session_id`, `service`, `stage`, `duration_ms`, `status`, `error`, `severity`.
+
+| Stage | Logged when |
+|---|---|
+| `shadow_load` | a container starts with a shadow model (its version, or the load error) |
+| `fetch` | the video was downloaded |
+| `v1`, `video_quality`, `v2`, `v3`, `v4` | each pipeline stage ran (or failed) |
+| `shadow` | model vs rule for this video: frame agreement, look-away events each flagged, events only the model flagged, feature ranges (for drift) |
+| `keep_features` | consented features were saved |
+| `request` | the request finished, with total time, or the error |
+
+Logs Explorer (console → Logging → Logs Explorer, project `ac215-peter`):
+
+```
+resource.type="cloud_run_revision" AND resource.labels.service_name="visual"
+resource.labels.service_name="visual" AND jsonPayload.session_id="demo1"
+resource.labels.service_name="visual" AND severity>=ERROR
+resource.labels.service_name="visual" AND jsonPayload.stage="shadow"
+```
+
+From a terminal:
+
+```zsh
+gcloud logging read 'resource.labels.service_name="visual" AND jsonPayload.stage="request"' --limit 20 --format json
+```
+
+Useful log-based metrics for a dashboard: request latency (`jsonPayload.duration_ms` where
+`stage="request"`), error count (`severity>=ERROR`), and for shadow mode `jsonPayload.frame_agreement`
+and `jsonPayload.model_only_events`. Cloud Run's own metrics (requests, latency, instances, memory)
+are on the service's Metrics tab.
+## Deploying to Cloud Run
+
+`deploy.sh` builds the image with Cloud Build and deploys (or redeploys) the `visual` service. The
+same command does both: each run builds a new image tagged with the git commit and time, and Cloud
+Run switches traffic to it.
+
+```zsh
+cd src/visual
+./deploy.sh
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| Access | private (`--no-allow-unauthenticated`) | only api-service's service account may call it, plus anyone in `INVOKERS` |
+| Service account | `visual@ac215-peter.iam.gserviceaccount.com` | reads uploads from (and writes shadow results to) `gs://ac215-grc-sessions` |
+| CPU / memory | 2 / 4 GiB | MediaPipe runs on CPU; the downloaded video lives in memory-backed `/tmp` |
+| Concurrency | 1 | one video per instance, so analyses don't compete for CPU |
+| Timeout | 900 s | analysis takes about 1–2x the clip's length |
+| Instances | 0–3 | scales to zero when idle (no cost); first request after idle has a cold start |
+
+Options: `SHADOW_MODEL=gs://...` turns on shadow mode (below); `INVOKERS="user:tf@harvard.edu"`
+lets extra people call it directly (for the teaching staff); `DRY_RUN=1` prints the commands
+without running them. `.gcloudignore` keeps local outputs and videos out of the upload.
+
+## API
+
+The service is called by api-service, not the browser. Both endpoints need an identity token for
+an account with `roles/run.invoker`.
+
+### `GET /health`
+
+```json
+{"ok": true, "shadow_model": "gaze-blendshapes-balanced-20261113-213722", "shadow_error": null}
+```
+
+`shadow_model` is the loaded shadow model's run name (or `null`), and `shadow_error` says why it
+couldn't be loaded, if it couldn't.
+
+### `POST /analyze`
+
+Request (JSON):
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `session_id` | string | yes | letters, digits, `-`, `_`; up to 100 characters |
+| `media_uri` | string | yes (or `media_path`) | `gs://<bucket>/sessions/<id>/raw.webm` on Cloud Run, or a local path |
+| `media_path` | string | no | older name for a local path, still accepted |
+| `keep_features` | bool | no (`false`) | only for users who consented to training: saves the per-frame features next to the video (`docs/gaze_training_data.md`) |
+
+Response (200): `visual.json`, the rule's analysis in 2-second windows (schema in
+`scripts/aggregate.py`):
+
+```json
+{"session_id": "demo1", "fps_analyzed": 10,
+ "windows": [{"start": 0.0, "end": 2.0, "face_visible": true, "face_frac": 1.0,
+              "gaze_on_camera_ratio": 0.95, "head_pose": {"yaw": -3.2, "pitch": -1.3, "roll": 1.6},
+              "expression_variation": 0.16, "quality_flags": ["ok"]}],
+ "quality_flags": ["ok"]}
+```
+
+Errors: `422` if the request is invalid or the video doesn't exist; `500` if the analysis failed
+(the logs for that `session_id` say why).
+
+Example:
+
+```zsh
+URL=$(gcloud run services describe visual --region us-central1 --format='value(status.url)')
+TOKEN=$(gcloud auth print-identity-token)
+gcloud storage cp data/clips/kefan_clip_1.mov gs://ac215-grc-sessions/sessions/demo1/raw.mov
+curl -H "Authorization: Bearer $TOKEN" $URL/health
+curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"session_id":"demo1","media_uri":"gs://ac215-grc-sessions/sessions/demo1/raw.mov"}'
+```
+
+Tests: `uv run pytest -q` (the HTTP API, shadow mode and `keep_features`, with a stand-in for the
+video pipeline, so no video or MediaPipe is needed).
+
+## Shadow mode
+
+With `SHADOW_MODEL` set at deploy time, the trained gaze classifier also scores every frame, next to
+the rule. The response is unchanged (users only ever see the rule); the comparison is logged and,
+for `gs://` uploads, saved as `visual_shadow.json` next to the video. See
+`src/training/GAZE_RUNBOOK.md`, section 5.
+
+```zsh
+SHADOW_MODEL=gs://ac215-grc-ml/training/gaze/registry/CANDIDATE.json ./deploy.sh
+gcloud storage cat gs://ac215-grc-sessions/sessions/demo1/visual_shadow.json
+```
+
+## Monitoring
+
+Every request logs one JSON line per stage to stdout, which Cloud Logging turns into searchable
+fields: `session_id`, `service`, `stage`, `duration_ms`, `status`, `error`, `severity`.
+
+| Stage | Logged when |
+|---|---|
+| `shadow_load` | a container starts with a shadow model (its version, or the load error) |
+| `fetch` | the video was downloaded |
+| `v1`, `video_quality`, `v2`, `v3`, `v4` | each pipeline stage ran (or failed) |
+| `shadow` | model vs rule for this video: frame agreement, look-away events each flagged, events only the model flagged, feature ranges (for drift) |
+| `keep_features` | consented features were saved |
+| `request` | the request finished, with total time, or the error |
+
+Logs Explorer (console → Logging → Logs Explorer, project `ac215-peter`):
+
+```
+resource.type="cloud_run_revision" AND resource.labels.service_name="visual"
+resource.labels.service_name="visual" AND jsonPayload.session_id="demo1"
+resource.labels.service_name="visual" AND severity>=ERROR
+resource.labels.service_name="visual" AND jsonPayload.stage="shadow"
+```
+
+From a terminal:
+
+```zsh
+gcloud logging read 'resource.labels.service_name="visual" AND jsonPayload.stage="request"' --limit 20 --format json
+```
+
+Useful log-based metrics for a dashboard: request latency (`jsonPayload.duration_ms` where
+`stage="request"`), error count (`severity>=ERROR`), and for shadow mode `jsonPayload.frame_agreement`
+and `jsonPayload.model_only_events`. Cloud Run's own metrics (requests, latency, instances, memory)
+are on the service's Metrics tab.
