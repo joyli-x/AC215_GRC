@@ -136,6 +136,36 @@ def to_jsonable(obj: Any) -> Any:
     return obj
 
 
+MAX_TERMS = 60   # Whisper keeps only the last ~224 prompt tokens; stay well under that
+
+
+def load_terms(path: Path) -> list[str]:
+    """Technical terms, one per line or comma-separated; '#' starts a comment. Order kept, duplicates dropped."""
+    seen, terms = set(), []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0]
+        for t in (x.strip() for x in line.split(",")):
+            if t and t.lower() not in seen:
+                seen.add(t.lower())
+                terms.append(t)
+    if len(terms) > MAX_TERMS:
+        print(f"note: using the first {MAX_TERMS} of {len(terms)} terms (prompt length limit)")
+    return terms[:MAX_TERMS]
+
+
+def build_prompt(base: str | None, terms: list[str]) -> str | None:
+    """Terms first, filler examples last: when a prompt is too long Whisper keeps its END,
+    so the disfluency examples (which keep the ums) must never be the part that gets cut."""
+    if not terms:
+        return base
+    vocab = "Terms: " + ", ".join(terms) + "."
+    return f"{vocab} {base}" if base else vocab
+
+
+def labelled_clip_names(labels_dir: Path) -> set[str]:
+    return {json.loads(p.read_text(encoding="utf-8"))["clip"] for p in labels_dir.glob("*.labels.json")}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--clips-dir", type=Path, required=True)
@@ -147,6 +177,10 @@ def main() -> None:
     ap.add_argument("--language", default="en")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="initial_prompt for Whisper")
     ap.add_argument("--no-prompt", action="store_true", help="run without any initial_prompt")
+    ap.add_argument("--context-terms", type=Path, default=None,
+                    help="text file of technical terms (like a job description's vocabulary) added to the prompt")
+    ap.add_argument("--only-labelled", type=Path, default=None, metavar="LABELS_DIR",
+                    help="transcribe only clips that have a CLIP.labels.json in this folder")
     args = ap.parse_args()
 
     import torch
@@ -154,7 +188,8 @@ def main() -> None:
 
     device = ("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
     compute_type = args.compute_type or ("float16" if device == "cuda" else "int8")
-    prompt = None if args.no_prompt else args.prompt
+    terms = load_terms(args.context_terms) if args.context_terms else []
+    prompt = build_prompt(None if args.no_prompt else args.prompt, terms)
 
     asr_options = {"initial_prompt": prompt} if prompt else {}
     model = whisperx.load_model(args.model, device, compute_type=compute_type,
@@ -163,6 +198,9 @@ def main() -> None:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     clips = sorted(p for p in args.clips_dir.iterdir() if p.suffix.lower() in MEDIA_EXTS)
+    if args.only_labelled:
+        wanted = labelled_clip_names(args.only_labelled)
+        clips = [c for c in clips if c.stem in wanted]
     if not clips:
         raise SystemExit(f"No media files in {args.clips_dir}")
 
@@ -200,6 +238,8 @@ def main() -> None:
             "batch_size": args.batch_size,
             "language": args.language,
             "initial_prompt": prompt,
+            "context_terms": terms,
+            "context_terms_file": str(args.context_terms) if args.context_terms else None,
         },
         "versions": versions(),
         "peak_memory_mb": peak_memory_mb(),

@@ -243,6 +243,7 @@ def summarize(rows: list[dict], refs: list[str], hyps: list[str]) -> dict:
         "pause_recall": ratio("pauses_matched", "pauses_true"),
         "filler_precision": ratio("fillers_matched", "fillers_pred"),
         "filler_recall": ratio("fillers_matched", "fillers_true"),
+        "term_recall": ratio("terms_matched", "terms_true"),
         "mean_wpm": round(sum(wpms) / len(wpms), 1) if wpms else None,
     }
 
@@ -298,7 +299,9 @@ def run_experiment(name: str, aligned_dir: Path, labels_dir: Path, overrides: di
     index = experiments_dir / "index.csv"
     new_file = not index.exists()
     with open(index, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=INDEX_COLUMNS)
+        # The index keeps a fixed set of columns so older rows stay aligned; newer metrics
+        # (e.g. term_recall) are in each run's summary.json and in W&B.
+        w = csv.DictWriter(f, fieldnames=INDEX_COLUMNS, extrasaction="ignore")
         if new_file:
             w.writeheader()
         w.writerow({
