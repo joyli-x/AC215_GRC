@@ -222,6 +222,9 @@ Live reference with request/response schemas: `<base>/docs` (FastAPI).
 | `GET /sample` | — | a saved real result, same shape as `/analyze` |
 | `POST /questions` | JSON `{"job_description": "...", "resume_text": "...", "num_questions": 4}` | the RAG selection: `questions[]`, candidate profile, bank version |
 | `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi, required), `session_id`, `question_id`, `question_text` (optional) | `{session_id, question, audio, visual, delivery_signals, evaluation}` |
+| `POST /sessions/{id}/consent` | JSON `{training_consent, consent_version, client_id}` | writes `consent.json` (pseudonymous `user_hash`), see `docs/gaze_training_data.md` |
+| `POST /sessions/{id}/calibration` | multipart: `video` (.webm) + `gaze_task` (JSON string) | saves the calibration clip + step times; visual keeps features only with consent |
+| `POST /consent/withdraw` | JSON `{client_id}` | withdraws consent for all of that browser's sessions and deletes the kept features |
 
 Errors: `422` bad input (file type, session id); `502` `{"detail": "<service> service failed: ..."}`
 when a service behind api-service fails.

@@ -55,6 +55,17 @@ label { font-weight: 500; }
 input[type=text] { min-height: 44px; width: 100%; border: 1.5px solid #8B91A0; border-radius: 8px; padding: 0 14px; font: inherit; }
 textarea { width: 100%; min-height: 160px; border: 1.5px solid #8B91A0; border-radius: 8px; padding: 10px 14px; font: inherit; line-height: 1.5; resize: vertical; }
 .cols { display: flex; flex-wrap: wrap; gap: 16px; }
+.consent { display: flex; gap: 12px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 8px; padding: 12px 16px; background: var(--paper); }
+.consent input { margin-top: 4px; }
+#cal { position: fixed; inset: 0; background: #fff; color: var(--ink); z-index: 1000; }
+#cal .cal-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 48px; }
+#cal .cal-text { font-size: 28px; font-weight: 600; max-width: 720px; }
+#cal .cal-script { font-size: 22px; line-height: 1.6; max-width: 640px; text-align: left; }
+#cal .cal-arrow { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 40px; line-height: 1; }
+#cal .cal-dot { position: absolute; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 8px #E9EDFB; }
+#cal .cal-dot.top_left { top: 24px; left: 24px; } #cal .cal-dot.top_right { top: 24px; right: 24px; }
+#cal .cal-dot.bottom_left { bottom: 24px; left: 24px; } #cal .cal-dot.bottom_right { bottom: 24px; right: 24px; }
+#cal .cal-foot { position: absolute; bottom: 20px; left: 0; right: 0; display: flex; justify-content: center; gap: 16px; align-items: center; font-family: var(--mono); font-size: 13px; color: var(--mid); }
 .cols > * { flex: 1 1 300px; }
 .qbox { border: 1.5px solid var(--ink); border-radius: 8px; padding: 14px 16px; background: var(--paper); }
 .qlist { display: flex; flex-direction: column; gap: 12px; }
@@ -102,6 +113,7 @@ td.na { color: var(--mid); }
     <button type="button" data-view="questions" aria-current="page">1 · Questions</button>
     <button type="button" data-view="upload">2 · Answer</button>
     <button type="button" data-view="sessions">Sessions <span class="tag">later</span></button>
+    <button type="button" data-view="settings">Settings</button>
   </nav>
   <div class="pill" id="pill" role="status"><span class="dot"></span><span id="pill-text">API · checking</span></div>
 </header>
@@ -159,8 +171,17 @@ td.na { color: var(--mid); }
     <input id="sid" type="text" placeholder="e.g. abc123" autocomplete="off" maxlength="64">
     <span class="small muted">Letters, digits, - and _ only. Generated if left empty.</span>
   </div>
-  <div class="row" style="justify-content:space-between; border:1.5px dashed var(--line); border-radius:8px; padding:12px 16px; color:var(--mid)">
-    <span>Advanced settings: window length, frame rate</span><span class="tag">placeholder</span>
+  <div class="stack" style="gap:10px" id="cal-card">
+    <h2 style="font-size:16px">Eye-contact calibration <span class="muted" style="font-weight:400">(optional, about one minute)</span></h2>
+    <p class="small muted">The screen tells you where to look (your camera, a short text, the four corners) while your webcam records. This makes the eye-contact feedback match your setup.</p>
+    <label class="consent small">
+      <input type="checkbox" id="consent">
+      <span><strong>Help improve eye-contact feedback (optional).</strong> If you agree, we keep measurements of where your face and eyes were pointing during the one-minute calibration exercise, not the video itself, to train our eye-contact model. They're stored under a random ID, never your name. You can withdraw at any time in Settings, and we'll delete them. Your feedback works the same either way.</span>
+    </label>
+    <div class="row" style="gap:16px">
+      <button type="button" class="btn" id="cal-start">Start calibration</button>
+      <span class="small muted" id="cal-status" aria-live="polite"></span>
+    </div>
   </div>
   <div class="row" style="gap:16px">
     <button type="button" class="btn primary" id="go" disabled>Analyze</button>
@@ -264,7 +285,35 @@ td.na { color: var(--mid); }
   <div class="placeholder">No saved sessions yet. Results are shown once and are not stored in this version.</div>
 </section>
 
+<!-- 5 · Settings -->
+<section id="view-settings" class="card stack" aria-labelledby="st-h" hidden>
+  <h1 id="st-h">Settings</h1>
+  <div class="stack" style="gap:8px">
+    <h2>Training data consent</h2>
+    <p class="small muted">If you ticked "help improve eye-contact feedback" before a calibration, withdrawing deletes the kept measurements from every calibration done in this browser. Your feedback keeps working.</p>
+    <div class="row" style="gap:16px">
+      <button type="button" class="btn" id="withdraw">Withdraw consent and delete my data</button>
+      <span class="small muted" id="withdraw-status" aria-live="polite"></span>
+    </div>
+    <p class="small muted mono">browser id: <span id="client-id-short"></span></p>
+  </div>
+</section>
+
 </main>
+
+<!-- Calibration task overlay -->
+<div id="cal" role="dialog" aria-modal="true" aria-label="Eye-contact calibration" hidden>
+  <div class="cal-arrow" id="cal-arrow" hidden>▲</div>
+  <div class="cal-dot" id="cal-dot" hidden></div>
+  <div class="cal-center">
+    <div class="cal-text" id="cal-text"></div>
+    <div class="cal-script" id="cal-script" hidden>Eye contact in an interview is not about staring. Most people look at the interviewer while they listen, glance away briefly while they think, and come back to the camera when they make their main point. Reading this paragraph is exactly what the app should learn to recognise as "looking at the screen", so take your time and read it at a normal pace until the next prompt appears.</div>
+  </div>
+  <div class="cal-foot">
+    <span id="cal-step"></span>
+    <button type="button" class="btn" id="cal-cancel" style="min-height:36px">Cancel</button>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -435,6 +484,109 @@ $("again").addEventListener("click", () => { setFile(null); $("file").value = ""
 $("sample").addEventListener("click", async () => {
   try { const r = await fetch("/sample"); lastResult = await r.json(); renderResults(lastResult); show("results"); }
   catch (e) { showError("Could not load the sample result."); }
+});
+
+/* ---------- eye-contact calibration (docs/gaze_training_data.md) ---------- */
+const CONSENT_VERSION = "2026-11-v1", APP_VERSION = "0.5.0";
+const CAL_STEPS = [
+  { target: "camera", s: 10, text: "Look into your camera" },
+  { target: "screen_script", s: 15, text: "Read this silently" },
+  { target: "top_left", s: 5, text: "" }, { target: "top_right", s: 5, text: "" },
+  { target: "bottom_left", s: 5, text: "" }, { target: "bottom_right", s: 5, text: "" },
+  { target: "camera", s: 10, text: "Look into your camera" },
+];
+const CAL_GAP_MS = 800;
+function clientId() {
+  try {
+    let id = localStorage.getItem("grc_client_id");
+    if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("grc_client_id", id); }
+    return id;
+  } catch (e) { return "no-storage-" + Date.now(); }
+}
+$("client-id-short").textContent = clientId().slice(0, 8) + "…";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let cal = null;   // state of the running task
+
+function calShow(step) {
+  $("cal-arrow").hidden = step.target !== "camera";
+  $("cal-script").hidden = step.target !== "screen_script";
+  $("cal-text").textContent = step.text;
+  const dot = $("cal-dot");
+  dot.className = "cal-dot " + step.target;
+  dot.hidden = !/_/.test(step.target) || step.target === "screen_script";
+}
+function calBlank() { $("cal-arrow").hidden = true; $("cal-script").hidden = true; $("cal-dot").hidden = true; $("cal-text").textContent = ""; }
+
+async function runCalibration() {
+  const status = $("cal-status"); status.textContent = "";
+  const sid = $("sid").value.trim() || ("cal" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "_" + Math.random().toString(16).slice(2, 8));
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) { status.textContent = "Session ID can only use letters, digits, - and _ (max 64)."; return; }
+  // 1. consent (sent before the task; false is a valid answer)
+  try {
+    const r = await fetch("/sessions/" + sid + "/consent", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ training_consent: $("consent").checked, consent_version: CONSENT_VERSION, client_id: clientId() }) });
+    if (!r.ok) throw new Error("consent " + r.status);
+  } catch (e) { status.textContent = "Could not reach the server."; return; }
+  // 2. camera
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+  catch (e) { status.textContent = "Camera access is needed for the calibration."; return; }
+  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+  const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = []; recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  cal = { sid, steps: [], t0: null, cancelled: false };
+  const overlay = $("cal"); overlay.hidden = false; calBlank();
+  try { await overlay.requestFullscreen(); } catch (e) { /* fullscreen is optional */ }
+  $("cal-start").disabled = true;
+
+  const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
+  recorder.onstart = async () => {
+    cal.t0 = performance.now();                       // all step times are relative to the recording start
+    const t = () => Math.round((performance.now() - cal.t0) / 10) / 100;
+    for (let i = 0; i < CAL_STEPS.length && !cal.cancelled; i++) {
+      const step = CAL_STEPS[i];
+      $("cal-step").textContent = "step " + (i + 1) + " of " + CAL_STEPS.length;
+      calShow(step); cal.steps.push({ target: step.target, start_s: t() });   // prompt appears
+      await sleep(step.s * 1000);
+      cal.steps[cal.steps.length - 1].end_s = t();                           // prompt disappears
+      calBlank();
+      if (i < CAL_STEPS.length - 1) await sleep(CAL_GAP_MS);
+    }
+    recorder.stop();
+  };
+  recorder.start();
+  await stopped;
+  stream.getTracks().forEach((tr) => tr.stop());
+  if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch (e) {} }
+  overlay.hidden = true; $("cal-start").disabled = false;
+  if (cal.cancelled) { status.textContent = "Calibration cancelled, nothing uploaded."; return; }
+  // 3. upload the clip + the step times
+  const task = { schema_version: 1, session_id: sid, completed: true, app_version: APP_VERSION,
+    screen: { width_px: window.screen.width, height_px: window.screen.height }, steps: cal.steps };
+  const fd = new FormData();
+  fd.append("video", new Blob(chunks, { type: "video/webm" }), "calibration.webm");
+  fd.append("gaze_task", JSON.stringify(task));
+  status.textContent = "Uploading calibration…";
+  try {
+    const r = await fetch("/sessions/" + sid + "/calibration", { method: "POST", body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(detailText(j, r.status));
+    status.textContent = "Calibration saved for session " + sid + (j.keep_features ? " · measurements kept for training (thank you)" : " · nothing kept") +
+      (j.status === "partial" ? " · face analysis was unavailable, so no measurements were made" : "");
+    if (!$("sid").value.trim()) $("sid").value = sid;   // the answer that follows joins the same session
+  } catch (e) { status.textContent = "Upload failed: " + (e.message || "could not reach the server."); }
+}
+$("cal-start").addEventListener("click", runCalibration);
+$("cal-cancel").addEventListener("click", () => { if (cal) cal.cancelled = true; });
+
+$("withdraw").addEventListener("click", async () => {
+  const s = $("withdraw-status"); s.textContent = "Withdrawing…";
+  try {
+    const r = await fetch("/consent/withdraw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_id: clientId() }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(detailText(j, r.status));
+    s.textContent = j.withdrawn_sessions ? "Done: consent withdrawn and measurements deleted for " + j.withdrawn_sessions + " calibration(s)." : "Nothing to withdraw from this browser.";
+  } catch (e) { s.textContent = "Could not withdraw: " + (e.message || "server unreachable."); }
 });
 
 /* ---------- results ---------- */

@@ -49,6 +49,20 @@ If audio or visual fails, the response is `502` with `{"detail": "<service> serv
 
 Live API reference: `/docs` (FastAPI's page, generated from the code).
 
+### Consented gaze training data
+
+Contract and flow: `docs/gaze_training_data.md`. The page's "Eye-contact calibration" card (Answer tab) and
+"Settings → Withdraw" drive these:
+
+| Request | Body | Does |
+|---|---|---|
+| `POST /sessions/{id}/consent` | JSON `{"training_consent": bool, "consent_version": "2026-11-v1", "client_id": "<browser id>"}` | writes `consent.json` with a salted HMAC of `client_id` as `user_hash` (the id itself is never stored or logged) |
+| `POST /sessions/{id}/calibration` | multipart `video` (.webm) + `gaze_task` (JSON string, validated: known targets, `end_s > start_s`, in order, at least one `camera` step; else 422) | saves `calibration.webm` + `gaze_task.json`, then calls visual with `keep_features = consent given and not withdrawn`; visual keeps `calibration_evaluate.parquet` only then. Visual down → `status: "partial"`. |
+| `POST /consent/withdraw` | JSON `{"client_id": "<browser id>"}` | for every session with that user's hash: sets `withdrawn_at`, deletes `calibration_evaluate.parquet`; returns the count |
+
+`GAZE_USER_HASH_SALT` comes from Secret Manager (`gaze-user-hash-salt`) on Cloud Run and defaults to a fixed dev
+value in compose. Without consent the calibration still runs (per-person calibration later); nothing is kept.
+
 ## Settings
 
 | Variable | Default | Meaning |
@@ -57,6 +71,7 @@ Live API reference: `/docs` (FastAPI's page, generated from the code).
 | `SESSIONS_DIR` | `sessions` | local folder shared with audio and visual |
 | `SESSIONS_BUCKET` | unset | if set, uploads go to `gs://<bucket>/sessions/<id>/raw.<ext>` and `result.json` is written next to it; the services receive the `gs://` address |
 | `MOCK` | unset | `1`: answer `/questions` and `/analyze` from `static/sample.json` without calling any service |
+| `GAZE_USER_HASH_SALT` | dev value | secret salt for `user_hash` in `consent.json` (Secret Manager on Cloud Run) |
 
 Each request to audio, visual and RAG writes one JSON log line
 (`session_id, service, stage, duration_ms, status, error`), plus `upload` and `total` stages.

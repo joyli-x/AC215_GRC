@@ -252,3 +252,146 @@ async def test_private_cloud_run_uses_cached_audience_token(monkeypatch):
     assert seen == ["https://rag.example.run.app"]
     assert "Authorization" not in await main.auth_headers("http://interview-rag:8080/health")
     main._tokens.clear()
+
+
+# ---- Consented gaze training data: consent, calibration task, withdrawal (docs/gaze_training_data.md) ----
+
+TASK = {"schema_version": 1, "completed": True, "app_version": "test", "screen": {"width_px": 1512, "height_px": 982},
+        "steps": [{"target": "camera", "start_s": 2.1, "end_s": 12.1},
+                  {"target": "screen_script", "start_s": 12.9, "end_s": 27.9},
+                  {"target": "top_left", "start_s": 28.7, "end_s": 33.7},
+                  {"target": "camera", "start_s": 34.5, "end_s": 44.5}]}
+
+
+@pytest.fixture
+def gaze(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "GAZE_USER_HASH_SALT", "test-salt")
+    seen = []
+
+    async def fake_post(service, url, payload):
+        seen.append((service, payload))
+        return VISUAL
+
+    monkeypatch.setattr(main, "post_json", fake_post)
+    return seen
+
+
+def consent(sid, client_id="browser-1", agree=True):
+    return TestClient(main.app).post(f"/sessions/{sid}/consent",
+        json={"training_consent": agree, "consent_version": "2026-11-v1", "client_id": client_id})
+
+
+def calibration(sid, task=TASK):
+    return TestClient(main.app).post(f"/sessions/{sid}/calibration",
+        files={"video": ("calibration.webm", b"cal video")}, data={"gaze_task": json.dumps(task)})
+
+
+def test_consent_is_written_with_a_pseudonymous_hash(gaze, tmp_path, capsys):
+    r = consent("s1")
+    assert r.status_code == 200
+    c = json.loads((tmp_path / "s1" / "consent.json").read_text())
+    assert c["schema_version"] == 1 and c["session_id"] == "s1" and c["training_consent"] is True
+    assert c["consent_version"] == "2026-11-v1" and c["withdrawn_at"] is None
+    assert len(c["user_hash"]) == 64 and "browser-1" not in json.dumps(c)
+    assert "browser-1" not in capsys.readouterr().out            # client_id never logged
+    # same browser -> same hash; another browser -> different; another salt -> different
+    consent("s2")
+    assert json.loads((tmp_path / "s2" / "consent.json").read_text())["user_hash"] == c["user_hash"]
+    consent("s3", client_id="browser-2")
+    assert json.loads((tmp_path / "s3" / "consent.json").read_text())["user_hash"] != c["user_hash"]
+
+
+def test_consent_rejects_bad_input(gaze):
+    assert TestClient(main.app).post("/sessions/s1/consent", json={"training_consent": "yes"}).status_code == 422
+    assert consent("bad id!").status_code == 422
+
+
+def test_calibration_with_consent_keeps_features(gaze, tmp_path):
+    consent("s1")
+    r = calibration("s1")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["keep_features"] is True and body["completed"] is True
+    assert (tmp_path / "s1" / "calibration.webm").read_bytes() == b"cal video"
+    assert json.loads((tmp_path / "s1" / "gaze_task.json").read_text())["steps"] == TASK["steps"]
+    assert gaze == [("visual", {"session_id": "s1", "media_uri": str(tmp_path / "s1" / "calibration.webm"),
+                                "media_path": str(tmp_path / "s1" / "calibration.webm"), "keep_features": True})]
+
+
+def test_calibration_without_consent_keeps_nothing(gaze):
+    consent("s1", agree=False)
+    assert calibration("s1").json()["keep_features"] is False
+    assert gaze[0][1]["keep_features"] is False
+    # no consent.json at all is the same as no consent
+    assert calibration("s9").json()["keep_features"] is False
+
+
+def test_calibration_validates_the_task(gaze):
+    consent("s1")
+    bad_target = {**TASK, "steps": [{"target": "ceiling", "start_s": 0, "end_s": 5}, TASK["steps"][0]]}
+    assert calibration("s1", bad_target).status_code == 422
+    backwards = {**TASK, "steps": [{"target": "camera", "start_s": 5, "end_s": 2}]}
+    assert calibration("s1", backwards).status_code == 422
+    no_camera = {**TASK, "steps": [{"target": "top_left", "start_s": 0, "end_s": 5}]}
+    assert calibration("s1", no_camera).status_code == 422
+    wrong_schema = {**TASK, "schema_version": 2}
+    assert calibration("s1", wrong_schema).status_code == 422
+    r = TestClient(main.app).post("/sessions/s1/calibration",
+        files={"video": ("calibration.webm", b"x")}, data={"gaze_task": "not json"})
+    assert r.status_code == 422
+    assert gaze == []
+
+
+def test_calibration_survives_visual_outage(monkeypatch, gaze):
+    async def broken(service, url, payload):
+        raise main.ServiceError(service, "unreachable")
+    monkeypatch.setattr(main, "post_json", broken)
+    consent("s1")
+    body = calibration("s1").json()
+    assert body["status"] == "partial" and body["keep_features"] is True
+
+
+def test_withdraw_marks_every_session_of_that_user_and_deletes_features(gaze, tmp_path):
+    consent("s1"); consent("s2"); consent("s3", client_id="browser-2")
+    for s in ("s1", "s2", "s3"):
+        (tmp_path / s / "calibration_evaluate.parquet").write_bytes(b"features")
+    r = TestClient(main.app).post("/consent/withdraw", json={"client_id": "browser-1"})
+    assert r.status_code == 200 and r.json()["withdrawn_sessions"] == 2
+    for s in ("s1", "s2"):
+        c = json.loads((tmp_path / s / "consent.json").read_text())
+        assert c["withdrawn_at"] and c["training_consent"] is True
+        assert not (tmp_path / s / "calibration_evaluate.parquet").exists()
+    assert json.loads((tmp_path / "s3" / "consent.json").read_text())["withdrawn_at"] is None
+    assert (tmp_path / "s3" / "calibration_evaluate.parquet").exists()
+    # after withdrawal a new calibration for an old session keeps nothing
+    assert calibration("s1").json()["keep_features"] is False
+
+
+class FakeBucketFull(FakeBucket):
+    def read(self, name):
+        return self.objects.get(name)
+
+    def delete(self, name):
+        self.objects.pop(name, None)
+
+    def list(self, prefix):
+        return [n for n in self.objects if n.startswith(prefix)]
+
+
+def test_consent_flow_in_cloud_mode(gaze, monkeypatch):
+    fake = FakeBucketFull()
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "my-bucket")
+    for fn in ("write", "read", "delete", "list"):
+        monkeypatch.setattr(main, f"bucket_{fn}", getattr(fake, fn))
+    consent("s1")
+    assert json.loads(fake.objects["sessions/s1/consent.json"])["training_consent"] is True
+    body = calibration("s1").json()
+    assert body["keep_features"] is True
+    assert fake.objects["sessions/s1/calibration.webm"] == b"cal video"
+    assert gaze[0][1]["media_uri"] == "gs://my-bucket/sessions/s1/calibration.webm"
+    fake.objects["sessions/s1/calibration_evaluate.parquet"] = b"features"
+    r = TestClient(main.app).post("/consent/withdraw", json={"client_id": "browser-1"})
+    assert r.json()["withdrawn_sessions"] == 1
+    assert "sessions/s1/calibration_evaluate.parquet" not in fake.objects
+    assert json.loads(fake.objects["sessions/s1/consent.json"])["withdrawn_at"]
