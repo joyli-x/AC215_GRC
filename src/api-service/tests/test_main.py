@@ -62,7 +62,7 @@ def test_bad_session_id_rejected(calls):
     assert calls == []
 
 
-def test_service_failure_is_502(monkeypatch, tmp_path):
+def test_both_analysis_services_failing_is_502(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
 
     async def broken(service, url, payload):
@@ -70,7 +70,57 @@ def test_service_failure_is_502(monkeypatch, tmp_path):
 
     monkeypatch.setattr(main, "post_json", broken)
     r = upload(session_id="abc")
-    assert r.status_code == 502 and "service failed" in r.json()["detail"]
+    assert r.status_code == 502
+    assert "audio service failed" in r.json()["detail"] and "visual service failed" in r.json()["detail"]
+
+
+def failing(monkeypatch, tmp_path, down):
+    """Fake services where the ones named in `down` are unreachable."""
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    seen = []
+
+    async def fake_post(service, url, payload):
+        seen.append(service)
+        if service in down:
+            raise main.ServiceError(service, "unreachable (ConnectError)")
+        return {"audio": AUDIO, "visual": VISUAL, "rag": {"evaluation": {"scores": {"relevance": 4}}}}[service]
+
+    monkeypatch.setattr(main, "post_json", fake_post)
+    return seen
+
+
+def test_audio_down_still_returns_face_results_and_skips_grading(monkeypatch, tmp_path):
+    seen = failing(monkeypatch, tmp_path, {"audio"})
+    r = upload(session_id="abc", question_text="Tell me about a migration.")
+    body = r.json()
+    assert r.status_code == 200 and body["status"] == "partial"
+    assert [u["service"] for u in body["unavailable"]] == ["audio"]
+    assert body["audio"] is None and body["visual"] == VISUAL
+    assert body["evaluation"] is None and "rag" not in seen         # grading needs the transcript
+    assert body["delivery_signals"]["gaze_on_camera_ratio_mean"] == 0.8
+    assert body["delivery_signals"]["speaking_rate_wpm"] is None
+    assert json.loads((tmp_path / "abc" / "result.json").read_text())["status"] == "partial"
+
+
+def test_visual_down_still_returns_speech_and_grading(monkeypatch, tmp_path):
+    failing(monkeypatch, tmp_path, {"visual"})
+    body = upload(session_id="abc", question_text="Tell me about a migration.").json()
+    assert body["status"] == "partial" and [u["service"] for u in body["unavailable"]] == ["visual"]
+    assert body["audio"] == AUDIO and body["visual"] is None
+    assert body["evaluation"]["evaluation"]["scores"] == {"relevance": 4}
+    assert body["delivery_signals"]["face_visible_ratio"] is None
+
+
+def test_grading_down_keeps_speech_and_face_results(monkeypatch, tmp_path):
+    failing(monkeypatch, tmp_path, {"rag"})
+    body = upload(session_id="abc", question_text="Tell me about a migration.").json()
+    assert body["status"] == "partial" and [u["service"] for u in body["unavailable"]] == ["rag"]
+    assert body["audio"] == AUDIO and body["visual"] == VISUAL and body["evaluation"] is None
+
+
+def test_all_services_up_is_complete(calls):
+    body = upload(question_text="Tell me about a migration.").json()
+    assert body["status"] == "complete" and body["unavailable"] == []
 
 
 def test_health_reports_each_service(monkeypatch):

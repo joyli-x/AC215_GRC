@@ -173,6 +173,41 @@ Runs go to the W&B project `grc-audio` (override with `--wandb-project` or `WAND
 by experiment name, with every setting, the DVC data version, git commit, seconds per clip and
 `asr_dump.py`'s peak memory (useful for sizing the Cloud Run container).
 
+**Do the thresholds hold for other people? (MS3)** Label clips from several speakers, then sweep:
+
+```bash
+# 1. Label a clip in Audacity (pauses as ranges "p", fillers as points "um"/"uh"/...), export labels, convert:
+uv run python eval/audacity_to_labels.py --audacity ~/Desktop/yide_01.txt --clip yide_01_learn_fast_laptopmic \
+    --speaker yide --transcript-file ~/Desktop/yide_01_transcript.txt --terms "random forest, A/B test"
+# 2. Transcribe only the labelled clips (once per setting; cached)
+uv run python eval/asr_dump.py --clips-dir ../../data/clips --out-dir eval/aligned/base_prompt --only-labelled eval/labels
+# 3. Try every threshold combination; check the choice with leave-one-speaker-out; optionally as a W&B Sweep
+uv run python eval/sweep.py --aligned-dir eval/aligned/base_prompt --labels-dir eval/labels --wandb
+```
+
+The sweep chooses settings for each speaker **using only the other speakers' labels**, then tests
+them on that speaker. If those choices agree and score close to each person's own best, the
+thresholds generalise. Results: `eval/sweeps/<time>/` and the W&B project.
+
+**Technical terms (the "Kenya's neighbor" problem).** Give Whisper a job-description-style
+vocabulary and measure technical-term recall (label field `terms`) with and without it:
+
+```bash
+uv run python eval/asr_dump.py --clips-dir ../../data/clips --out-dir eval/aligned/base_terms \
+    --only-labelled eval/labels --context-terms eval/context_terms_ds.txt
+uv run python eval/experiments.py run --name terms --aligned-dir eval/aligned/base_terms --labels-dir eval/labels --wandb
+```
+
+The vocabulary simulates what the app would know **before** the answer (the job description), so it
+is never copied from the labels. Terms go before the filler examples in the prompt, because Whisper
+keeps the end of a prompt that is too long.
+
+**Cost per answer** from the measured runs (Cloud Run request-based pricing; check current rates):
+
+```bash
+uv run python eval/cost_estimate.py eval/aligned/base_prompt eval/aligned/smallen_prompt --answer-seconds 90
+```
+
 ## 8. Troubleshooting
 
 | Symptom | Cause | Fix |

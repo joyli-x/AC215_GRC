@@ -198,26 +198,48 @@ async def analyze(
         shutil.copyfileobj(video.file, f)
 
     job = {"session_id": session_id, "media_path": str(media_path)}
-    try:
-        audio, visual = await asyncio.gather(
-            post_json("audio", f"{AUDIO_URL}/analyze", job),
-            post_json("visual", f"{VISUAL_URL}/analyze", job),
-        )
-        signals = delivery_signals(audio, visual)
-        evaluation = None
-        question = question_text.strip() or None
-        if (question or question_id) and audio.get("transcript", "").strip():
-            ask = {"answer_text": audio["transcript"], "delivery_signals": signals, "session_id": session_id}
-            if company_specific:
-                ask.update(company_specific=True, company=company)
-            # A bank id lets RAG use the question's competencies; free text works too.
-            ask.update({"question_id": question_id} if question_id else {"question": question})
+    # Graceful degradation: one failed service shouldn't throw away the others' results.
+    # Audio and visual run in parallel; whichever succeeds is returned, with a note on what's missing.
+    outcomes = await asyncio.gather(
+        post_json("audio", f"{AUDIO_URL}/analyze", job),
+        post_json("visual", f"{VISUAL_URL}/analyze", job),
+        return_exceptions=True,
+    )
+    unavailable, found = [], {}
+    for service, outcome in zip(("audio", "visual"), outcomes):
+        if isinstance(outcome, ServiceError):
+            unavailable.append({"service": service, "detail": str(outcome)})
+        elif isinstance(outcome, BaseException):
+            raise outcome                                   # a bug, not an outage: fail loudly
+        else:
+            found[service] = outcome
+    if not found:
+        raise HTTPException(502, "; ".join(u["detail"] for u in unavailable))
+    audio, visual = found.get("audio"), found.get("visual")
+
+    signals = delivery_signals(audio or {}, visual or {})
+    evaluation = None
+    question = question_text.strip() or None
+    # Grading reads the transcript, so it only runs when audio succeeded and something was said.
+    if (question or question_id) and audio and audio.get("transcript", "").strip():
+        ask = {"answer_text": audio["transcript"], "delivery_signals": signals, "session_id": session_id}
+        if company_specific:
+            ask.update(company_specific=True, company=company)
+        # A bank id lets RAG use the question's competencies; free text works too.
+        ask.update({"question_id": question_id} if question_id else {"question": question})
+        try:
             evaluation = await post_json("rag", f"{RAG_URL}/v1/answers/evaluate", ask)
-    except ServiceError as e:
-        raise HTTPException(502, str(e)) from e
+        except ServiceError as e:
+            unavailable.append({"service": "rag", "detail": str(e)})
+    for u in unavailable:
+        print(json.dumps({"severity": "WARNING", "service": "api-service", "stage": "analyze",
+                          "session_id": session_id, "status": "partial", "unavailable": u["service"],
+                          "error": u["detail"]}), flush=True)
 
     result = {
         "session_id": session_id,
+        "status": "partial" if unavailable else "complete",
+        "unavailable": unavailable,
         "question": {"question_id": question_id or None, "question_text": question},
         "visual": visual,
         "audio": audio,

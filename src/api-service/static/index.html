@@ -189,6 +189,7 @@ td.na { color: var(--mid); }
     <div class="stack" style="gap:8px">
       <h1 id="re-h">Results</h1>
       <div class="row mono small"><span class="chip" id="re-sid"></span><span class="chip soft" id="re-fps"></span></div>
+      <p class="small" id="re-partial" role="status" hidden></p>
     </div>
     <div class="row">
       <button type="button" class="btn" id="again">New analysis</button>
@@ -475,10 +476,19 @@ function renderContent(r) {
 }
 
 function renderResults(r) {
-  const v = r.visual || r, a = r.audio || {}, m = a.metrics || {};
+  // A partial result has "visual": null when face analysis was unavailable; samples are visual-only.
+  const v = r.visual || ("visual" in r ? {} : r), a = r.audio || {}, m = a.metrics || {};
   const W = v.windows || [];
   $("re-sid").textContent = "session " + r.session_id;
-  $("re-fps").textContent = "fps_analyzed " + v.fps_analyzed;
+  $("re-fps").textContent = "fps_analyzed " + (v.fps_analyzed ?? "—");
+  const missing = (r.unavailable || []).map((u) => u.service);
+  const names = { audio: "speech analysis", visual: "face and gaze analysis", rag: "content grading" };
+  $("re-partial").hidden = !missing.length;
+  $("re-partial").textContent = !missing.length ? "" :
+    "Some feedback is unavailable right now: " + missing.map((x) => names[x] || x).join(", ") +
+    ". The rest of your results are below." +
+    (missing.includes("audio") && r.question && r.question.question_text
+      ? " Content grading needs the transcript, so it was skipped." : "");
   $("re-sample").hidden = !r.sample;
 
   const q = r.question && r.question.question_text;
@@ -492,7 +502,8 @@ function renderResults(r) {
   $("t-pitch").textContent = num(m.pitch_std_semitones, 1);
 
   const flags = $("re-flags"); flags.replaceChildren();
-  if (isOk(v.quality_flags)) { flags.append(el("span", "chip soft", "No quality issues flagged")); $("re-flags-note").textContent = ""; }
+  if (v.quality_flags === undefined) { flags.append(el("span", "chip soft", "Face analysis unavailable")); $("re-flags-note").textContent = ""; }
+  else if (isOk(v.quality_flags)) { flags.append(el("span", "chip soft", "No quality issues flagged")); $("re-flags-note").textContent = ""; }
   else {
     v.quality_flags.forEach((f) => flags.append(el("span", "chip", "⚠ " + f)));
     $("re-flags-note").textContent = "Measurements are less certain for flagged windows.";

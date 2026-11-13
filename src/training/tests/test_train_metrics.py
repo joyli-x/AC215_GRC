@@ -137,3 +137,33 @@ def test_balanced_run_trains_for_every_model_type(tmp_path, model):
             model={"type": model, "params": {} if model == "random_forest" else {"max_iter": 300}})
     out = train.run(c, "demo", str(tmp_path / model), use_wandb="off", workdir=tmp_path / "w")
     assert out["metrics"]["cv"]["model"]["balanced_accuracy_mean"] > 0.9
+
+
+# ---------------------------------------------------------------- failure handling
+
+def test_model_is_saved_even_if_wandb_logging_fails(tmp_path, monkeypatch):
+    def broken(*a, **k):
+        raise ConnectionError("W&B unreachable")
+    monkeypatch.setattr(train, "log_to_wandb", broken)
+    out = tmp_path / "out"
+    r = train.run(cfg(), "demo", str(out), use_wandb="on", workdir=tmp_path / "w")
+    assert (out / "model.joblib").exists() and (out / "metrics.json").exists()
+    assert r["wandb_url"] is None and "W&B unreachable" in r["wandb_error"]
+
+
+def test_model_is_saved_even_if_the_secret_cannot_be_read(tmp_path, monkeypatch):
+    def empty_secret():
+        raise RuntimeError("Secret wandb-api-key has no versions")
+    monkeypatch.setattr(train, "wandb_key_available", empty_secret)
+    out = tmp_path / "out"
+    r = train.run(cfg(), "demo", str(out), use_wandb="auto", workdir=tmp_path / "w")
+    assert (out / "model.joblib").exists() and "no versions" in r["wandb_error"]
+
+
+def test_wandb_off_never_touches_wandb(tmp_path, monkeypatch):
+    def must_not_run(*a, **k):
+        raise AssertionError("W&B was called with --wandb off")
+    monkeypatch.setattr(train, "wandb_key_available", must_not_run)
+    monkeypatch.setattr(train, "log_to_wandb", must_not_run)
+    r = train.run(cfg(), "demo", str(tmp_path / "o"), use_wandb="off", workdir=tmp_path / "w")
+    assert r["wandb_error"] is None
