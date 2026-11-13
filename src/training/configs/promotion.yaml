@@ -1,0 +1,11 @@
+# Promotion rules for the gaze classifier: what a trained model must show before it may replace
+# the 12/15 rule (first in shadow mode). Fixed in advance, before looking at results, and changed
+# only with team sign-off, so a good-looking run can't move the goalposts.
+# All numbers come from the run's leave-one-person-out cross-validation (metrics.json "cv").
+
+min_people: 5                       # fewer held-out people than this: not enough evidence
+min_share_people_beating_rule: 0.67 # model's balanced accuracy >= the rule's for at least 2/3 of people
+max_false_flags_per_min: 0.2        # at the held-out operating point: at most one false "you looked
+                                    # away" per 5 minutes of real eye contact
+min_recall_gain_over_rule: 0.10     # and it must catch at least 10 points more real look-aways than
+                                    # the rule does within the same false-flag limit

@@ -8,6 +8,8 @@ comments, because zsh doesn't accept them when pasted (or run `setopt interactiv
 - [1. Add a new person's data](#1-add-a-new-persons-data)
 - [2. Retrain and compare locally](#2-retrain-and-compare-locally)
 - [3. Train on Vertex AI](#3-train-on-vertex-ai)
+- [4. The automated pipeline and promotion gate](#4-the-automated-pipeline-and-promotion-gate)
+- [5. Shadow mode in the visual service](#5-shadow-mode-in-the-visual-service)
 - [Reference](#reference)
 - [Troubleshooting](#troubleshooting)
 
@@ -305,6 +307,95 @@ Compare cloud runs the same way, giving the `gs://` folders:
 ```zsh
 uv run python compare_runs.py gs://$BUCKET/training/gaze/runs/<run>/model gs://$BUCKET/training/gaze_blendshapes_balanced_targets/runs/<run>/model
 ```
+
+## 4. The automated pipeline and promotion gate
+
+`gaze_pipeline.py` runs the whole of section 1.8 to 2.2 on Vertex AI Pipelines, then decides
+whether any model may replace the rule:
+
+```
+build table ─┬─ train gaze.yaml ──────────────────────────────┐
+             ├─ train gaze_blendshapes_balanced.yaml ─────────┼─ promotion gate ─ CANDIDATE.json
+             └─ train gaze_blendshapes_balanced_targets.yaml ─┘   (only if a model passes)
+```
+
+The gate's rules are in `configs/promotion.yaml`, fixed in advance: enough people, better than
+the rule for at least two-thirds of them, at most 0.2 false "you looked away" flags per minute of
+eye contact at the held-out operating point, and at least 10 points more look-aways caught than the
+rule. Every check for every model is written to `decision.json`. If nothing passes, nothing is
+registered and the rule stays: a normal outcome, not a failure.
+
+### 4.1 Upload the inputs
+
+The pipeline reads visual's outputs and the labels from the bucket. Use a new version folder:
+
+```zsh
+cd "$ROOT/src/training"
+VER=v1
+for d in "$ROOT"/src/visual/out/*(/); do gcloud storage cp "$d/evaluate.parquet" "gs://$BUCKET/training/gaze/inputs/$VER/frames/$(basename "$d")/evaluate.parquet"; done
+gcloud storage cp labels/*_gaze_labels.json "gs://$BUCKET/training/gaze/inputs/$VER/labels/"
+```
+
+### 4.2 Run it
+
+```zsh
+git status
+DRY_RUN=1 ./run_pipeline.sh $VER
+./run_pipeline.sh $VER
+```
+
+The dry run only compiles `gaze_pipeline.json`. The real run checks for uncommitted changes,
+builds and pushes the training image (as `submit.sh` does), and submits. It prints the run folder
+and a console link: Vertex AI → Pipelines shows the graph, each step's logs, and its status.
+
+One-time permissions (ask whoever owns IAM): you need `roles/iam.serviceAccountUser` on
+`pipeline@ac215-peter.iam.gserviceaccount.com`; that account needs `roles/storage.objectAdmin` on
+`gs://ac215-grc-ml`, and `roles/secretmanager.secretAccessor` on `wandb-api-key` for W&B logging
+(without it the runs still complete, with a logged warning, but don't appear in W&B).
+
+### 4.3 Read the result
+
+```zsh
+gcloud storage cat gs://$BUCKET/training/gaze/pipeline_runs/<run>/gate/decision.json
+gcloud storage cat gs://$BUCKET/training/gaze/registry/CANDIDATE.json
+uv run python compare_runs.py gs://$BUCKET/training/gaze/pipeline_runs/<run>/runs/gaze gs://$BUCKET/training/gaze/pipeline_runs/<run>/runs/gaze_blendshapes_balanced_targets
+```
+
+To run the gate locally on your own runs: `uv run python gate.py --runs outputs/raw outputs/raw_bs_balt --out outputs/gate`.
+
+## 5. Shadow mode in the visual service
+
+The visual service always returns the rule's answer. With `GAZE_SHADOW_MODEL` set, it also scores
+every frame with the promoted model, logs how the two compare (stage `shadow`: frame agreement,
+look-away events each would have flagged, events only the model flagged, input feature summaries
+for drift), and saves `visual_shadow.json` next to the uploaded video. Users never see the model's
+answer. A broken or missing model only disables shadow mode; `/health` reports why.
+
+### 5.1 Turn it on
+
+The visual service account must be able to read the registry (once):
+
+```zsh
+gcloud storage buckets add-iam-policy-binding gs://ac215-grc-ml --member=serviceAccount:visual@ac215-peter.iam.gserviceaccount.com --role=roles/storage.objectViewer
+gcloud run services update visual --region us-central1 --update-env-vars GAZE_SHADOW_MODEL=gs://ac215-grc-ml/training/gaze/registry/CANDIDATE.json
+```
+
+The model loads when a container starts, so after the gate promotes a new model, start a new
+revision with the same `update` command. To shadow a specific run that wasn't promoted (for a demo),
+point it at that run's folder instead, and say so wherever you show the results.
+
+### 5.2 Check it
+
+```zsh
+URL=$(gcloud run services describe visual --region us-central1 --format='value(status.url)')
+curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" $URL/health
+gcloud logging read 'resource.labels.service_name="visual" AND jsonPayload.stage="shadow"' --limit 20 --format json
+```
+
+`/health` shows the loaded model version, or the error that stopped it loading. In Logs Explorer,
+`jsonPayload.stage="shadow"` lists every comparison; `jsonPayload.model_only_events` (look-aways
+only the model flagged) and `jsonPayload.frame_agreement` are the numbers to chart on the
+monitoring dashboard as log-based metrics.
 
 ## Reference
 

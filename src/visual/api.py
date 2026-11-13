@@ -1,35 +1,164 @@
 """HTTP entry point for the visual service.
 
-Same interface as the audio service: the backend saves the upload to the shared
-sessions folder, then calls POST /analyze with the session id and that path.
-Returns visual.json (see scripts/aggregate.py for the schema).
+Same interface as the audio service: the backend saves the upload, then calls POST /analyze with
+the session id and where the video is. Returns visual.json (see scripts/aggregate.py), which is
+always the rule's answer.
+
+  media_uri   gs://<bucket>/sessions/<id>/raw.webm (Cloud Run) or a local path (Docker Compose)
+  media_path  the older name for a local path; still accepted
+
+Every request runs the pipeline in its own temporary folder, deleted afterwards (uploads are all
+named raw.webm, so the pipeline's file-name cache must never be shared between sessions), and logs
+one JSON line per stage for Cloud Logging.
+
+Shadow mode: with GAZE_SHADOW_MODEL set (see shadow.py), the promoted gaze model also scores
+every frame. Its result is logged (stage "shadow") and, for gs:// uploads, saved next to the video
+as visual_shadow.json, but never returned: users keep seeing the rule until the model is switched
+on deliberately.
 """
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import pandas as pd
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 import pipeline
+import shadow
 
-app = FastAPI(title="visual-service")
+SERVICE = "visual"
+_shadow: dict = {"model": None, "error": None, "loaded": False}
+
+
+def log(session_id: str | None, stage: str, status: str, duration_ms: int | None = None,
+        error: str | None = None, **extra) -> None:
+    print(json.dumps({"severity": "ERROR" if status == "error" else "INFO", "service": SERVICE,
+                      "session_id": session_id, "stage": stage, "duration_ms": duration_ms,
+                      "status": status, "error": error, **extra}, default=str), flush=True)
+
+
+def shadow_model():
+    """Load the shadow model once per container; a failure disables shadow mode, never the service."""
+    if not _shadow["loaded"]:
+        _shadow["loaded"] = True
+        t0 = time.perf_counter()
+        try:
+            _shadow["model"] = shadow.ShadowModel.from_env()
+            if _shadow["model"]:
+                m = _shadow["model"]
+                log(None, "shadow_load", "ok", round((time.perf_counter() - t0) * 1000),
+                    model_version=m.version, threshold=m.threshold, min_event_s=m.min_s, source=m.source)
+        except Exception as e:
+            _shadow["error"] = f"{type(e).__name__}: {e}"
+            log(None, "shadow_load", "error", round((time.perf_counter() - t0) * 1000), _shadow["error"])
+    return _shadow["model"]
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    shadow_model()          # load at startup, so the first request isn't slowed down
+    yield
+
+
+app = FastAPI(title="visual-service", lifespan=lifespan)
 
 
 class AnalyzeRequest(BaseModel):
     # Letters, numbers, - and _ only, same rule as the audio service.
     session_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")
-    media_path: str
+    media_uri: str | None = None
+    media_path: str | None = None
+
+    @model_validator(mode="after")
+    def _one_location(self):
+        if not (self.media_uri or self.media_path):
+            raise ValueError("give media_uri (or media_path)")
+        return self
+
+    @property
+    def location(self) -> str:
+        return self.media_uri or self.media_path
 
 
 @app.get("/health")
 def health():
-    return {"ok": True}
+    m = shadow_model()
+    return {"ok": True, "shadow_model": m.version if m else None, "shadow_error": _shadow["error"]}
+
+
+def fetch(uri: str, workdir: Path) -> Path:
+    """gs:// is downloaded into workdir; a local path is used as-is."""
+    if not uri.startswith("gs://"):
+        p = Path(uri)
+        if not p.is_file():
+            raise HTTPException(status_code=422, detail=f"video not found: {uri}")
+        return p
+    from google.cloud import storage
+
+    bucket, _, blob = uri[len("gs://"):].partition("/")
+    b = storage.Client().bucket(bucket).blob(blob)
+    if not b.exists():
+        raise HTTPException(status_code=422, detail=f"video not found: {uri}")
+    dest = workdir / Path(blob).name
+    b.download_to_filename(str(dest))
+    return dest
+
+
+def save_next_to(uri: str, name: str, obj: dict) -> str | None:
+    """For gs:// uploads, write obj as <same folder>/<name>; returns where, or None."""
+    if not uri.startswith("gs://"):
+        return None
+    from google.cloud import storage
+
+    bucket, _, blob = uri[len("gs://"):].partition("/")
+    target = f"{blob.rsplit('/', 1)[0]}/{name}" if "/" in blob else name
+    storage.Client().bucket(bucket).blob(target).upload_from_string(json.dumps(obj, indent=2),
+                                                                   content_type="application/json")
+    return f"gs://{bucket}/{target}"
+
+
+def run_shadow(req: AnalyzeRequest, out_dir: Path) -> None:
+    m = shadow_model()
+    if not m:
+        return
+    t0 = time.perf_counter()
+    try:
+        result = shadow.compare(pd.read_parquet(out_dir / pipeline.FILES["v2"]), m)
+        saved = save_next_to(req.location, "visual_shadow.json", {"session_id": req.session_id, **result})
+        summary = {k: v for k, v in result.items() if k not in ("model_events_s", "rule_events_s")}
+        log(req.session_id, "shadow", "ok", round((time.perf_counter() - t0) * 1000), saved_to=saved, **summary)
+    except Exception as e:
+        log(req.session_id, "shadow", "error", round((time.perf_counter() - t0) * 1000), f"{type(e).__name__}: {e}")
 
 
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest):
-    if not Path(req.media_path).is_file():
-        raise HTTPException(status_code=422, detail=f"video not found: {req.media_path}")
-    # force_all: the pipeline caches by file name, and a new upload must never reuse an old result
-    result = pipeline.main(req.media_path, force_all=True)
-    result["session_id"] = req.session_id
-    return result
+    t0 = time.perf_counter()
+    work = Path(tempfile.mkdtemp(prefix=f"visual_{req.session_id}_"))
+    try:
+        t_fetch = time.perf_counter()
+        video = fetch(req.location, work)
+        log(req.session_id, "fetch", "ok", round((time.perf_counter() - t_fetch) * 1000),
+            source="gcs" if req.location.startswith("gs://") else "local")
+        stage_log = lambda stage, status, ms, err: log(req.session_id, stage, status, ms, err)
+        out_dir = work / "out"
+        result = pipeline.main(str(video), force_all=True, out_dir=out_dir, session_id=req.session_id,
+                               log=stage_log)
+        run_shadow(req, out_dir)
+        log(req.session_id, "request", "ok", round((time.perf_counter() - t0) * 1000),
+            windows=len(result.get("windows", [])))
+        return result
+    except HTTPException as e:
+        log(req.session_id, "request", "error", round((time.perf_counter() - t0) * 1000), e.detail)
+        raise
+    except Exception as e:
+        log(req.session_id, "request", "error", round((time.perf_counter() - t0) * 1000), f"{type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="visual analysis failed; see logs for this session_id")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

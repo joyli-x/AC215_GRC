@@ -228,3 +228,44 @@ def test_cross_validation_reports_events_for_model_and_rule():
 
 def test_events_are_skipped_without_look_information(result):
     assert "events" not in result[0]["metrics"]["cv"]      # demo data has no look column
+
+
+# ---------------------------------------------------------------- operating point sweep
+
+def sequential_demo(n_people=4, frames_per_look=40):
+    df = train.demo_data(n_people=n_people).sort_values(["person", "on_camera_label"]).reset_index(drop=True)
+    df["look"] = df.groupby("person").cumcount() // frames_per_look
+    df["t_s"] = df.groupby("person").cumcount() / 10.0
+    df["clip"] = df["person"] + "_1"
+    df["target"] = np.where(df["on_camera_label"] == 1, "camera", "top_left")
+    return df
+
+
+def test_sweep_respects_the_false_flag_limit_and_reports_an_honest_choice():
+    c = cfg(cv="leave_one_group_out", operating={"max_false_flags_per_min": 0.5})
+    op = train.cross_validate(train.prepare(sequential_demo(), c), c)["operating_point"]
+    assert len(op["sweep"]) == len(train.OPERATING_DEFAULTS["thresholds"]) * len(train.OPERATING_DEFAULTS["min_s"])
+    assert op["chosen"]["false_flags_per_min"] <= 0.5
+    assert {"recall", "false_flags_per_min", "per_person"} <= set(op["held_out_choice"])
+    assert len(op["rule"]) == len(train.OPERATING_DEFAULTS["min_s"])
+
+
+def test_lower_threshold_never_catches_more_looks():
+    frames = sequential_demo()
+    rng = np.random.default_rng(0)
+    prob = np.clip(frames["on_camera_label"] * 0.6 + rng.uniform(0, 0.5, len(frames)), 0, 1)
+    caught = []
+    for thr in (0.5, 0.3, 0.1):
+        looks = train.look_table(frames, (prob >= thr).astype(int), "on_camera_label", "person",
+                                 {**train.EVENT_DEFAULTS})
+        caught.append(int((looks.loc[looks["on_camera"] == 0, "events"] > 0).sum()))
+    assert caught[0] >= caught[1] >= caught[2]
+
+
+def test_no_setting_within_the_limit_gives_no_choice():
+    frames = sequential_demo()
+    always_away = np.zeros(len(frames))                    # flags every camera look
+    op = train.sweep_operating_points(frames, always_away, None, "on_camera_label", "person",
+                                      {"operating": {"max_false_flags_per_min": 0.0, "thresholds": [0.5],
+                                                     "min_s": [2.0]}})
+    assert op["chosen"] is None

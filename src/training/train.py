@@ -333,6 +333,33 @@ def find_events(t: np.ndarray, off: np.ndarray, min_s: float, smooth_s: float,
     return [(a, b) for a, b, _ in runs if (b - a + frame_dt) >= min_s]
 
 
+def look_table(frames: pd.DataFrame, pred: np.ndarray, label: str, group: str, o: dict) -> pd.DataFrame:
+    """One row per labelled look: who, target, true label, duration and number of events in it."""
+    df = frames.assign(_off=(np.asarray(pred) == 0))
+    rows = []
+    for (_, _), seg in df.sort_values("t_s").groupby(["clip", "look"]):
+        t = seg["t_s"].to_numpy(dtype=float)
+        dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.1
+        events = find_events(t, seg["_off"].to_numpy(), o["min_s"], o["smooth_s"], o["max_frame_gap_s"])
+        rows.append({group: seg[group].iloc[0], "target": seg["target"].iloc[0],
+                     "on_camera": int(seg[label].iloc[0]), "duration_s": t[-1] - t[0] + dt,
+                     "events": len(events)})
+    return pd.DataFrame(rows)
+
+
+def event_summary(looks: pd.DataFrame, min_s: float) -> dict:
+    """recall, precision and false flags per minute of eye contact over a set of looks."""
+    off = looks[(looks["on_camera"] == 0) & (looks["duration_s"] >= min_s)]
+    cam = looks[looks["on_camera"] == 1]
+    true_ev, false_ev = int(looks.loc[looks["on_camera"] == 0, "events"].sum()), int(cam["events"].sum())
+    cam_min = cam["duration_s"].sum() / 60
+    return {"off_looks": len(off), "caught": int((off["events"] > 0).sum()),
+            "recall": round(float((off["events"] > 0).mean()), 3) if len(off) else None,
+            "camera_minutes": round(float(cam_min), 2), "false_flags": false_ev,
+            "false_flags_per_min": round(false_ev / cam_min, 2) if cam_min > 0 else None,
+            "precision": round(true_ev / (true_ev + false_ev), 3) if (true_ev + false_ev) else None}
+
+
 def event_eval(frames: pd.DataFrame, pred: np.ndarray, label: str, group: str, opts: dict) -> dict | None:
     """Evaluate predictions the way feedback would use them: as sustained look-away events.
 
@@ -348,31 +375,84 @@ def event_eval(frames: pd.DataFrame, pred: np.ndarray, label: str, group: str, o
     if not {"clip", "look", "t_s", "target"} <= set(frames.columns):
         return None
     o = {**EVENT_DEFAULTS, **(opts or {})}
-    df = frames.assign(_off=(np.asarray(pred) == 0))
-    rows = []
-    for (_, _), seg in df.sort_values("t_s").groupby(["clip", "look"]):
-        t = seg["t_s"].to_numpy(dtype=float)
-        dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.1
-        events = find_events(t, seg["_off"].to_numpy(), o["min_s"], o["smooth_s"], o["max_frame_gap_s"])
-        rows.append({group: seg[group].iloc[0], "target": seg["target"].iloc[0],
-                     "on_camera": int(seg[label].iloc[0]), "duration_s": t[-1] - t[0] + dt,
-                     "events": len(events)})
-    looks = pd.DataFrame(rows)
-
-    def summary(part: pd.DataFrame) -> dict:
-        off = part[(part["on_camera"] == 0) & (part["duration_s"] >= o["min_s"])]
-        cam = part[part["on_camera"] == 1]
-        true_ev, false_ev = int(part.loc[part["on_camera"] == 0, "events"].sum()), int(cam["events"].sum())
-        cam_min = cam["duration_s"].sum() / 60
-        return {"off_looks": len(off), "recall": round(float((off["events"] > 0).mean()), 3) if len(off) else None,
-                "camera_minutes": round(float(cam_min), 2), "false_flags": false_ev,
-                "false_flags_per_min": round(false_ev / cam_min, 2) if cam_min > 0 else None,
-                "precision": round(true_ev / (true_ev + false_ev), 3) if (true_ev + false_ev) else None}
-
+    looks = look_table(frames, pred, label, group, o)
     per_target = [{"target": tgt, "looks": len(g), "flagged_share": round(float((g["events"] > 0).mean()), 3)}
                   for tgt, g in looks.groupby("target")]
-    per_person = [{group: p, **summary(g)} for p, g in looks.groupby(group)]
-    return {"settings": o, **summary(looks), "per_target": per_target, "per_person": per_person}
+    per_person = [{group: p, **event_summary(g, o["min_s"])} for p, g in looks.groupby(group)]
+    return {"settings": o, **event_summary(looks, o["min_s"]), "per_target": per_target, "per_person": per_person}
+
+
+# ---------------------------------------------------------------- operating point
+
+OPERATING_DEFAULTS = {"max_false_flags_per_min": 0.2,
+                      "thresholds": [0.5, 0.4, 0.3, 0.2, 0.15, 0.1, 0.05],
+                      "min_s": [2.0, 3.0, 4.0]}
+
+
+def sweep_operating_points(frames: pd.DataFrame, prob_on: np.ndarray, base: np.ndarray | None,
+                           label: str, group: str, cfg: dict) -> dict | None:
+    """How recall and false flags trade off as the decision settings change.
+
+    A frame is called 'looking away' when the model's probability of eye contact is below the
+    threshold (0.5 is the default decision). Lower thresholds need more confidence before calling
+    a look-away, so fewer false flags and fewer catches. Each threshold is combined with each
+    minimum event length.
+
+    The chosen setting is the one with the best recall whose false flags per minute stay within
+    max_false_flags_per_min. Picking it on the same predictions it's reported on would flatter it,
+    so 'held_out_choice' also picks it separately for each person using only the OTHER people's
+    looks, applies it to that person, and adds up the results: an honest estimate of how the
+    choice would do on someone new.
+    """
+    if not {"clip", "look", "t_s", "target"} <= set(frames.columns):
+        return None
+    op = {**OPERATING_DEFAULTS, **(cfg.get("operating") or {})}
+    ev = {**EVENT_DEFAULTS, **(cfg.get("events") or {})}
+    limit = op["max_false_flags_per_min"]
+    tables = {}
+    for thr in op["thresholds"]:
+        pred = (np.asarray(prob_on) >= thr).astype(int)
+        for min_s in op["min_s"]:
+            tables[(thr, min_s)] = look_table(frames, pred, label, group, {**ev, "min_s": min_s})
+
+    def best(looks_by_setting: dict) -> tuple | None:
+        ok = []
+        for key, looks in looks_by_setting.items():
+            sm = event_summary(looks, key[1])
+            if sm["false_flags_per_min"] is not None and sm["false_flags_per_min"] <= limit and sm["recall"] is not None:
+                ok.append((sm["recall"], key[0], -key[1], key))     # best recall; ties: higher threshold, shorter min
+        return max(ok)[3] if ok else None
+
+    rows = [{"threshold": k[0], "min_s": k[1], **event_summary(v, k[1])} for k, v in tables.items()]
+    chosen = best(tables)
+    result = {"max_false_flags_per_min": limit, "sweep": rows,
+              "chosen": None if chosen is None else {"threshold": chosen[0], "min_s": chosen[1],
+                                                     **event_summary(tables[chosen], chosen[1])}}
+    # honest estimate: choose for each person on the others, apply to that person
+    per_person, picked = [], []
+    for person in sorted(frames[group].unique()):
+        others = {k: v[v[group] != person] for k, v in tables.items()}
+        key = best(others)
+        if key is None:
+            per_person.append({group: person, "threshold": None, "min_s": None})
+            continue
+        mine = tables[key][tables[key][group] == person]
+        picked.append(mine.assign(_min_s=key[1]))
+        per_person.append({group: person, "threshold": key[0], "min_s": key[1], **event_summary(mine, key[1])})
+    if picked:
+        allp = pd.concat(picked, ignore_index=True)
+        off = allp[(allp["on_camera"] == 0) & (allp["duration_s"] >= allp["_min_s"])]
+        cam = allp[allp["on_camera"] == 1]
+        cam_min = cam["duration_s"].sum() / 60
+        result["held_out_choice"] = {
+            "recall": round(float((off["events"] > 0).mean()), 3) if len(off) else None,
+            "false_flags": int(cam["events"].sum()),
+            "false_flags_per_min": round(int(cam["events"].sum()) / cam_min, 2) if cam_min > 0 else None,
+            "per_person": per_person}
+    if base is not None:
+        result["rule"] = [{"min_s": m, **event_summary(look_table(frames, base, label, group, {**ev, "min_s": m}), m)}
+                          for m in op["min_s"]]
+    return result
 
 
 def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
@@ -380,13 +460,14 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
     group, label, features = cfg.get("group"), cfg["label"], list(cfg["features"])
     if cfg.get("cv") != "leave_one_group_out" or not group or df[group].nunique() < 3:
         return None
-    folds, held_out, oof_model, oof_base = [], [], [], []
+    folds, held_out, oof_model, oof_base, oof_prob = [], [], [], [], []
     for train_idx, test_idx in LeaveOneGroupOut().split(df, groups=df[group]):
         train, test = df.iloc[train_idx], df.iloc[test_idx]
         if train[label].nunique() < 2:
             continue
         model = fit_model(cfg, train)
         pred = model.predict(test[features])
+        prob = model.predict_proba(test[features])[:, list(model.classes_).index(1)]
         fold = {group: str(test[group].iloc[0]), "n": len(test), "model": score(test[label], pred)}
         base = baseline_predict(test, cfg)
         if base is not None:
@@ -395,6 +476,7 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
         folds.append(fold)
         held_out.append(test)
         oof_model.append(pred)
+        oof_prob.append(prob)
 
     def summarize(key: str) -> dict:
         out = {}
@@ -421,6 +503,8 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
             events["baseline"] = event_eval(oof, base, label, group, cfg.get("events"))
         if events["model"] is not None:
             result["events"] = events
+            result["operating_point"] = sweep_operating_points(oof, np.concatenate(oof_prob), base,
+                                                               label, group, cfg)
     return result
 
 
@@ -471,6 +555,13 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
         if ev:
             run.summary.update({f"events_{who}/{k}": v for k, v in ev.items()
                                 if k in ("recall", "precision", "false_flags_per_min")})
+    opp = cv.get("operating_point") or {}
+    if opp.get("chosen"):
+        run.summary.update({f"operating/{k}": v for k, v in opp["chosen"].items()
+                            if k in ("threshold", "min_s", "recall", "false_flags_per_min", "precision")})
+    if opp.get("held_out_choice"):
+        run.summary.update({f"operating_held_out/{k}": v for k, v in opp["held_out_choice"].items()
+                            if k in ("recall", "false_flags_per_min")})
     for who in ("model", "baseline"):
         run.summary.update({f"cv_{who}/{k}": v for k, v in (cv.get(who) or {}).items()})
 
@@ -482,6 +573,7 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
     tables = {"confusion": cm_rows, "per_person": metrics.get("per_person"),
               "per_target": metrics.get("per_target"),
               "cv_per_target": cv.get("per_target"), "cv_per_person_target": cv.get("per_person_target"),
+              "operating_sweep": opp.get("sweep"),
               "events_per_target": [{"who": w, **r} for w, ev in (cv.get("events") or {}).items() if ev
                                     for r in ev["per_target"]],
               "events_per_person": [{"who": w, **r} for w, ev in (cv.get("events") or {}).items() if ev

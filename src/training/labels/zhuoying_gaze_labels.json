@@ -3,7 +3,7 @@
  "source": "call-out times from the transcript's word timestamps (make_gaze_labels.py)",
  "label_rule": "on_camera is true for targets ['camera']",
  "clips": [
-  {
+    {
    "file": "zhuoying_clip_1.mp4",
    "segments": [
     {
@@ -135,6 +135,75 @@
      "end": 71.62,
      "target": "desk_note",
      "on_camera": false
+    }
+   ]
+  },
+  {
+   "file": "zhuoying_clip_4.mp4",
+   "segments": [
+    {
+     "start": 3.94,
+     "end": 14,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 15.11,
+     "end": 50,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 51.04,
+     "end": 63,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "zhuoying_clip_5.mp4",
+   "segments": [
+    {
+     "start": 3.62,
+     "end": 14,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 15.07,
+     "end": 55,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 56.29,
+     "end": 71,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "zhuoying_clip_6.mp4",
+   "segments": [
+    {
+     "start": 2,
+     "end": 17,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 17.55,
+     "end": 56,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 57.62,
+     "end": 62.62,
+     "target": "camera",
+     "on_camera": true
     }
    ]
   }

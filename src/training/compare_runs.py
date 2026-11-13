@@ -9,6 +9,8 @@ prints two tables, both from the leave-one-person-out cross-validation:
   events   sustained look-aways (2 s+ by default), as feedback would use them: how many real
            look-aways were flagged (recall), how many flags were real (precision), and false
            "you looked away" flags per minute of actual eye contact
+  operating the decision setting (threshold, minimum event length) with the best recall whose
+           false flags stay within the run's limit, and the honest held-out estimate of it
 
   uv run python compare_runs.py outputs/raw outputs/raw_bs_bal outputs/raw_bs_balt
   uv run python compare_runs.py outputs/*                      # every run folder
@@ -94,6 +96,20 @@ def events_table(runs: dict[str, dict]) -> pd.DataFrame:
     return pd.concat([t[t["who"] == "model"], rule]).drop(columns="who").set_index("run")
 
 
+def operating_table(runs: dict[str, dict]) -> pd.DataFrame:
+    rows = []
+    for name, m in runs.items():
+        op = (m.get("cv") or {}).get("operating_point")
+        if not op:
+            continue
+        ch, ho = op.get("chosen") or {}, op.get("held_out_choice") or {}
+        rows.append({"run": name, "limit_per_min": op.get("max_false_flags_per_min"),
+                     "threshold": ch.get("threshold"), "min_s": ch.get("min_s"),
+                     "recall": ch.get("recall"), "false_flags_per_min": ch.get("false_flags_per_min"),
+                     "held_out_recall": ho.get("recall"), "held_out_false_flags_per_min": ho.get("false_flags_per_min")})
+    return pd.DataFrame(rows).set_index("run") if rows else pd.DataFrame()
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("runs", nargs="+", help="run output folders (local or gs://.../model)")
@@ -120,11 +136,17 @@ def main(argv: list[str] | None = None) -> None:
     print("\nLook-away events (sustained looking away, as feedback would use it)\n")
     print(events.to_string() if not events.empty
           else "  (none: needs a table with look/clip/t_s columns and the current train.py)")
+    operating = operating_table(runs)
+    print("\nOperating point (best recall within the false-flag limit; held_out = chosen without the person)\n")
+    print(operating.to_string() if not operating.empty else "  (none: rerun with the current train.py)")
+    if not operating.empty and operating["threshold"].isna().any():
+        print("  (blank threshold: no setting met the limit for that run)")
     if args.csv:
         args.csv.mkdir(parents=True, exist_ok=True)
         people.to_csv(args.csv / "people.csv")
         targets.to_csv(args.csv / "targets.csv")
         events.to_csv(args.csv / "events.csv")
+        operating.to_csv(args.csv / "operating.csv")
         print(f"\nwrote {args.csv / 'people.csv'} and {args.csv / 'targets.csv'}")
 
 

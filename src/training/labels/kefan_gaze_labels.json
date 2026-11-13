@@ -1,0 +1,42 @@
+{
+ "person": "kefan",
+ "source": "call-out times from the transcript's word timestamps (make_gaze_labels.py)",
+ "label_rule": "on_camera is true for targets ['camera']",
+ "clips": [
+  {
+   "file": "kefan_clip_1.mov",
+   "segments": []
+  },
+  {
+   "file": "kefan_clip_2.mov",
+   "segments": [
+    {
+     "start": 1.69,
+     "end": 13,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 14,
+     "end": 42,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 43,
+     "end": 56,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "kefan_clip_3.mov",
+   "segments": []
+  },
+  {
+   "file": "kefan_clip_4.mov",
+   "segments": []
+  }
+ ]
+}

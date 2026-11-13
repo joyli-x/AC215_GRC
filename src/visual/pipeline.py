@@ -1,5 +1,6 @@
 import argparse
 import json
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -72,21 +73,42 @@ def load(stage, path):
     return pd.read_parquet(path)
 
 
-def cached(stage, out, fn, force):
+def cached(stage, out, fn, force, log=None):
+    """Run a stage, or reuse its saved output. log(stage, status, duration_ms, error) is called
+    once per stage when given (the HTTP service uses it for one JSON log line per stage)."""
     path = out / FILES[stage]
+    t0 = time.perf_counter()
+    ms = lambda: round((time.perf_counter() - t0) * 1000)
     if path.exists() and not force:
         print(f"[{stage}] cached -> {path.name}")
-        return load(stage, path)
+        obj = load(stage, path)
+        if log:
+            log(stage, "cached", ms(), None)
+        return obj
     print(f"[{stage}] running...")
-    obj = fn()
-    save(stage, obj, path)
+    try:
+        obj = fn()
+        save(stage, obj, path)
+    except Exception as e:
+        if log:
+            log(stage, "error", ms(), f"{type(e).__name__}: {e}")
+        raise
     n = len(obj["windows"]) if isinstance(obj, dict) else len(obj)
     print(f"[{stage}] saved  -> {path.name} ({n} {'windows' if isinstance(obj, dict) else 'rows'})")
+    if log:
+        log(stage, "ok", ms(), None)
     return obj
 
 
-def main(video, start=None, force_all=False):
-    out = cfg.out_root / Path(video).stem
+def main(video, start=None, force_all=False, out_dir=None, session_id=None, log=None):
+    """Run the pipeline on one video.
+
+    The command line caches outputs in out/<video_stem>/. The HTTP service must pass its own
+    out_dir (a fresh temporary folder per request) and the request's session_id: uploads are all
+    called raw.webm, so caching by file name would hand one session another session's results.
+    """
+    out = Path(out_dir) if out_dir else cfg.out_root / Path(video).stem
+    session_id = session_id or Path(video).stem
     out.mkdir(parents=True, exist_ok=True)
 
     # if config changed since the last run, cached outputs are stale -> rerun all
@@ -102,12 +124,13 @@ def main(video, start=None, force_all=False):
     force = {s: force_all or STAGES.index(s) >= first for s in STAGES}
 
     aspect = video_aspect(video)
-    lm = cached("v1", out, lambda: landmarks.run(video, cfg.model_path, cfg.fps), force["v1"])
-    light = cached("video_quality", out, lambda: video_quality.run(video, lm, cfg.fps), force["video_quality"])
-    feat = cached("v2", out, lambda: evaluate.run(lm, cfg, aspect=aspect), force["v2"])
-    win = cached("v3", out, lambda: recompile.run(feat, light, cfg), force["v3"])
-    final = cached("v4", out, lambda: aggregate.run(win, feat, cfg, session_id=Path(video).stem),
-                   force["v4"])
+    lm = cached("v1", out, lambda: landmarks.run(video, cfg.model_path, cfg.fps), force["v1"], log)
+    light = cached("video_quality", out, lambda: video_quality.run(video, lm, cfg.fps),
+                   force["video_quality"], log)
+    feat = cached("v2", out, lambda: evaluate.run(lm, cfg, aspect=aspect), force["v2"], log)
+    win = cached("v3", out, lambda: recompile.run(feat, light, cfg), force["v3"], log)
+    final = cached("v4", out, lambda: aggregate.run(win, feat, cfg, session_id=session_id),
+                   force["v4"], log)
     return final
 
 
