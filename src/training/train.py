@@ -14,7 +14,8 @@ What a run produces (in --output-dir, local or gs://):
     metrics.json     model and baseline metrics on the held-out test set: overall,
                      confusion matrices, per person, per target, and (cv:
                      leave_one_group_out) the same comparison across every held-out person,
-                     including per target and per person x target over all folds
+                     including per target and per person x target over all folds, and
+                     look-away events (sustained looking away, as feedback would use it)
     errors.csv       the model's most confident mistakes on the test set, to look up in the video
     run_info.json    resolved config, data hash, row counts, git commit, versions
 
@@ -295,6 +296,85 @@ def versions() -> dict:
     return out
 
 
+# ---------------------------------------------------------------- look-away events
+
+EVENT_DEFAULTS = {"min_s": 2.0, "smooth_s": 0.5, "max_frame_gap_s": 1.0}
+
+
+def find_events(t: np.ndarray, off: np.ndarray, min_s: float, smooth_s: float,
+                max_frame_gap_s: float) -> list[tuple[float, float]]:
+    """Sustained looking away: stretches judged 'off camera' lasting at least min_s seconds.
+
+    Frames must be sorted by time. Each frame is first smoothed by majority vote over the frames
+    within smooth_s / 2 either side, so a single misread frame neither splits a real look-away
+    nor, scattered through eye contact, adds up to a fake one. Consecutive smoothed off-camera
+    frames form one stretch unless more than max_frame_gap_s apart (dropped frames). Brief glances
+    (stretches shorter than min_s) are deliberately not events: looking away while thinking is
+    normal, and feedback should never be about it.
+    """
+    t, off = np.asarray(t, dtype=float), np.asarray(off, dtype=float)
+    if len(t) == 0:
+        return []
+    half = smooth_s / 2
+    lo, hi = np.searchsorted(t, t - half, "left"), np.searchsorted(t, t + half, "right")
+    csum = np.concatenate([[0.0], np.cumsum(off)])
+    smoothed = (csum[hi] - csum[lo]) / (hi - lo) > 0.5
+    frame_dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.1
+    runs: list[list[float]] = []
+    for ti, is_off in zip(t, smoothed):
+        if not is_off:
+            if runs and runs[-1][2]:
+                runs[-1][2] = False                 # an on-camera frame closes the current stretch
+            continue
+        if runs and runs[-1][2] and ti - runs[-1][1] <= max_frame_gap_s:
+            runs[-1][1] = ti
+        else:
+            runs.append([ti, ti, True])
+    return [(a, b) for a, b, _ in runs if (b - a + frame_dt) >= min_s]
+
+
+def event_eval(frames: pd.DataFrame, pred: np.ndarray, label: str, group: str, opts: dict) -> dict | None:
+    """Evaluate predictions the way feedback would use them: as sustained look-away events.
+
+    Each labelled look is scored separately (frames between looks were dropped when the table was
+    built). An off-camera look counts as caught if at least one event falls inside it; any event
+    inside a camera look is a false flag, the mistake users would see as "you looked away" when
+    they didn't.
+
+      recall              share of off-camera looks (at least min_s long) that were flagged
+      precision           share of events that fell in real off-camera looks
+      false_flags_per_min false events per minute of real eye contact
+    """
+    if not {"clip", "look", "t_s", "target"} <= set(frames.columns):
+        return None
+    o = {**EVENT_DEFAULTS, **(opts or {})}
+    df = frames.assign(_off=(np.asarray(pred) == 0))
+    rows = []
+    for (_, _), seg in df.sort_values("t_s").groupby(["clip", "look"]):
+        t = seg["t_s"].to_numpy(dtype=float)
+        dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.1
+        events = find_events(t, seg["_off"].to_numpy(), o["min_s"], o["smooth_s"], o["max_frame_gap_s"])
+        rows.append({group: seg[group].iloc[0], "target": seg["target"].iloc[0],
+                     "on_camera": int(seg[label].iloc[0]), "duration_s": t[-1] - t[0] + dt,
+                     "events": len(events)})
+    looks = pd.DataFrame(rows)
+
+    def summary(part: pd.DataFrame) -> dict:
+        off = part[(part["on_camera"] == 0) & (part["duration_s"] >= o["min_s"])]
+        cam = part[part["on_camera"] == 1]
+        true_ev, false_ev = int(part.loc[part["on_camera"] == 0, "events"].sum()), int(cam["events"].sum())
+        cam_min = cam["duration_s"].sum() / 60
+        return {"off_looks": len(off), "recall": round(float((off["events"] > 0).mean()), 3) if len(off) else None,
+                "camera_minutes": round(float(cam_min), 2), "false_flags": false_ev,
+                "false_flags_per_min": round(false_ev / cam_min, 2) if cam_min > 0 else None,
+                "precision": round(true_ev / (true_ev + false_ev), 3) if (true_ev + false_ev) else None}
+
+    per_target = [{"target": tgt, "looks": len(g), "flagged_share": round(float((g["events"] > 0).mean()), 3)}
+                  for tgt, g in looks.groupby("target")]
+    per_person = [{group: p, **summary(g)} for p, g in looks.groupby(group)]
+    return {"settings": o, **summary(looks), "per_target": per_target, "per_person": per_person}
+
+
 def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
     """Leave-one-person-out: hold out each person in turn. With few people a single split is noisy."""
     group, label, features = cfg.get("group"), cfg["label"], list(cfg["features"])
@@ -336,6 +416,11 @@ def cross_validate(df: pd.DataFrame, cfg: dict) -> dict | None:
         base = np.concatenate(oof_base) if len(oof_base) == len(held_out) else None
         result["per_target"] = breakdown(oof, label, pred, base, "target")
         result["per_person_target"] = breakdown(oof, label, pred, base, [group, "target"])
+        events = {"model": event_eval(oof, pred, label, group, cfg.get("events"))}
+        if base is not None:
+            events["baseline"] = event_eval(oof, base, label, group, cfg.get("events"))
+        if events["model"] is not None:
+            result["events"] = events
     return result
 
 
@@ -382,6 +467,10 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
     if metrics.get("baseline"):
         run.summary.update({f"baseline/{k}": v for k, v in metrics["baseline"].items()})
     cv = metrics.get("cv") or {}
+    for who, ev in ((cv.get("events") or {}).items()):
+        if ev:
+            run.summary.update({f"events_{who}/{k}": v for k, v in ev.items()
+                                if k in ("recall", "precision", "false_flags_per_min")})
     for who in ("model", "baseline"):
         run.summary.update({f"cv_{who}/{k}": v for k, v in (cv.get(who) or {}).items()})
 
@@ -393,6 +482,10 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
     tables = {"confusion": cm_rows, "per_person": metrics.get("per_person"),
               "per_target": metrics.get("per_target"),
               "cv_per_target": cv.get("per_target"), "cv_per_person_target": cv.get("per_person_target"),
+              "events_per_target": [{"who": w, **r} for w, ev in (cv.get("events") or {}).items() if ev
+                                    for r in ev["per_target"]],
+              "events_per_person": [{"who": w, **r} for w, ev in (cv.get("events") or {}).items() if ev
+                                    for r in ev["per_person"]],
               "cv_folds": [{"person": f.get(cfg.get("group")), "n": f["n"],
                             **{f"model_{k}": v for k, v in f["model"].items()},
                             **{f"baseline_{k}": v for k, v in (f.get("baseline") or {}).items()}}

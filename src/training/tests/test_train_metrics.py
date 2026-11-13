@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -169,3 +170,61 @@ def test_balance_people_true_still_means_person():
     assert train.balance_mode({"balance_people": True}) == "person"
     with pytest.raises(SystemExit):
         train.balance_mode({"balance": "everyone"})
+
+
+# ---------------------------------------------------------------- look-away events
+
+def frames_at(fps, pattern):
+    """pattern: list of (seconds, off_camera) stretches -> times and off flags."""
+    t, off, now = [], [], 0.0
+    for secs, is_off in pattern:
+        n = int(round(secs * fps))
+        t += [now + i / fps for i in range(n)]
+        off += [is_off] * n
+        now += n / fps
+    return np.array(t), np.array(off)
+
+
+def test_brief_glance_is_not_an_event_but_a_sustained_look_away_is():
+    t, off = frames_at(10, [(3, False), (1.0, True), (3, False), (3.0, True), (2, False)])
+    events = train.find_events(t, off, min_s=2.0, smooth_s=0.5, max_frame_gap_s=1.0)
+    assert len(events) == 1 and events[0][1] - events[0][0] >= 2.0
+
+
+def test_one_misread_frame_does_not_split_a_look_away():
+    t, off = frames_at(10, [(1.5, True), (0.1, False), (1.5, True)])
+    assert len(train.find_events(t, off, min_s=2.0, smooth_s=0.5, max_frame_gap_s=1.0)) == 1
+
+
+def test_scattered_misread_camera_frames_are_not_false_flags():
+    rows = []
+    for look, (target, lab) in enumerate([("camera", 1), ("desk_note", 0), ("camera", 1)]):
+        for i in range(50):
+            rows.append({"person": "a", "clip": "a_1", "look": look, "t_s": look * 10 + i / 10,
+                         "target": target, "on_camera_label": lab})
+    df = pd.DataFrame(rows)
+    pred = df["on_camera_label"].to_numpy().copy()
+    pred[(df["target"] == "camera").to_numpy() & (np.arange(len(df)) % 5 == 0)] = 0   # every 5th camera frame wrong
+    ev = train.event_eval(df, pred, "on_camera_label", "person", {})
+    assert ev["recall"] == 1.0 and ev["false_flags"] == 0 and ev["precision"] == 1.0
+    pred[(df["look"] == 2).to_numpy()] = 0                                      # a whole camera look missed
+    ev = train.event_eval(df, pred, "on_camera_label", "person", {})
+    assert ev["false_flags"] == 1 and ev["precision"] == 0.5 and ev["false_flags_per_min"] > 0
+
+
+def test_cross_validation_reports_events_for_model_and_rule():
+    df = train.demo_data(n_people=4)
+    df = df.sort_values(["person", "on_camera_label"]).reset_index(drop=True)
+    df["look"] = df.groupby("person").cumcount() // 40
+    df["t_s"] = df.groupby("person").cumcount() / 10.0
+    df["clip"] = df["person"] + "_1"
+    df["target"] = np.where(df["on_camera_label"] == 1, "camera", "top_left")
+    c = cfg(cv="leave_one_group_out")
+    ev = train.cross_validate(train.prepare(df, c), c)["events"]
+    assert {"model", "baseline"} == set(ev)
+    assert {"recall", "precision", "false_flags_per_min", "per_target", "per_person"} <= set(ev["model"])
+    assert ev["model"]["recall"] > 0.9
+
+
+def test_events_are_skipped_without_look_information(result):
+    assert "events" not in result[0]["metrics"]["cv"]      # demo data has no look column
