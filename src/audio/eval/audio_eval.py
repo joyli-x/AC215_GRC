@@ -8,6 +8,8 @@ what a human wrote down by hand, and report how often we got it right.
                  recall:    of the real fillers, how many we found  <- the known weak spot
   pause P / R    same idea for pauses; a detected pause counts as correct if
                  it overlaps a hand-marked pause
+  term recall    of the technical terms actually said (label "terms"), how many appear
+                 correctly in the transcript, e.g. "k nearest neighbor" not "Kenya's neighbor"
 
 Usage (from src/audio/):
   python eval/audio_eval.py --pred-dir <dir with CLIP.01_audio_features.json> \
@@ -19,7 +21,9 @@ leave out any part you didn't label and it is reported as "-" (not measured):
   {"clip": "CLIP",
    "transcript": "exactly what was said including um and uh",   <- just type it
    "fillers": [{"text": "um", "t": 1.2}, ...],                  <- rough time from any video player
-   "pauses":  [[start, end], ...]}                              <- needs Audacity-level precision
+   "pauses":  [[start, end], ...],                              <- needs Audacity-level precision
+   "terms":   ["k nearest neighbor", "random forest"],           <- technical terms actually said
+   "speaker": "elizabeth"}                                      <- for per-speaker results
 """
 from __future__ import annotations
 
@@ -71,6 +75,12 @@ def match_points(pred: list[tuple[float, float]], true_t: list[float], tol: floa
     return tp
 
 
+def term_hits(terms: list[str], hypothesis: str) -> int:
+    """How many labelled terms appear in the transcript (after the same normalisation as WER)."""
+    hyp = f" {normalize(hypothesis)} "
+    return sum(1 for t in terms if normalize(t) and f" {normalize(t)} " in hyp)
+
+
 def evaluate_clip(pred: dict, label: dict) -> dict:
     """Grade one clip. A label file may leave out "transcript", "pauses" or "fillers";
     anything left out is reported as not measured (None), never as zero."""
@@ -96,6 +106,12 @@ def evaluate_clip(pred: dict, label: dict) -> dict:
         filler_tp = match_points(pred_fill, true_fill, FILLER_TOLERANCE_S)
         fill_p, fill_r = _prf(filler_tp, len(pred_fill), n_true_fill)
 
+    terms_true = terms_matched = term_recall = None
+    if label.get("terms"):
+        terms_true = len(label["terms"])
+        terms_matched = term_hits(label["terms"], pred["transcript"])
+        term_recall = terms_matched / terms_true
+
     return {
         "clip": label["clip"],
         "wer": wer,
@@ -109,6 +125,9 @@ def evaluate_clip(pred: dict, label: dict) -> dict:
         "fillers_matched": filler_tp,
         "filler_precision": fill_p,
         "filler_recall": fill_r,
+        "terms_true": terms_true,
+        "terms_matched": terms_matched,
+        "term_recall": term_recall,
         "wpm": m["speaking_rate_wpm"],
         "warnings": ";".join(w["code"] for w in pred["warnings"]),
     }

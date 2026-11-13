@@ -1,0 +1,10 @@
+# Technical vocabulary for a data-science / ML-engineering job description.
+# Used by: asr_dump.py --context-terms eval/context_terms_ds.txt
+# This simulates what the app would extract from a job description BEFORE the answer is recorded,
+# so it deliberately includes terms nobody may say. Never copy terms from the label files.
+k-nearest neighbors, random forest, linear regression, logistic regression, gradient boosting
+XGBoost, neural network, PyTorch, TensorFlow, scikit-learn
+A/B test, hypothesis testing, p-value, regression analysis, feature engineering
+SQL, PostgreSQL, pandas, NumPy, Spark
+Docker, Kubernetes, API, cloud, pipeline
+machine learning, deep learning, natural language processing, computer vision, MLOps

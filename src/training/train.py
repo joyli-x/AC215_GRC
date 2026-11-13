@@ -651,17 +651,24 @@ def run(cfg: dict, data_uri: str, output_uri: str, use_wandb: str = "auto", work
     top_errors(test, cfg, y_pred, y_prob).to_csv(out / "errors.csv", index=False)
     (out / "run_info.json").write_text(json.dumps(info, indent=2, default=str))
 
-    url = None
-    if use_wandb == "on" or (use_wandb == "auto" and wandb_key_available()):
-        url = log_to_wandb(cfg, info, metrics, out)
+    # Save first: the model and metrics must survive even if W&B is down or the key is missing.
     publish(out, output_uri)
+    url, wandb_error = None, None
+    if use_wandb != "off":
+        try:
+            if use_wandb == "on" or wandb_key_available():
+                url = log_to_wandb(cfg, info, metrics, out)
+        except Exception as exc:  # W&B or Secret Manager unavailable: warn, don't lose the run
+            wandb_error = f"{type(exc).__name__}: {exc}"
+            print(f"WARNING: W&B logging failed, results were still saved to {output_uri}: {wandb_error}",
+                  file=sys.stderr)
 
     summary = {k: metrics[k] for k in ("model", "baseline", "confusion") if k in metrics}
     if cv:
         summary["cv"] = {k: cv[k] for k in ("model", "baseline") if k in cv}
     print(json.dumps({"run": run_name, "split": split_desc, **summary, "wandb": url,
                       "output": output_uri}, indent=2))
-    return {"metrics": metrics, "info": info, "wandb_url": url}
+    return {"metrics": metrics, "info": info, "wandb_url": url, "wandb_error": wandb_error}
 
 
 def main(argv: list[str] | None = None) -> None:
