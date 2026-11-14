@@ -268,8 +268,8 @@ INVOKER_SA=api-service@ac215-peter.iam.gserviceaccount.com bash src/audio/deploy
 The script copies the schema into the build folder, builds the image with Cloud Build (tagged with
 the git commit), and runs `gcloud run deploy`. **Redeploy = run the same command again** after
 merging a change. To roll back, list revisions with `gcloud run revisions list --service
-audio-service --region us-central1` and route traffic to an earlier one with `gcloud run services
-update-traffic audio-service --to-revisions=<REVISION>=100 --region us-central1`.
+audio --region us-central1` and route traffic to an earlier one with `gcloud run services
+update-traffic audio --to-revisions=<REVISION>=100 --region us-central1`.
 
 ### Settings and why
 
@@ -284,7 +284,7 @@ update-traffic audio-service --to-revisions=<REVISION>=100 --region us-central1`
 ### Test the deployed service
 
 ```bash
-URL=$(gcloud run services describe audio-service --region us-central1 --format='value(status.url)')
+URL=$(gcloud run services describe audio --region us-central1 --format='value(status.url)')
 TOKEN=$(gcloud auth print-identity-token)
 curl -H "Authorization: Bearer $TOKEN" $URL/health
 curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -330,7 +330,7 @@ Console: **Logging → Logs Explorer**, paste a query below. Command line:
 
 | To find | Query |
 |---|---|
-| All audio logs | `resource.type="cloud_run_revision" resource.labels.service_name="audio-service"` |
+| All audio logs | `resource.type="cloud_run_revision" resource.labels.service_name="audio"` |
 | One session | add `jsonPayload.session_id="<SESSION_ID>"` |
 | One session across every service | `jsonPayload.session_id="<SESSION_ID>"` (works for services that use the same log format) |
 | Errors | add `severity>=ERROR` |
