@@ -85,7 +85,7 @@ Cloud Run sends each service's output to Cloud Logging. Open
 
 | To see | Query |
 |---|---|
-| One service | `resource.type="cloud_run_revision" resource.labels.service_name="interview-rag"` (or `audio-service`) |
+| One service | `resource.type="cloud_run_revision" resource.labels.service_name="interview-rag"` (or `audio`) |
 | Errors only | add `severity>=ERROR` |
 | One answer across services | `jsonPayload.session_id="<SESSION_ID>"` |
 
