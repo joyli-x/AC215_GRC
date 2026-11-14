@@ -234,7 +234,8 @@ async def call(service: str, session_id: str, url: str, payload: dict) -> dict:
 
 async def service_status(url: str) -> str:
     try:
-        async with httpx.AsyncClient(timeout=3) as client:
+        # Private Cloud Run services scale to zero; a cold start takes several seconds.
+        async with httpx.AsyncClient(timeout=15) as client:
             r = await client.get(f"{url}/health", headers=await auth_headers(url))
         return "ok" if r.status_code == 200 else f"HTTP {r.status_code}"
     except Exception:

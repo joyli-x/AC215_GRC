@@ -16,7 +16,7 @@ TAG="${TAG:-$(git rev-parse --short HEAD)}"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/$SERVICE:$TAG"
 
 url_of() { gcloud run services describe "$1" --region "$REGION" --project "$PROJECT" --format 'value(status.url)' 2>/dev/null || true; }
-AUDIO_URL="${AUDIO_URL:-$(url_of audio)}"
+AUDIO_URL="${AUDIO_URL:-$(url_of audio-service)}"; AUDIO_URL="${AUDIO_URL:-$(url_of audio)}"
 VISUAL_URL="${VISUAL_URL:-$(url_of visual)}"
 RAG_URL="${RAG_URL:-$(url_of interview-rag)}"
 
