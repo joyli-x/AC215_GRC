@@ -24,7 +24,7 @@ not deployed behind it. The team's existing mock `api-service` deployment is pre
 | **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`. Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: it found twice as many filler words as `small.en` and was 1.6× faster. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
 | **Serverless training (Vertex AI)** | One config-driven trainer, run as Vertex AI custom jobs and logged to W&B (`benzyl/grc-training`). The model is a **gaze classifier** ("is this person looking at the camera?") trained on our own scripted recordings and compared with the fixed 12°/15° rule, tested on people the model never saw (leave-one-person-out). Three runs succeeded on 2026-11-11: base features, plus expression (blendshape) features, plus blendshapes with class balancing. [FILL IN: one line with the headline result, e.g. "the model beat / matched the rule: F1 X vs Y across held-out people", from the visual owner] Multi-GPU is not applicable: small scikit-learn models train in seconds on one CPU machine. | [`src/training/`](src/training/README.md) |
 | **ML pipeline (Vertex AI Pipelines)** | interview-rag question bank: preprocessing → evaluation pipeline, successful run on 2026-11-09. | [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) |
-| **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). [FILL IN: what is and isn't deployed for visual and the full video analysis, from Yide] | Deploy table below |
+| **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). visual is deployed (private, 4 GiB, attached service account `visual@`, reads `gs://` clips). The full app (api-service + web page) is deployed publicly and calls audio, visual and interview-rag on Cloud Run with identity tokens; uploads and results live in `gs://ac215-grc-sessions/sessions/<id>/`. One full answer (audio + visual + grading) ran end to end in the cloud on 2026-11-13: `docs/evidence/ms3/cloud_full_analyze.json`. Not deployed: nothing; Docker Compose remains the local dev path. | Deploy table below |
 | **Production monitoring** | Services log one JSON line per stage (`service`, `stage`, `duration_ms`, `status`, `session_id`/`request_id`), collected by Cloud Logging; queries documented. | Monitoring section below |
 | **Working API** | api-service endpoints documented and tested with the other services mocked; private downstream calls use identity tokens. interview-rag API documented and tested. | [`src/api-service/README.md`](src/api-service/README.md), [`src/interview-rag/README.md`](src/interview-rag/README.md) |
 
@@ -57,8 +57,8 @@ Audio experiments: [`src/audio/README.md`](src/audio/README.md) section 7.
 | interview-rag | `src/interview-rag/deploy.sh` | private, attached service account | [`MS3.md`](src/interview-rag/MS3.md) |
 | Public preview (api-service + real RAG) | `src/api-service/deploy_rag_preview.sh` | public, 512 MiB | [`MS3.md`](src/interview-rag/MS3.md) |
 | audio | `PROJECT=... REGION=... REPO=grc SA=... bash src/audio/deploy.sh` | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private | [`src/audio/README.md`](src/audio/README.md) section 10 |
-| visual | [FILL IN: deploy command, or "runs in Docker Compose only for MS3"] | | |
-| api-service (full app with video analysis) | [FILL IN: deploy command, or "full analysis runs in Docker Compose; Cloud Storage version is next"] | | |
+| visual | `bash infra/deploy_visual.sh` (same settings as the live service deployed 2026-11-13) | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private (api-service only) | [`infra/README.md`](infra/README.md) |
+| api-service (full app with video analysis) | `bash infra/deploy_api_service.sh` (`MOCK=1 …` for a demo without the other services) | public, 1 GiB, timeout 3600 s, `SESSIONS_BUCKET=ac215-grc-sessions`, service URLs resolved from Cloud Run, identity token per call; live at https://api-service-ffhi3dlfja-uc.a.run.app | [`infra/README.md`](infra/README.md), [`src/api-service/README.md`](src/api-service/README.md) |
 
 ### Run the ML pipeline
 
@@ -100,7 +100,7 @@ Request counts, error rates and latency come from Cloud Run's built-in metrics.
 | A training run tracked in W&B | `docs/evidence/ms3/training/wandb_vertex_demo_run_1.png`, `_2.png` (demo); [FILL IN: gaze run screenshot file name] |
 | Audio experiments in W&B | `docs/evidence/ms3/audio/wandb_audio_runs.png`, `wandb_audio_run_detail.png` |
 | Vertex AI pipeline run | `docs/evidence/ms3/rag/cloud_screenshots/pipeline_success.jpg` |
-| Deployed service answering a request | `docs/evidence/ms3/rag/public_health.json`, `cloud_acceptance/`; [FILL IN: curl screenshot file name] |
+| Deployed service answering a request | `docs/evidence/ms3/rag/public_health.json`, `cloud_acceptance/`; full app: `docs/evidence/ms3/cloud_run_health.png`, `api_service_curl.txt`, `cloud_full_analyze.json` (one real answer analyzed end to end on Cloud Run) |
 | Cloud Logging | `docs/evidence/ms3/rag/cloud_logging.json` |
 
 ## Architecture
