@@ -1,0 +1,14 @@
+{
+  "run_id": "2026-11-14_145322_ms3_eval_base",
+  "name": "ms3_eval_base",
+  "description": "",
+  "n_clips": 5,
+  "n_failed": 0,
+  "wer": 0.1766,
+  "pause_precision": 0.6833,
+  "pause_recall": 0.9111,
+  "filler_precision": 0.7647,
+  "filler_recall": 0.619,
+  "term_recall": 0.72,
+  "mean_wpm": 165.7
+}

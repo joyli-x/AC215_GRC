@@ -1,0 +1,1047 @@
+{
+  "schema_version": "1.0.0",
+  "session_id": "yide_01_learn_fast_laptopmic",
+  "duration_s": 60.0,
+  "transcript": "When I joined the game series project in my second year, I have never written PyTorch. I had spent the summer on the series, uh, contextual market equilibrium, and then suddenly we need a real network to approximate it. And I was the one who has to build it. I did three things in about two weeks. First, a sensor, students, seniors didn't want me through the training loop once, though the data for a pass and compute the loss, call backward function, and then optimize their dot steps. Umm, literally, I didn't know where the step went before that. Second, he pointed me to an open source code base whose input looked like ours, but whose output did, did not. I trace every tensor shape from input to output on the",
+  "words": [
+    {
+      "word": "When",
+      "start": 2.788,
+      "end": 2.948,
+      "score": 0.981,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 3.048,
+      "end": 3.148,
+      "score": 0.802,
+      "interpolated": false
+    },
+    {
+      "word": "joined",
+      "start": 3.208,
+      "end": 3.629,
+      "score": 0.695,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 3.669,
+      "end": 3.829,
+      "score": 0.981,
+      "interpolated": false
+    },
+    {
+      "word": "game",
+      "start": 3.949,
+      "end": 4.249,
+      "score": 0.993,
+      "interpolated": false
+    },
+    {
+      "word": "series",
+      "start": 4.289,
+      "end": 4.709,
+      "score": 0.675,
+      "interpolated": false
+    },
+    {
+      "word": "project",
+      "start": 4.769,
+      "end": 5.289,
+      "score": 0.915,
+      "interpolated": false
+    },
+    {
+      "word": "in",
+      "start": 5.47,
+      "end": 5.55,
+      "score": 0.956,
+      "interpolated": false
+    },
+    {
+      "word": "my",
+      "start": 5.59,
+      "end": 5.75,
+      "score": 0.814,
+      "interpolated": false
+    },
+    {
+      "word": "second",
+      "start": 5.83,
+      "end": 6.21,
+      "score": 0.899,
+      "interpolated": false
+    },
+    {
+      "word": "year,",
+      "start": 6.27,
+      "end": 6.61,
+      "score": 0.76,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 7.151,
+      "end": 7.191,
+      "score": 1.0,
+      "interpolated": false
+    },
+    {
+      "word": "have",
+      "start": 7.231,
+      "end": 7.371,
+      "score": 0.909,
+      "interpolated": false
+    },
+    {
+      "word": "never",
+      "start": 7.451,
+      "end": 7.691,
+      "score": 0.917,
+      "interpolated": false
+    },
+    {
+      "word": "written",
+      "start": 7.811,
+      "end": 8.211,
+      "score": 0.851,
+      "interpolated": false
+    },
+    {
+      "word": "PyTorch.",
+      "start": 8.331,
+      "end": 9.092,
+      "score": 0.906,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 11.493,
+      "end": 11.553,
+      "score": 0.986,
+      "interpolated": false
+    },
+    {
+      "word": "had",
+      "start": 11.593,
+      "end": 11.733,
+      "score": 0.767,
+      "interpolated": false
+    },
+    {
+      "word": "spent",
+      "start": 11.773,
+      "end": 12.053,
+      "score": 0.92,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 12.073,
+      "end": 12.173,
+      "score": 0.808,
+      "interpolated": false
+    },
+    {
+      "word": "summer",
+      "start": 12.213,
+      "end": 12.534,
+      "score": 0.863,
+      "interpolated": false
+    },
+    {
+      "word": "on",
+      "start": 12.714,
+      "end": 12.774,
+      "score": 0.992,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 12.814,
+      "end": 12.894,
+      "score": 0.989,
+      "interpolated": false
+    },
+    {
+      "word": "series,",
+      "start": 12.934,
+      "end": 13.414,
+      "score": 0.713,
+      "interpolated": false
+    },
+    {
+      "word": "uh,",
+      "start": 14.535,
+      "end": 14.655,
+      "score": 0.83,
+      "interpolated": false
+    },
+    {
+      "word": "contextual",
+      "start": 15.215,
+      "end": 15.796,
+      "score": 0.7,
+      "interpolated": false
+    },
+    {
+      "word": "market",
+      "start": 15.836,
+      "end": 16.216,
+      "score": 0.866,
+      "interpolated": false
+    },
+    {
+      "word": "equilibrium,",
+      "start": 16.316,
+      "end": 17.056,
+      "score": 0.875,
+      "interpolated": false
+    },
+    {
+      "word": "and",
+      "start": 17.737,
+      "end": 17.877,
+      "score": 0.967,
+      "interpolated": false
+    },
+    {
+      "word": "then",
+      "start": 17.957,
+      "end": 18.257,
+      "score": 0.914,
+      "interpolated": false
+    },
+    {
+      "word": "suddenly",
+      "start": 18.357,
+      "end": 18.877,
+      "score": 0.908,
+      "interpolated": false
+    },
+    {
+      "word": "we",
+      "start": 18.997,
+      "end": 19.258,
+      "score": 0.926,
+      "interpolated": false
+    },
+    {
+      "word": "need",
+      "start": 19.418,
+      "end": 19.618,
+      "score": 0.994,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 19.838,
+      "end": 19.878,
+      "score": 0.812,
+      "interpolated": false
+    },
+    {
+      "word": "real",
+      "start": 19.998,
+      "end": 20.278,
+      "score": 0.845,
+      "interpolated": false
+    },
+    {
+      "word": "network",
+      "start": 20.338,
+      "end": 20.798,
+      "score": 0.796,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 20.839,
+      "end": 21.039,
+      "score": 0.848,
+      "interpolated": false
+    },
+    {
+      "word": "approximate",
+      "start": 21.079,
+      "end": 21.819,
+      "score": 0.883,
+      "interpolated": false
+    },
+    {
+      "word": "it.",
+      "start": 21.899,
+      "end": 22.039,
+      "score": 0.911,
+      "interpolated": false
+    },
+    {
+      "word": "And",
+      "start": 22.74,
+      "end": 22.84,
+      "score": 0.957,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 22.86,
+      "end": 23.06,
+      "score": 0.897,
+      "interpolated": false
+    },
+    {
+      "word": "was",
+      "start": 23.08,
+      "end": 23.28,
+      "score": 0.492,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 23.32,
+      "end": 23.44,
+      "score": 0.895,
+      "interpolated": false
+    },
+    {
+      "word": "one",
+      "start": 23.62,
+      "end": 23.76,
+      "score": 0.657,
+      "interpolated": false
+    },
+    {
+      "word": "who",
+      "start": 23.84,
+      "end": 24.0,
+      "score": 0.836,
+      "interpolated": false
+    },
+    {
+      "word": "has",
+      "start": 24.06,
+      "end": 24.26,
+      "score": 0.742,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 24.421,
+      "end": 24.561,
+      "score": 0.961,
+      "interpolated": false
+    },
+    {
+      "word": "build",
+      "start": 24.601,
+      "end": 24.881,
+      "score": 0.762,
+      "interpolated": false
+    },
+    {
+      "word": "it.",
+      "start": 24.941,
+      "end": 25.021,
+      "score": 0.939,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 27.361,
+      "end": 27.441,
+      "score": 0.508,
+      "interpolated": false
+    },
+    {
+      "word": "did",
+      "start": 27.461,
+      "end": 27.621,
+      "score": 0.412,
+      "interpolated": false
+    },
+    {
+      "word": "three",
+      "start": 27.641,
+      "end": 27.821,
+      "score": 0.437,
+      "interpolated": false
+    },
+    {
+      "word": "things",
+      "start": 27.861,
+      "end": 28.101,
+      "score": 0.503,
+      "interpolated": false
+    },
+    {
+      "word": "in",
+      "start": 28.181,
+      "end": 28.281,
+      "score": 0.886,
+      "interpolated": false
+    },
+    {
+      "word": "about",
+      "start": 28.321,
+      "end": 28.541,
+      "score": 0.923,
+      "interpolated": false
+    },
+    {
+      "word": "two",
+      "start": 28.581,
+      "end": 28.761,
+      "score": 0.831,
+      "interpolated": false
+    },
+    {
+      "word": "weeks.",
+      "start": 28.801,
+      "end": 29.061,
+      "score": 0.91,
+      "interpolated": false
+    },
+    {
+      "word": "First,",
+      "start": 29.261,
+      "end": 29.562,
+      "score": 0.747,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 29.782,
+      "end": 29.822,
+      "score": 0.924,
+      "interpolated": false
+    },
+    {
+      "word": "sensor,",
+      "start": 29.882,
+      "end": 30.462,
+      "score": 0.852,
+      "interpolated": false
+    },
+    {
+      "word": "students,",
+      "start": 30.502,
+      "end": 31.002,
+      "score": 0.917,
+      "interpolated": false
+    },
+    {
+      "word": "seniors",
+      "start": 31.302,
+      "end": 31.682,
+      "score": 0.838,
+      "interpolated": false
+    },
+    {
+      "word": "didn't",
+      "start": 31.722,
+      "end": 31.962,
+      "score": 0.664,
+      "interpolated": false
+    },
+    {
+      "word": "want",
+      "start": 32.022,
+      "end": 32.222,
+      "score": 0.693,
+      "interpolated": false
+    },
+    {
+      "word": "me",
+      "start": 32.242,
+      "end": 32.342,
+      "score": 0.89,
+      "interpolated": false
+    },
+    {
+      "word": "through",
+      "start": 32.362,
+      "end": 32.702,
+      "score": 0.894,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 32.782,
+      "end": 32.902,
+      "score": 0.982,
+      "interpolated": false
+    },
+    {
+      "word": "training",
+      "start": 32.982,
+      "end": 33.282,
+      "score": 0.699,
+      "interpolated": false
+    },
+    {
+      "word": "loop",
+      "start": 33.302,
+      "end": 33.523,
+      "score": 0.699,
+      "interpolated": false
+    },
+    {
+      "word": "once,",
+      "start": 33.663,
+      "end": 33.843,
+      "score": 0.683,
+      "interpolated": false
+    },
+    {
+      "word": "though",
+      "start": 34.083,
+      "end": 34.263,
+      "score": 0.906,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 34.283,
+      "end": 34.363,
+      "score": 0.971,
+      "interpolated": false
+    },
+    {
+      "word": "data",
+      "start": 34.403,
+      "end": 34.763,
+      "score": 0.847,
+      "interpolated": false
+    },
+    {
+      "word": "for",
+      "start": 34.923,
+      "end": 35.103,
+      "score": 0.854,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 35.183,
+      "end": 35.243,
+      "score": 0.564,
+      "interpolated": false
+    },
+    {
+      "word": "pass",
+      "start": 35.283,
+      "end": 35.563,
+      "score": 0.962,
+      "interpolated": false
+    },
+    {
+      "word": "and",
+      "start": 35.583,
+      "end": 35.683,
+      "score": 0.658,
+      "interpolated": false
+    },
+    {
+      "word": "compute",
+      "start": 35.703,
+      "end": 36.003,
+      "score": 0.911,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 36.023,
+      "end": 36.123,
+      "score": 0.838,
+      "interpolated": false
+    },
+    {
+      "word": "loss,",
+      "start": 36.163,
+      "end": 36.583,
+      "score": 0.902,
+      "interpolated": false
+    },
+    {
+      "word": "call",
+      "start": 37.303,
+      "end": 37.664,
+      "score": 0.936,
+      "interpolated": false
+    },
+    {
+      "word": "backward",
+      "start": 37.724,
+      "end": 38.124,
+      "score": 0.851,
+      "interpolated": false
+    },
+    {
+      "word": "function,",
+      "start": 38.164,
+      "end": 38.544,
+      "score": 0.783,
+      "interpolated": false
+    },
+    {
+      "word": "and",
+      "start": 38.684,
+      "end": 38.804,
+      "score": 0.871,
+      "interpolated": false
+    },
+    {
+      "word": "then",
+      "start": 38.884,
+      "end": 39.024,
+      "score": 0.836,
+      "interpolated": false
+    },
+    {
+      "word": "optimize",
+      "start": 39.184,
+      "end": 39.524,
+      "score": 0.623,
+      "interpolated": false
+    },
+    {
+      "word": "their",
+      "start": 39.584,
+      "end": 39.764,
+      "score": 0.716,
+      "interpolated": false
+    },
+    {
+      "word": "dot",
+      "start": 39.804,
+      "end": 40.084,
+      "score": 0.821,
+      "interpolated": false
+    },
+    {
+      "word": "steps.",
+      "start": 40.104,
+      "end": 40.524,
+      "score": 0.806,
+      "interpolated": false
+    },
+    {
+      "word": "Umm,",
+      "start": 41.484,
+      "end": 41.905,
+      "score": 0.869,
+      "interpolated": false
+    },
+    {
+      "word": "literally,",
+      "start": 42.325,
+      "end": 42.885,
+      "score": 0.829,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 43.065,
+      "end": 43.125,
+      "score": 0.905,
+      "interpolated": false
+    },
+    {
+      "word": "didn't",
+      "start": 43.185,
+      "end": 43.485,
+      "score": 0.87,
+      "interpolated": false
+    },
+    {
+      "word": "know",
+      "start": 43.565,
+      "end": 43.785,
+      "score": 0.869,
+      "interpolated": false
+    },
+    {
+      "word": "where",
+      "start": 43.905,
+      "end": 44.205,
+      "score": 0.889,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 44.265,
+      "end": 44.405,
+      "score": 0.99,
+      "interpolated": false
+    },
+    {
+      "word": "step",
+      "start": 44.465,
+      "end": 44.805,
+      "score": 0.948,
+      "interpolated": false
+    },
+    {
+      "word": "went",
+      "start": 44.945,
+      "end": 45.145,
+      "score": 0.728,
+      "interpolated": false
+    },
+    {
+      "word": "before",
+      "start": 45.225,
+      "end": 45.626,
+      "score": 0.939,
+      "interpolated": false
+    },
+    {
+      "word": "that.",
+      "start": 45.686,
+      "end": 45.946,
+      "score": 0.941,
+      "interpolated": false
+    },
+    {
+      "word": "Second,",
+      "start": 47.586,
+      "end": 47.926,
+      "score": 0.902,
+      "interpolated": false
+    },
+    {
+      "word": "he",
+      "start": 48.086,
+      "end": 48.186,
+      "score": 0.861,
+      "interpolated": false
+    },
+    {
+      "word": "pointed",
+      "start": 48.246,
+      "end": 48.526,
+      "score": 0.694,
+      "interpolated": false
+    },
+    {
+      "word": "me",
+      "start": 48.566,
+      "end": 48.826,
+      "score": 0.994,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 48.946,
+      "end": 49.286,
+      "score": 0.883,
+      "interpolated": false
+    },
+    {
+      "word": "an",
+      "start": 49.466,
+      "end": 49.546,
+      "score": 0.818,
+      "interpolated": false
+    },
+    {
+      "word": "open",
+      "start": 49.667,
+      "end": 49.907,
+      "score": 0.837,
+      "interpolated": false
+    },
+    {
+      "word": "source",
+      "start": 49.967,
+      "end": 50.307,
+      "score": 0.858,
+      "interpolated": false
+    },
+    {
+      "word": "code",
+      "start": 50.387,
+      "end": 50.607,
+      "score": 0.551,
+      "interpolated": false
+    },
+    {
+      "word": "base",
+      "start": 50.627,
+      "end": 50.887,
+      "score": 0.702,
+      "interpolated": false
+    },
+    {
+      "word": "whose",
+      "start": 50.967,
+      "end": 51.187,
+      "score": 0.919,
+      "interpolated": false
+    },
+    {
+      "word": "input",
+      "start": 51.287,
+      "end": 51.627,
+      "score": 0.887,
+      "interpolated": false
+    },
+    {
+      "word": "looked",
+      "start": 51.667,
+      "end": 51.907,
+      "score": 0.686,
+      "interpolated": false
+    },
+    {
+      "word": "like",
+      "start": 51.967,
+      "end": 52.207,
+      "score": 0.876,
+      "interpolated": false
+    },
+    {
+      "word": "ours,",
+      "start": 52.427,
+      "end": 52.747,
+      "score": 0.836,
+      "interpolated": false
+    },
+    {
+      "word": "but",
+      "start": 52.907,
+      "end": 53.147,
+      "score": 0.86,
+      "interpolated": false
+    },
+    {
+      "word": "whose",
+      "start": 53.447,
+      "end": 53.627,
+      "score": 0.855,
+      "interpolated": false
+    },
+    {
+      "word": "output",
+      "start": 53.748,
+      "end": 54.048,
+      "score": 0.622,
+      "interpolated": false
+    },
+    {
+      "word": "did,",
+      "start": 54.188,
+      "end": 54.388,
+      "score": 0.709,
+      "interpolated": false
+    },
+    {
+      "word": "did",
+      "start": 54.528,
+      "end": 54.708,
+      "score": 0.891,
+      "interpolated": false
+    },
+    {
+      "word": "not.",
+      "start": 54.748,
+      "end": 55.008,
+      "score": 0.976,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 56.149,
+      "end": 56.229,
+      "score": 0.992,
+      "interpolated": false
+    },
+    {
+      "word": "trace",
+      "start": 56.31,
+      "end": 56.612,
+      "score": 0.831,
+      "interpolated": false
+    },
+    {
+      "word": "every",
+      "start": 56.773,
+      "end": 56.994,
+      "score": 0.898,
+      "interpolated": false
+    },
+    {
+      "word": "tensor",
+      "start": 57.215,
+      "end": 57.738,
+      "score": 0.786,
+      "interpolated": false
+    },
+    {
+      "word": "shape",
+      "start": 57.798,
+      "end": 58.08,
+      "score": 0.989,
+      "interpolated": false
+    },
+    {
+      "word": "from",
+      "start": 58.221,
+      "end": 58.442,
+      "score": 0.866,
+      "interpolated": false
+    },
+    {
+      "word": "input",
+      "start": 58.462,
+      "end": 59.046,
+      "score": 0.621,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 59.106,
+      "end": 59.207,
+      "score": 0.824,
+      "interpolated": false
+    },
+    {
+      "word": "output",
+      "start": 59.327,
+      "end": 59.549,
+      "score": 0.355,
+      "interpolated": false
+    },
+    {
+      "word": "on",
+      "start": 59.569,
+      "end": 59.629,
+      "score": 0.306,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 59.649,
+      "end": 59.709,
+      "score": 0.077,
+      "interpolated": false
+    }
+  ],
+  "metrics": {
+    "speech_start_s": 2.788,
+    "speech_end_s": 59.709,
+    "speaking_duration_s": 43.095,
+    "rate_mode": "articulation",
+    "speaking_rate_wpm": 183.78,
+    "pauses": [
+      {
+        "start": 6.61,
+        "end": 7.151,
+        "duration": 0.541,
+        "long": false
+      },
+      {
+        "start": 9.092,
+        "end": 11.493,
+        "duration": 2.401,
+        "long": true
+      },
+      {
+        "start": 13.414,
+        "end": 14.535,
+        "duration": 1.121,
+        "long": false
+      },
+      {
+        "start": 14.655,
+        "end": 15.215,
+        "duration": 0.56,
+        "long": false
+      },
+      {
+        "start": 17.056,
+        "end": 17.737,
+        "duration": 0.681,
+        "long": false
+      },
+      {
+        "start": 22.039,
+        "end": 22.74,
+        "duration": 0.701,
+        "long": false
+      },
+      {
+        "start": 25.021,
+        "end": 27.361,
+        "duration": 2.34,
+        "long": true
+      },
+      {
+        "start": 31.002,
+        "end": 31.302,
+        "duration": 0.3,
+        "long": false
+      },
+      {
+        "start": 36.583,
+        "end": 37.303,
+        "duration": 0.72,
+        "long": false
+      },
+      {
+        "start": 40.524,
+        "end": 41.484,
+        "duration": 0.96,
+        "long": false
+      },
+      {
+        "start": 41.905,
+        "end": 42.325,
+        "duration": 0.42,
+        "long": false
+      },
+      {
+        "start": 45.946,
+        "end": 47.586,
+        "duration": 1.64,
+        "long": true
+      },
+      {
+        "start": 53.147,
+        "end": 53.447,
+        "duration": 0.3,
+        "long": false
+      },
+      {
+        "start": 55.008,
+        "end": 56.149,
+        "duration": 1.141,
+        "long": false
+      }
+    ],
+    "pause_count": 14,
+    "long_pause_count": 3,
+    "pitch_mean_hz": 108.069,
+    "pitch_std_semitones": 3.061,
+    "energy_mean_db": 70.662,
+    "filler_words": [
+      {
+        "text": "uh,",
+        "start": 14.535,
+        "end": 14.655,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "Umm,",
+        "start": 41.484,
+        "end": 41.905,
+        "kind": "filled_pause"
+      }
+    ],
+    "filler_count": 2
+  },
+  "low_confidence_segments": [],
+  "warnings": []
+}

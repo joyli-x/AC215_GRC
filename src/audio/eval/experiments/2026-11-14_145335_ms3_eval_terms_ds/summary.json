@@ -1,0 +1,14 @@
+{
+  "run_id": "2026-11-14_145335_ms3_eval_terms_ds",
+  "name": "ms3_eval_terms_ds",
+  "description": "",
+  "n_clips": 5,
+  "n_failed": 0,
+  "wer": 0.161,
+  "pause_precision": 0.6721,
+  "pause_recall": 0.9111,
+  "filler_precision": 0.7647,
+  "filler_recall": 0.619,
+  "term_recall": 0.76,
+  "mean_wpm": 168.4
+}

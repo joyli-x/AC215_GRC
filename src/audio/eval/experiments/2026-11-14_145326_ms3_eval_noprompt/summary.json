@@ -1,0 +1,14 @@
+{
+  "run_id": "2026-11-14_145326_ms3_eval_noprompt",
+  "name": "ms3_eval_noprompt",
+  "description": "",
+  "n_clips": 5,
+  "n_failed": 0,
+  "wer": 0.213,
+  "pause_precision": 0.717,
+  "pause_recall": 0.8444,
+  "filler_precision": 0.0,
+  "filler_recall": 0.0,
+  "term_recall": 0.72,
+  "mean_wpm": 154.6
+}

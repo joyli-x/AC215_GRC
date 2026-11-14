@@ -1,0 +1,614 @@
+{
+  "schema_version": "1.0.0",
+  "session_id": "zhuoying_clip_1",
+  "duration_s": 37.0,
+  "transcript": "And by dance, I walk on video editing, where one challenge was the lack of training data for action changes. Umm, the goal was to change an action while preserving the person's identity and unrelated motion. I redesigned the Class 5 3 guidance and built a synthetic data pipeline to generate paired examples. This works the potent training for data scars editing tasks. It taught me to treat data reconstruction as part of solving the modeling problem.",
+  "words": [
+    {
+      "word": "And",
+      "start": 2.443,
+      "end": 2.543,
+      "score": 0.801,
+      "interpolated": false
+    },
+    {
+      "word": "by",
+      "start": 2.603,
+      "end": 2.763,
+      "score": 0.985,
+      "interpolated": false
+    },
+    {
+      "word": "dance,",
+      "start": 2.803,
+      "end": 3.124,
+      "score": 0.847,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 3.284,
+      "end": 3.344,
+      "score": 0.993,
+      "interpolated": false
+    },
+    {
+      "word": "walk",
+      "start": 3.384,
+      "end": 3.624,
+      "score": 0.591,
+      "interpolated": false
+    },
+    {
+      "word": "on",
+      "start": 3.724,
+      "end": 3.784,
+      "score": 0.942,
+      "interpolated": false
+    },
+    {
+      "word": "video",
+      "start": 3.824,
+      "end": 4.145,
+      "score": 0.608,
+      "interpolated": false
+    },
+    {
+      "word": "editing,",
+      "start": 4.245,
+      "end": 4.725,
+      "score": 0.856,
+      "interpolated": false
+    },
+    {
+      "word": "where",
+      "start": 5.065,
+      "end": 5.265,
+      "score": 0.833,
+      "interpolated": false
+    },
+    {
+      "word": "one",
+      "start": 5.386,
+      "end": 5.506,
+      "score": 0.983,
+      "interpolated": false
+    },
+    {
+      "word": "challenge",
+      "start": 5.566,
+      "end": 5.986,
+      "score": 0.906,
+      "interpolated": false
+    },
+    {
+      "word": "was",
+      "start": 6.046,
+      "end": 6.206,
+      "score": 0.821,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 6.266,
+      "end": 6.346,
+      "score": 0.933,
+      "interpolated": false
+    },
+    {
+      "word": "lack",
+      "start": 6.406,
+      "end": 6.647,
+      "score": 0.85,
+      "interpolated": false
+    },
+    {
+      "word": "of",
+      "start": 6.687,
+      "end": 6.767,
+      "score": 0.839,
+      "interpolated": false
+    },
+    {
+      "word": "training",
+      "start": 6.847,
+      "end": 7.187,
+      "score": 0.654,
+      "interpolated": false
+    },
+    {
+      "word": "data",
+      "start": 7.247,
+      "end": 7.647,
+      "score": 0.932,
+      "interpolated": false
+    },
+    {
+      "word": "for",
+      "start": 7.728,
+      "end": 7.868,
+      "score": 0.829,
+      "interpolated": false
+    },
+    {
+      "word": "action",
+      "start": 7.968,
+      "end": 8.268,
+      "score": 0.866,
+      "interpolated": false
+    },
+    {
+      "word": "changes.",
+      "start": 8.328,
+      "end": 8.808,
+      "score": 0.817,
+      "interpolated": false
+    },
+    {
+      "word": "Umm,",
+      "start": 9.809,
+      "end": 9.949,
+      "score": 0.454,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 10.37,
+      "end": 10.47,
+      "score": 0.995,
+      "interpolated": false
+    },
+    {
+      "word": "goal",
+      "start": 10.51,
+      "end": 10.71,
+      "score": 0.671,
+      "interpolated": false
+    },
+    {
+      "word": "was",
+      "start": 10.75,
+      "end": 10.95,
+      "score": 0.739,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 11.05,
+      "end": 11.21,
+      "score": 0.826,
+      "interpolated": false
+    },
+    {
+      "word": "change",
+      "start": 11.271,
+      "end": 11.591,
+      "score": 0.833,
+      "interpolated": false
+    },
+    {
+      "word": "an",
+      "start": 11.651,
+      "end": 11.751,
+      "score": 0.836,
+      "interpolated": false
+    },
+    {
+      "word": "action",
+      "start": 11.891,
+      "end": 12.311,
+      "score": 0.75,
+      "interpolated": false
+    },
+    {
+      "word": "while",
+      "start": 12.391,
+      "end": 12.692,
+      "score": 0.714,
+      "interpolated": false
+    },
+    {
+      "word": "preserving",
+      "start": 12.752,
+      "end": 13.192,
+      "score": 0.937,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 13.252,
+      "end": 13.352,
+      "score": 0.852,
+      "interpolated": false
+    },
+    {
+      "word": "person's",
+      "start": 13.552,
+      "end": 14.013,
+      "score": 0.812,
+      "interpolated": false
+    },
+    {
+      "word": "identity",
+      "start": 14.153,
+      "end": 14.733,
+      "score": 0.901,
+      "interpolated": false
+    },
+    {
+      "word": "and",
+      "start": 14.834,
+      "end": 14.934,
+      "score": 0.854,
+      "interpolated": false
+    },
+    {
+      "word": "unrelated",
+      "start": 15.054,
+      "end": 15.594,
+      "score": 0.814,
+      "interpolated": false
+    },
+    {
+      "word": "motion.",
+      "start": 15.674,
+      "end": 16.055,
+      "score": 0.903,
+      "interpolated": false
+    },
+    {
+      "word": "I",
+      "start": 17.31,
+      "end": 17.39,
+      "score": 0.758,
+      "interpolated": false
+    },
+    {
+      "word": "redesigned",
+      "start": 17.43,
+      "end": 17.971,
+      "score": 0.702,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 17.991,
+      "end": 18.051,
+      "score": 0.004,
+      "interpolated": false
+    },
+    {
+      "word": "Class",
+      "start": 18.091,
+      "end": 18.331,
+      "score": 0.911,
+      "interpolated": false
+    },
+    {
+      "word": "5",
+      "start": 18.391,
+      "end": 18.612,
+      "score": 0.869,
+      "interpolated": false
+    },
+    {
+      "word": "3",
+      "start": 18.652,
+      "end": 18.732,
+      "score": 0.585,
+      "interpolated": false
+    },
+    {
+      "word": "guidance",
+      "start": 18.892,
+      "end": 19.292,
+      "score": 0.954,
+      "interpolated": false
+    },
+    {
+      "word": "and",
+      "start": 19.352,
+      "end": 19.453,
+      "score": 0.769,
+      "interpolated": false
+    },
+    {
+      "word": "built",
+      "start": 19.513,
+      "end": 19.813,
+      "score": 0.727,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 20.013,
+      "end": 20.033,
+      "score": 0.01,
+      "interpolated": false
+    },
+    {
+      "word": "synthetic",
+      "start": 20.153,
+      "end": 20.774,
+      "score": 0.772,
+      "interpolated": false
+    },
+    {
+      "word": "data",
+      "start": 20.854,
+      "end": 21.155,
+      "score": 0.946,
+      "interpolated": false
+    },
+    {
+      "word": "pipeline",
+      "start": 21.195,
+      "end": 21.675,
+      "score": 0.797,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 21.695,
+      "end": 21.815,
+      "score": 0.851,
+      "interpolated": false
+    },
+    {
+      "word": "generate",
+      "start": 21.875,
+      "end": 22.356,
+      "score": 0.931,
+      "interpolated": false
+    },
+    {
+      "word": "paired",
+      "start": 22.436,
+      "end": 22.736,
+      "score": 0.845,
+      "interpolated": false
+    },
+    {
+      "word": "examples.",
+      "start": 22.796,
+      "end": 23.397,
+      "score": 0.84,
+      "interpolated": false
+    },
+    {
+      "word": "This",
+      "start": 24.478,
+      "end": 24.639,
+      "score": 0.953,
+      "interpolated": false
+    },
+    {
+      "word": "works",
+      "start": 24.719,
+      "end": 24.979,
+      "score": 0.709,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 24.999,
+      "end": 25.099,
+      "score": 0.347,
+      "interpolated": false
+    },
+    {
+      "word": "potent",
+      "start": 25.159,
+      "end": 25.68,
+      "score": 0.792,
+      "interpolated": false
+    },
+    {
+      "word": "training",
+      "start": 25.76,
+      "end": 26.24,
+      "score": 0.805,
+      "interpolated": false
+    },
+    {
+      "word": "for",
+      "start": 26.341,
+      "end": 26.501,
+      "score": 0.906,
+      "interpolated": false
+    },
+    {
+      "word": "data",
+      "start": 26.541,
+      "end": 26.901,
+      "score": 0.927,
+      "interpolated": false
+    },
+    {
+      "word": "scars",
+      "start": 26.941,
+      "end": 27.362,
+      "score": 0.773,
+      "interpolated": false
+    },
+    {
+      "word": "editing",
+      "start": 27.522,
+      "end": 27.902,
+      "score": 0.745,
+      "interpolated": false
+    },
+    {
+      "word": "tasks.",
+      "start": 27.942,
+      "end": 28.323,
+      "score": 0.772,
+      "interpolated": false
+    },
+    {
+      "word": "It",
+      "start": 29.044,
+      "end": 29.104,
+      "score": 0.381,
+      "interpolated": false
+    },
+    {
+      "word": "taught",
+      "start": 29.124,
+      "end": 29.344,
+      "score": 0.435,
+      "interpolated": false
+    },
+    {
+      "word": "me",
+      "start": 29.384,
+      "end": 29.484,
+      "score": 0.892,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 29.524,
+      "end": 29.664,
+      "score": 0.975,
+      "interpolated": false
+    },
+    {
+      "word": "treat",
+      "start": 29.785,
+      "end": 30.105,
+      "score": 0.737,
+      "interpolated": false
+    },
+    {
+      "word": "data",
+      "start": 30.265,
+      "end": 30.646,
+      "score": 0.892,
+      "interpolated": false
+    },
+    {
+      "word": "reconstruction",
+      "start": 30.706,
+      "end": 31.567,
+      "score": 0.871,
+      "interpolated": false
+    },
+    {
+      "word": "as",
+      "start": 31.767,
+      "end": 31.867,
+      "score": 0.769,
+      "interpolated": false
+    },
+    {
+      "word": "part",
+      "start": 31.967,
+      "end": 32.267,
+      "score": 0.942,
+      "interpolated": false
+    },
+    {
+      "word": "of",
+      "start": 32.368,
+      "end": 32.488,
+      "score": 0.896,
+      "interpolated": false
+    },
+    {
+      "word": "solving",
+      "start": 32.828,
+      "end": 33.209,
+      "score": 0.91,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 33.229,
+      "end": 33.329,
+      "score": 0.838,
+      "interpolated": false
+    },
+    {
+      "word": "modeling",
+      "start": 33.369,
+      "end": 33.789,
+      "score": 0.895,
+      "interpolated": false
+    },
+    {
+      "word": "problem.",
+      "start": 33.849,
+      "end": 34.27,
+      "score": 0.911,
+      "interpolated": false
+    }
+  ],
+  "metrics": {
+    "speech_start_s": 2.443,
+    "speech_end_s": 34.27,
+    "speaking_duration_s": 26.668,
+    "rate_mode": "articulation",
+    "speaking_rate_wpm": 173.241,
+    "pauses": [
+      {
+        "start": 4.725,
+        "end": 5.065,
+        "duration": 0.34,
+        "long": false
+      },
+      {
+        "start": 8.808,
+        "end": 9.809,
+        "duration": 1.001,
+        "long": false
+      },
+      {
+        "start": 9.949,
+        "end": 10.37,
+        "duration": 0.421,
+        "long": false
+      },
+      {
+        "start": 16.055,
+        "end": 17.31,
+        "duration": 1.255,
+        "long": false
+      },
+      {
+        "start": 23.397,
+        "end": 24.478,
+        "duration": 1.081,
+        "long": false
+      },
+      {
+        "start": 28.323,
+        "end": 29.044,
+        "duration": 0.721,
+        "long": false
+      },
+      {
+        "start": 32.488,
+        "end": 32.828,
+        "duration": 0.34,
+        "long": false
+      }
+    ],
+    "pause_count": 7,
+    "long_pause_count": 0,
+    "pitch_mean_hz": 269.422,
+    "pitch_std_semitones": 2.372,
+    "energy_mean_db": 70.687,
+    "filler_words": [
+      {
+        "text": "Umm,",
+        "start": 9.809,
+        "end": 9.949,
+        "kind": "filled_pause"
+      }
+    ],
+    "filler_count": 1
+  },
+  "low_confidence_segments": [],
+  "warnings": []
+}

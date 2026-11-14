@@ -1,0 +1,6 @@
+clip,filler_precision,filler_recall,fillers_matched,fillers_pred,fillers_true,pause_precision,pause_recall,pauses_matched,pauses_pred,pauses_true,term_recall,terms_matched,terms_true,warnings,wer,wpm
+long_pause,,0.0,0,0,7,0.7,0.875,7,10,8,0.75,3,4,,0.2619047619047619,132.174
+umms,,0.0,0,0,4,1.0,0.4,2,2,5,1.0,1,1,,0.29411764705882354,107.335
+yide_01_learn_fast_laptopmic,0.0,0.0,0,1,2,0.6428571428571429,0.9,9,14,10,0.6666666666666666,6,9,,0.16279069767441862,176.322
+yide_02_surprising_result_room2,,0.0,0,0,6,0.6666666666666666,0.875,14,21,16,0.6666666666666666,4,6,,0.21138211382113822,185.459
+zhuoying_clip_1,,0.0,0,0,2,1.0,1.0,6,6,6,0.8,4,5,,0.25675675675675674,171.894

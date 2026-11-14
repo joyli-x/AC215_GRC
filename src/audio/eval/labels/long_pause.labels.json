@@ -1,5 +1,75 @@
 {
   "clip": "long_pause",
+  "speaker": "kefan",
   "transcript": "my favorite class that i took in college was this m machine learning class uh where you learn a lot about like the methods that people uh nowadays use such as uh k nearest neighbor uh linear regression or um random forest",
-  "fillers": [{"text": "m", "t": 6.0}, {"text": "uh", "t": 8.2}, {"text": "like", "t": 13.3}, {"text": "uh", "t": 15.6}, {"text": "uh", "t": 19.2}, {"text": "uh", "t": 21.4}, {"text": "um", "t": 24.3}]
+  "fillers": [
+    {
+      "text": "m",
+      "t": 6.013
+    },
+    {
+      "text": "uh",
+      "t": 8.306
+    },
+    {
+      "text": "like",
+      "t": 13.332
+    },
+    {
+      "text": "um",
+      "t": 15.865
+    },
+    {
+      "text": "uh",
+      "t": 19.09
+    },
+    {
+      "text": "uh",
+      "t": 21.361
+    },
+    {
+      "text": "um",
+      "t": 24.44
+    }
+  ],
+  "pauses": [
+    [
+      5.143,
+      6.013
+    ],
+    [
+      7.781,
+      8.306
+    ],
+    [
+      9.383,
+      10.998
+    ],
+    [
+      11.944,
+      12.344
+    ],
+    [
+      15.486,
+      15.865
+    ],
+    [
+      17.578,
+      18.082
+    ],
+    [
+      20.878,
+      21.361
+    ],
+    [
+      23.971,
+      24.44
+    ]
+  ],
+  "terms": [
+    "machine learning",
+    "k nearest neighbor",
+    "linear regression",
+    "random forest"
+  ]
 }

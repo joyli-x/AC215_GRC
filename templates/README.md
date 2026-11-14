@@ -51,7 +51,7 @@ Audio and visual must agree on this, so their outputs line up on one timeline.
 
 | Item | Rule |
 |---|---|
-| Pause | A gap of **≥ 0.3 s** between one word's end and the next word's start (`pause_min_s`). Reported for information and feedback: pauses do not affect content score |
+| Pause | A gap of **≥ 0.4 s** between one word's end and the next word's start (`pause_min_s`; chosen by the MS3 threshold sweep). Reported for information and feedback: pauses do not affect content score |
 | Long pause | A pause of **≥ 1.5 s** (`long_pause_s`), flagged `long: true` |
 | Leading / trailing silence | Ignored: not a pause, not counted in WPM |
 | Speaking rate | **Articulation rate**: words ÷ (last word end − first word start − total pause time) × 60. Pauses are excluded so thinking time doesn't lower the score; they are reported separately. |
@@ -103,9 +103,10 @@ half-written file.
 | Item | Rule |
 |---|---|
 | Location | `src/audio/eval/labels/{clip}.labels.json`; recordings in DVC (`data/clips/`) |
-| Transcript | Exactly what was said, fillers included; case and punctuation don't matter. Um-like sounds written "um", uh-like "uh"; numbers as digits. Stutters (e.g. "m machine") count as fillers. |
-| Fillers | `{"text": "um", "t": 1.2}`, the approximate time of each one heard; a detection within 0.5 s counts as a match |
-| Pauses | `[start, end]` for each silence ≥ 0.3 s. Optional; not yet labelled, so pause scores are reported as not measured. |
+| Transcript | Exactly what was said, fillers, repeats and grammar slips included; case and punctuation don't matter. Um-like sounds written "um", uh-like "uh"; numbers as digits. A clearly spoken different word (a misreading) is written as said; an accented pronunciation of the intended word is written as the intended word. Typed from listening, never copied from Whisper. |
+| Fillers | `{"text": "um", "t": 1.2}`, the approximate time of each one heard; a detection within 0.5 s counts as a match. Fillers are non-word sounds (um, uh, er, hm, a lone "m" stutter) and discourse markers used as filler (like, so, well, basically, you know, I mean). Partial or repeated words ("tin tiny", "our ours") are not fillers. |
+| Terms | Technical terms actually said (field-specific and easy to mishear, not everyday words), for technical-term recall |
+| Pauses | `[start, end]` for each silence between words that a listener hears as a pause (at least about 0.15 s), marked in Audacity and converted with `eval/audacity_to_labels.py`. Labelled since MS3. |
 
 ---
 
@@ -119,6 +120,8 @@ half-written file.
 | 2026-10-18 | Speaking rate switched from speech rate to articulation rate, so thinking time isn't counted against the speaker |
 | 2026-10-18 | Recordings moved to DVC; test inputs kept with the audio tests so they run without `dvc pull` |
 | 2026-10-20 | Disfluency prompt kept on: filler recall 0.73 with it vs 0.00 without, on our labelled clips |
+| 2026-11-14 | Pause threshold raised from 0.3 s to 0.4 s: on 5 labelled clips from 4 speakers, pause F1 0.78 -> 0.81 (precision 0.68 -> 0.80, recall 0.91 -> 0.82). Leave-one-speaker-out chose 0.3-0.5 s (2 of 4 folds chose 0.4), so the best value varies by speaker |
+| 2026-11-14 | Comma rule for "like" / "so" / "well" kept: it raised filler precision from 0.68 to 0.76 with no loss of recall |
 
 ## Open questions for the next milestone
 

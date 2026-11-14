@@ -1,5 +1,48 @@
 {
   "clip": "umms",
+  "speaker": "elizabeth",
   "transcript": "um my favorite class um is um machine learning operations because uhm pavlos is my favorite professor",
-  "fillers": [{"text": "um", "t": 0.2}, {"text": "um", "t": 2.5}, {"text": "um", "t": 4.9}, {"text": "um", "t": 11.0}]
+  "fillers": [
+    {
+      "text": "um",
+      "t": 0.25
+    },
+    {
+      "text": "um",
+      "t": 2.305
+    },
+    {
+      "text": "um",
+      "t": 4.824
+    },
+    {
+      "text": "um",
+      "t": 10.707
+    }
+  ],
+  "pauses": [
+    [
+      0.726,
+      0.894
+    ],
+    [
+      2.961,
+      3.219
+    ],
+    [
+      3.979,
+      4.824
+    ],
+    [
+      5.692,
+      7.973
+    ],
+    [
+      11.352,
+      11.996
+    ]
+  ],
+  "terms": [
+    "machine learning"
+  ]
 }
