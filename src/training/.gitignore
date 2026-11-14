@@ -5,3 +5,6 @@ outputs/
 wandb/
 .env
 job.generated.yaml
+gaze_pipeline.json
+gaze_frames*.csv
+.Rhistory

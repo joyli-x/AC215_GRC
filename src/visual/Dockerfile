@@ -26,5 +26,6 @@ RUN uv sync --frozen --no-dev
 
 COPY . .
 
-# Starts the HTTP service (api.py). For the CLI instead: docker run <image> python pipeline.py <video>
-CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
+# Starts the HTTP service (api.py). Cloud Run sets $PORT; locally it defaults to 8000.
+# For the CLI instead: docker run <image> python pipeline.py <video>
+CMD ["sh", "-c", "exec uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000}"]

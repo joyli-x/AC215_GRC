@@ -98,6 +98,21 @@ POST /analyze   {"session_id": "abc123", "media_path": "/sessions/abc123/raw.web
 Audio writes its output atomically (temporary file, then rename), so a reader never sees a
 half-written file.
 
+### Cloud conventions (Milestone 3, agreed Nov 5)
+
+| Item | Rule |
+|---|---|
+| Media address | `media_uri`: a local path under `/sessions` (docker compose) **or** `gs://ac215-grc-sessions/sessions/<session_id>/raw.<ext>` (Cloud Run). api-service sends both `media_uri` and `media_path` (same value) until every service reads `media_uri`. Services support both forms, so local development keeps working. |
+| Bucket layout | `gs://ac215-grc-sessions/sessions/<session_id>/` holds `raw.<ext>`, each service's output JSON, and api-service's `result.json` |
+| Technical terms (optional) | audio may accept `context_terms: ["k-nearest neighbors", ...]`; api-service fills it from the JD and résumé once audio supports it. Optional, so older calls still work. |
+| Service addresses | api-service reads `AUDIO_URL`, `VISUAL_URL`, `RAG_URL`; `https://` addresses get an identity token |
+| Log line | one JSON line per stage: `{"session_id", "service", "stage", "duration_ms", "status": "ok"\|"error", "error": null\|"..."}` (add `"severity"` so Cloud Logging colours it) |
+| Mock mode | `MOCK=1` makes a service answer with its example JSON from `templates/` (api-service: `static/sample.json`) without calling anything |
+| Names | region `us-central1`; images `us-central1-docker.pkg.dev/ac215-peter/grc/<service>`; Cloud Run services `api-service`, `audio`, `visual`, `interview-rag`; W&B entity `benzyl`, project `interview-coach` (see `infra/README.md`) |
+| Access | api-service public; the other three private (only api-service's service account may invoke them) |
+| Training | one required run: the gaze classifier on Vertex AI, tracked in W&B (confirm with the TF) |
+| ChromaDB in the cloud | interview-rag keeps the in-memory fallback (1,000 vectors); no hosted database |
+
 ## 7. Evaluation labels (audio)
 
 | Item | Rule |
@@ -120,6 +135,7 @@ half-written file.
 | 2026-10-18 | Speaking rate switched from speech rate to articulation rate, so thinking time isn't counted against the speaker |
 | 2026-10-18 | Recordings moved to DVC; test inputs kept with the audio tests so they run without `dvc pull` |
 | 2026-10-20 | Disfluency prompt kept on: filler recall 0.73 with it vs 0.00 without, on our labelled clips |
+| 2026-11-05 | Cloud conventions for MS3 (section 6): `media_uri` local-or-gs://, sessions bucket layout, one log format, mock mode, service names |
 | 2026-11-14 | Pause threshold raised from 0.3 s to 0.4 s: on 5 labelled clips from 4 speakers, pause F1 0.78 -> 0.81 (precision 0.68 -> 0.80, recall 0.91 -> 0.82). Leave-one-speaker-out chose 0.3-0.5 s (2 of 4 folds chose 0.4), so the best value varies by speaker |
 | 2026-11-14 | Comma rule for "like" / "so" / "well" kept: it raised filler precision from 0.68 to 0.76 with no loss of recall |
 

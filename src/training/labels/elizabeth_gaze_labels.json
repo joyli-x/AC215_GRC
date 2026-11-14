@@ -1,0 +1,166 @@
+{
+ "person": "elizabeth",
+ "source": "call-out times from the transcript's word timestamps (make_gaze_labels.py)",
+ "label_rule": "on_camera is true for targets ['camera']",
+ "clips": [
+  {
+   "file": "elizabeth_1.webm",
+   "segments": [
+    {
+     "start": 2.88,
+     "end": 5.88,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 6.72,
+     "end": 9.34,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 10.2,
+     "end": 13.25,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 14.01,
+     "end": 16.67,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 17.49,
+     "end": 20.89,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 21.25,
+     "end": 25,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 26,
+     "end": 36.7,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 37.2,
+     "end": 39.28,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "elizabeth_2.webm",
+   "segments": [
+    {
+     "start": 1.89,
+     "end": 5.11,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 5.75,
+     "end": 11.0,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 11.7,
+     "end": 16.7,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 17.42,
+     "end": 22.89,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 23.49,
+     "end": 27,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 27.5,
+     "end": 34,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 35,
+     "end": 46.17,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 46.63,
+     "end": 49.87,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  },
+  {
+   "file": "elizabeth_3.webm",
+   "segments": [
+    {
+     "start": 1.73,
+     "end": 5.87,
+     "target": "camera",
+     "on_camera": true
+    },
+    {
+     "start": 6.53,
+     "end": 12.41,
+     "target": "top_left",
+     "on_camera": false
+    },
+    {
+     "start": 13.05,
+     "end": 17.96,
+     "target": "top_right",
+     "on_camera": false
+    },
+    {
+     "start": 18.58,
+     "end": 24.12,
+     "target": "bottom_left",
+     "on_camera": false
+    },
+    {
+     "start": 24.68,
+     "end": 27,
+     "target": "bottom_right",
+     "on_camera": false
+    },
+    {
+     "start": 29,
+     "end": 34,
+     "target": "desk_note",
+     "on_camera": false
+    },
+    {
+     "start": 34.5,
+     "end": 41,
+     "target": "screen_script",
+     "on_camera": false
+    },
+    {
+     "start": 42,
+     "end": 47.51,
+     "target": "camera",
+     "on_camera": true
+    }
+   ]
+  }
+ ]
+}

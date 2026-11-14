@@ -1,0 +1,15 @@
+# Files Cloud Build should not upload (gcloud builds submit). Keep the upload to the source code.
+.gcloudignore
+.git/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+out/
+tests/
+*.mp4
+*.mov
+*.webm
+*.parquet
+.env
+.env.*

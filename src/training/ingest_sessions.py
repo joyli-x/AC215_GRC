@@ -1,0 +1,245 @@
+"""Turn consented app sessions into training data for the gaze classifier.
+
+Reads every session folder under --sessions (gs:// or local), keeps only sessions with
+training consent that wasn't withdrawn, a completed calibration task and saved features, runs
+quality checks, and writes a pipeline input folder:
+
+  <out>/labels/app_<user>_gaze_labels.json        one per user (pseudonymous id), all their sessions
+  <out>/frames/app_<user>_<session>/evaluate.parquet
+  <out>/ingest_report.json                         every session: accepted, or why not
+
+Only features (numbers derived from face landmarks) are copied, never video. The session
+contract (consent.json, gaze_task.json, calibration_evaluate.parquet) is in
+docs/gaze_training_data.md.
+
+  uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions \\
+      --base inputs_team_v1 --out inputs_v2
+  gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/
+
+--base copies an existing input folder (e.g. the team's own recordings) into --out first, so one
+pipeline run trains on both. Sessions already in --base are skipped.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+TARGETS = {"camera", "screen_script", "desk_note", "top_left", "top_right", "bottom_left", "bottom_right"}
+SCHEMA_VERSION = 1
+TRIM_S = 0.75                  # same trim the table build uses: eyes take a moment to settle
+MIN_USABLE_SHARE = 0.7         # share of task frames with a usable face
+MIN_CAMERA_S = 5.0             # eye-contact seconds left after trimming
+MAX_CAMERA_OFFSET_DEG = 20.0   # the camera step must look roughly like eye contact
+FEATURES_FILE = "calibration_evaluate.parquet"
+
+
+# ---------------------------------------------------------------- reading sessions (gs:// or local)
+
+class Store:
+    def __init__(self, root: str):
+        self.root = root.rstrip("/")
+        self.gcs = root.startswith("gs://")
+        if self.gcs:
+            from google.cloud import storage
+
+            bucket, _, self.prefix = self.root[len("gs://"):].partition("/")
+            self.bucket = storage.Client().bucket(bucket)
+
+    def sessions(self) -> list[str]:
+        if not self.gcs:
+            return sorted(p.name for p in Path(self.root).iterdir() if (p / "consent.json").exists())
+        found = set()
+        for blob in self.bucket.list_blobs(prefix=f"{self.prefix}/"):
+            if blob.name.endswith("/consent.json"):
+                found.add(blob.name[len(self.prefix) + 1:].split("/")[0])
+        return sorted(found)
+
+    def read_json(self, session: str, name: str) -> dict | None:
+        if self.gcs:
+            blob = self.bucket.blob(f"{self.prefix}/{session}/{name}")
+            return json.loads(blob.download_as_text()) if blob.exists() else None
+        p = Path(self.root) / session / name
+        return json.loads(p.read_text()) if p.exists() else None
+
+    def fetch(self, session: str, name: str, dest: Path) -> bool:
+        if self.gcs:
+            blob = self.bucket.blob(f"{self.prefix}/{session}/{name}")
+            if not blob.exists():
+                return False
+            blob.download_to_filename(str(dest))
+            return True
+        p = Path(self.root) / session / name
+        if not p.exists():
+            return False
+        shutil.copy2(p, dest)
+        return True
+
+
+# ---------------------------------------------------------------- checks
+
+def check_consent(consent: dict | None) -> str | None:
+    if consent is None:
+        return "no consent.json"
+    if consent.get("schema_version") != SCHEMA_VERSION:
+        return f"consent.json schema_version {consent.get('schema_version')} (expected {SCHEMA_VERSION})"
+    if consent.get("training_consent") is not True:
+        return "no training consent"
+    if consent.get("withdrawn_at"):
+        return "consent withdrawn"
+    if not consent.get("user_hash"):
+        return "consent.json has no user_hash"
+    return None
+
+
+def check_task(task: dict | None) -> str | None:
+    if task is None:
+        return "no gaze_task.json (calibration task not done)"
+    if task.get("schema_version") != SCHEMA_VERSION:
+        return f"gaze_task.json schema_version {task.get('schema_version')} (expected {SCHEMA_VERSION})"
+    if not task.get("completed"):
+        return "calibration task not completed"
+    steps = task.get("steps") or []
+    if not steps:
+        return "calibration task has no steps"
+    for s in steps:
+        if s.get("target") not in TARGETS:
+            return f"unknown target {s.get('target')!r}"
+        if not (isinstance(s.get("start_s"), (int, float)) and isinstance(s.get("end_s"), (int, float))
+                and s["end_s"] > s["start_s"] >= 0):
+            return f"bad times in step {s}"
+    if not any(s["target"] == "camera" for s in steps):
+        return "no camera step"
+    return None
+
+
+def check_quality(frames: pd.DataFrame, steps: list[dict]) -> tuple[str | None, dict]:
+    """Same lessons as the team's own data: enough face, enough eye contact, sensible directions."""
+    t = frames["t_ms"].to_numpy() / 1000.0
+    inside = np.zeros(len(frames), bool)
+    by_target: dict[str, list] = {}
+    for s in steps:
+        m = (t >= s["start_s"] + TRIM_S) & (t < s["end_s"] - TRIM_S)
+        inside |= m
+        by_target.setdefault(s["target"], []).append(m)
+    usable = frames["usable"].astype(bool).to_numpy() if "usable" in frames.columns else np.ones(len(frames), bool)
+    stats = {"task_frames": int(inside.sum()),
+             "usable_share": round(float(usable[inside].mean()), 3) if inside.any() else 0.0}
+    if stats["usable_share"] < MIN_USABLE_SHARE:
+        return f"face usable in only {stats['usable_share']:.0%} of task frames", stats
+
+    def median(target: str, col: str) -> float | None:
+        if target not in by_target or col not in frames.columns:
+            return None
+        m = np.logical_or.reduce(by_target[target]) & usable
+        v = frames.loc[m, col].dropna()
+        return float(v.median()) if len(v) else None
+
+    cam = np.logical_or.reduce(by_target["camera"]) & usable
+    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.1
+    stats["camera_s"] = round(float(cam.sum() * dt), 1)
+    if stats["camera_s"] < MIN_CAMERA_S:
+        return f"only {stats['camera_s']} s of usable eye contact (need {MIN_CAMERA_S})", stats
+    cy, cp = median("camera", "gaze_yaw_err"), median("camera", "gaze_pitch_err")
+    stats["camera_gaze"] = [None if v is None else round(v, 1) for v in (cy, cp)]
+    if cy is not None and cp is not None and max(abs(cy), abs(cp)) > MAX_CAMERA_OFFSET_DEG:
+        return f"camera step measured at ({cy:.0f}, {cp:.0f}) degrees: not looking at the camera?", stats
+    # the person's left shows as positive yaw in an unmirrored video (scripts/evaluate.py)
+    left = [v for v in (median("top_left", "gaze_yaw_err"), median("bottom_left", "gaze_yaw_err")) if v is not None]
+    right = [v for v in (median("top_right", "gaze_yaw_err"), median("bottom_right", "gaze_yaw_err")) if v is not None]
+    if left and right and np.mean(left) <= np.mean(right):
+        return "left and right targets point the wrong way (mirrored video?)", stats
+    return None, stats
+
+
+# ---------------------------------------------------------------- main
+
+def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "labels").mkdir(exist_ok=True)
+    (out / "frames").mkdir(exist_ok=True)
+    if base:
+        for sub in ("labels", "frames"):
+            if (base / sub).exists():
+                shutil.copytree(base / sub, out / sub, dirs_exist_ok=True)
+    existing = {p.name for p in (out / "frames").iterdir()}
+
+    store = Store(sessions_root)
+    per_user: dict[str, list[dict]] = {}
+    report = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for session in store.sessions():
+            row = {"session_id": session}
+            consent = store.read_json(session, "consent.json")
+            reason = check_consent(consent)
+            if reason is None:
+                user = "app_" + consent["user_hash"][:12]
+                clip = f"{user}_{session}"
+                row.update(person=user, clip=clip)
+                if clip in existing:
+                    reason = "already in the base inputs"
+            if reason is None:
+                task = store.read_json(session, "gaze_task.json")
+                reason = check_task(task)
+            if reason is None:
+                local = Path(tmp) / f"{session}.parquet"
+                if not store.fetch(session, FEATURES_FILE, local):
+                    reason = f"no {FEATURES_FILE} (was visual called with keep_features?)"
+            if reason is None:
+                frames = pd.read_parquet(local)
+                reason, stats = check_quality(frames, task["steps"])
+                row.update(stats)
+            if reason is None:
+                (out / "frames" / clip).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(local, out / "frames" / clip / "evaluate.parquet")
+                per_user.setdefault(user, []).append({
+                    "file": f"{clip}.webm", "session_id": session,
+                    "segments": [{"start": float(s["start_s"]), "end": float(s["end_s"]), "target": s["target"],
+                                  "on_camera": s["target"] == "camera"} for s in task["steps"]]})
+                row["status"] = "accepted"
+            else:
+                row.update(status="skipped", reason=reason)
+            report.append(row)
+
+    for user, clips in per_user.items():
+        path = out / "labels" / f"{user}_gaze_labels.json"
+        doc = json.loads(path.read_text()) if path.exists() else {
+            "person": user, "source": "app calibration task (consented sessions, ingest_sessions.py)",
+            "label_rule": "on_camera is true only for the camera step", "clips": []}
+        known = {c["file"] for c in doc["clips"]}
+        doc["clips"] += [c for c in clips if c["file"] not in known]
+        path.write_text(json.dumps(doc, indent=1) + "\n")
+
+    accepted = [r for r in report if r["status"] == "accepted"]
+    summary = {"ingested_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "sessions_root": sessions_root, "base": str(base) if base else None,
+               "sessions_seen": len(report), "accepted": len(accepted),
+               "new_people": len({r["person"] for r in accepted}),
+               "new_camera_minutes": round(sum(r.get("camera_s", 0) for r in accepted) / 60, 2),
+               "sessions": report}
+    (out / "ingest_report.json").write_text(json.dumps(summary, indent=2) + "\n")
+    return summary
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sessions", required=True, help="gs://.../sessions or a local folder of session folders")
+    ap.add_argument("--out", type=Path, required=True, help="new local input folder to write")
+    ap.add_argument("--base", type=Path, help="existing input folder to include (e.g. the team's recordings)")
+    args = ap.parse_args(argv)
+    s = ingest(args.sessions, args.out, args.base)
+    for r in s["sessions"]:
+        print(f"  {r['status']:8s} {r['session_id']}" + (f"   ({r['reason']})" if r.get("reason") else
+                                                        f"   {r.get('camera_s')} s eye contact"))
+    print(f"\n{s['accepted']}/{s['sessions_seen']} sessions accepted, {s['new_people']} people, "
+          f"{s['new_camera_minutes']} min of eye contact added -> {args.out}")
+
+
+if __name__ == "__main__":
+    main()

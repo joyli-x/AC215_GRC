@@ -1,0 +1,264 @@
+# Consented training data for the gaze classifier
+
+With a user's consent, the app runs a one-minute guided **calibration task** and keeps the
+measurements from it (never the video) as labeled training data for the gaze classifier. Because
+the app tells the user where to look and when, the labels are exact and automatic: no cue words,
+no hand labeling. The same task also gives the classifier what it lacks most: minutes of real eye
+contact, needed to measure how often it would wrongly say "you looked away."
+
+| Who | Does | Section |
+|---|---|---|
+| Frontend | Consent checkbox, the calibration task, uploading it | [Frontend](#frontend) |
+| api-service (Yide) | Saving consent and the task, calling visual, withdrawal | [api-service](#api-service) |
+| Visual | Keeps features when asked (`keep_features`) | done |
+| Training | Ingests consented sessions into the pipeline | done: [Training](#training) |
+
+## How it flows
+
+```
+user ticks "help improve eye-contact feedback"      (optional, unticked by default)
+  → frontend: POST /sessions/{id}/consent            → api-service writes consent.json
+  → frontend runs the calibration task, recording it
+  → frontend: POST /sessions/{id}/calibration         → api-service writes calibration.webm + gaze_task.json
+      → api-service calls visual /analyze with keep_features = (user consented)
+          → visual writes calibration_evaluate.parquet  (only if keep_features)
+  → training: ingest_sessions.py → new pipeline inputs → pipeline → promotion gate
+```
+
+Without consent, the calibration task still runs (it will drive per-person calibration later),
+but `keep_features` is false and nothing is kept.
+
+## The contract
+
+Everything lives in the session's folder:
+
+```
+gs://ac215-grc-sessions/sessions/<session_id>/
+├── consent.json                     written by api-service
+├── calibration.webm                 uploaded by frontend, saved by api-service
+├── gaze_task.json                   built by frontend, saved by api-service
+└── calibration_evaluate.parquet     written by visual, only with consent
+```
+
+### consent.json
+
+```json
+{
+  "schema_version": 1,
+  "session_id": "a1b2c3",
+  "user_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "training_consent": true,
+  "consent_version": "2026-11-v1",
+  "consented_at": "2026-11-13T18:04:12Z",
+  "withdrawn_at": null
+}
+```
+
+- `user_hash`: a pseudonymous id, the same for all of one user's sessions (so the classifier's
+  evaluation can keep each person's sessions together), and never their name or email. See
+  [api-service](#api-service) for how to compute it.
+- `consent_version`: which consent text the user saw. Change it whenever the text changes.
+- `training_consent: false` is valid and means: don't keep anything.
+- `withdrawn_at`: set when the user withdraws; from then on the session is ignored.
+
+### gaze_task.json
+
+```json
+{
+  "schema_version": 1,
+  "session_id": "a1b2c3",
+  "completed": true,
+  "app_version": "0.4.2",
+  "screen": {"width_px": 1512, "height_px": 982},
+  "steps": [
+    {"target": "camera",        "start_s": 2.1,  "end_s": 12.1},
+    {"target": "screen_script", "start_s": 12.9, "end_s": 27.9},
+    {"target": "top_left",      "start_s": 28.7, "end_s": 33.7},
+    {"target": "top_right",     "start_s": 34.5, "end_s": 39.5},
+    {"target": "bottom_left",   "start_s": 40.3, "end_s": 45.3},
+    {"target": "bottom_right",  "start_s": 46.1, "end_s": 51.1},
+    {"target": "camera",        "start_s": 51.9, "end_s": 61.9}
+  ]
+}
+```
+
+- `start_s` / `end_s`: seconds **from the start of the recording**, when the prompt for that step
+  appeared and disappeared. Don't try to add a "settling" delay; the training side trims the
+  edges of every step.
+- `target` must be one of: `camera`, `screen_script`, `desk_note`, `top_left`, `top_right`,
+  `bottom_left`, `bottom_right`. Left and right are the **user's** own (the left of their screen).
+- `completed: false` if the user skipped or quit partway; the session is then not used.
+- There must be at least one `camera` step, and should be two (first and last).
+
+## Frontend
+
+### 1. Consent
+
+A separate, optional checkbox, **unticked by default**, before the calibration task. Using the
+app must not depend on it. Suggested text (if you change it, change `consent_version`):
+
+> **Help improve eye-contact feedback (optional).** If you agree, we keep measurements of where
+> your face and eyes were pointing during the one-minute calibration exercise, not the video
+> itself, to train our eye-contact model. They're stored under a random ID, never your name. You
+> can withdraw at any time in Settings, and we'll delete them. Your feedback works the same either way.
+
+Send it before the task: `POST /sessions/{id}/consent` with
+`{"training_consent": true|false, "consent_version": "2026-11-v1", "client_id": "<id>"}`.
+`client_id` is a random id generated once per browser (`crypto.randomUUID()`, kept in
+`localStorage`) or the user's account id if the app has accounts. The server hashes it; the
+frontend never needs to.
+
+Settings needs a **Withdraw** button calling `POST /consent/withdraw` with the same `client_id`.
+
+### 2. The calibration task
+
+About one minute, full screen if possible, recorded with the same `getUserMedia` + `MediaRecorder`
+setup as the interview recording, but **as its own clip**. The sequence:
+
+| Step | Target | Seconds | What the screen shows |
+|---|---|---|---|
+| 1 | `camera` | 10 | "Look into your camera" with an arrow pointing at where the camera usually is (top center); no dot to look at on screen |
+| 2 | `screen_script` | 15 | A short paragraph in the middle of the screen: "Read this silently" |
+| 3 | `top_left` | 5 | A dot in the top-left corner of the screen |
+| 4 | `top_right` | 5 | A dot in the top-right corner |
+| 5 | `bottom_left` | 5 | A dot in the bottom-left corner |
+| 6 | `bottom_right` | 5 | A dot in the bottom-right corner |
+| 7 | `camera` | 10 | "Look into your camera" again |
+
+Optional extra step, only if you can ask for it naturally: `desk_note`, "look down at a paper on
+your desk, as if reading notes," for 5 seconds.
+
+Show each prompt with a short gap (about 0.8 s, blank screen) between steps, so eye movements
+between targets fall outside the labeled times.
+
+### 3. Timing (the part that has to be right)
+
+All times are relative to when recording actually started:
+
+```js
+let t0 = null;
+const steps = [];
+recorder.onstart = () => { t0 = performance.now(); runSteps(); };
+
+function showStep(target) {                 // call when the prompt appears
+  steps.push({ target, start_s: (performance.now() - t0) / 1000 });
+}
+function hideStep() {                       // call when the prompt disappears
+  steps[steps.length - 1].end_s = (performance.now() - t0) / 1000;
+}
+```
+
+Start the first step only after `onstart` fires, round times to 2 decimals, and if the user
+leaves or cancels, still upload with `"completed": false` (or don't upload at all).
+
+### 4. Upload
+
+When the task ends: `POST /sessions/{id}/calibration` as `multipart/form-data` with
+`video` (the `.webm`) and `gaze_task` (the JSON above as a string).
+
+### 5. Check before handing over
+
+- [ ] Consent checkbox is unticked by default; the app works fully without it.
+- [ ] `gaze_task.json` validates against the example: every step has a valid `target`,
+      `end_s > start_s`, times increase, two `camera` steps.
+- [ ] Record yourself, then play the video back and check at two step start times that you're
+      looking where the step says (times off by more than about half a second is a bug).
+- [ ] The corner dots are in the user's own corners (top-left is the left of their screen).
+- [ ] The video isn't mirrored when saved (the live preview may be mirrored; the file shouldn't be).
+
+## api-service
+
+### 1. `POST /sessions/{id}/consent`
+
+Body: `{"training_consent": bool, "consent_version": str, "client_id": str}`. Write
+`sessions/<id>/consent.json` (format above) with:
+
+```python
+import hashlib, hmac, os
+salt = os.environ["GAZE_USER_HASH_SALT"]          # from Secret Manager, never in the repo
+user_hash = hmac.new(salt.encode(), client_id.encode(), hashlib.sha256).hexdigest()
+```
+
+Using a secret salt means the hash can't be reversed into the client id by guessing. Create the
+secret once (`gcloud secrets create gaze-user-hash-salt` with a long random value) and give
+api-service's service account `roles/secretmanager.secretAccessor` on it. Never log `client_id`.
+
+### 2. `POST /sessions/{id}/calibration`
+
+Multipart: `video` and `gaze_task`.
+
+1. Validate `gaze_task` against the contract (valid targets, `end_s > start_s`, `schema_version` 1).
+   Reject with 422 otherwise.
+2. Save `sessions/<id>/calibration.webm` and `sessions/<id>/gaze_task.json`.
+3. Read `consent.json`. Call visual exactly as for the interview video, plus one field:
+
+   ```json
+   {"session_id": "a1b2c3", "media_uri": "gs://ac215-grc-sessions/sessions/a1b2c3/calibration.webm",
+    "keep_features": true}
+   ```
+
+   `keep_features` is true **only** if `training_consent` is true and `withdrawn_at` is null.
+   Visual then writes `calibration_evaluate.parquet` next to the video (its service account
+   already has write access to the sessions bucket).
+4. The calibration clip doesn't need to appear in the user's feedback.
+
+### 3. `POST /consent/withdraw`
+
+Body: `{"client_id": str}`. Compute `user_hash`, then for every session whose `consent.json` has
+that hash: set `withdrawn_at` to now and delete `calibration_evaluate.parquet`. Then let the
+training owner know the hash (or its first 12 characters), so it's removed from existing training
+inputs (see [Withdrawal](#withdrawal-and-deletion)).
+
+### 4. Check before handing over
+
+- [ ] With consent: after a calibration upload, the session folder has all four files.
+- [ ] Without consent: `consent.json` says `false`, and there's no `calibration_evaluate.parquet`.
+- [ ] Two sessions from the same browser get the same `user_hash`; different browsers don't.
+- [ ] Withdrawing sets `withdrawn_at` and deletes the features for all that user's sessions.
+- [ ] No `client_id` appears in any log.
+
+## Training
+
+Already built (`src/training/ingest_sessions.py`). It reads every session folder, keeps only
+sessions with consent that wasn't withdrawn, a completed task and saved features, and checks
+quality before using any: the face is visible in at least 70% of task frames, there are at least
+5 seconds of eye contact, the camera step measures roughly like eye contact, and left and right
+point the right way (catching mirrored videos). Every session's outcome, accepted or why not, goes
+into `ingest_report.json`. Only the features are copied, never video.
+
+```zsh
+cd "$ROOT/src/training"
+gcloud storage cp -r gs://ac215-grc-ml/training/gaze/inputs/v1 inputs_team_v1
+uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2
+gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/
+./run_pipeline.sh v2
+```
+
+App users appear in results as `app_<first 12 characters of their hash>`, and the evaluation
+holds each of them out as a person, like the team members.
+
+## Withdrawal and deletion
+
+When a user withdraws, api-service removes their features from the sessions bucket. The training
+owner then removes them from every training input version and re-runs the pipeline, so no future
+model is trained on them:
+
+```zsh
+H=<first 12 characters of the user_hash>
+gcloud storage rm -r "gs://ac215-grc-ml/training/gaze/inputs/*/frames/app_${H}_*"
+gcloud storage rm "gs://ac215-grc-ml/training/gaze/inputs/*/labels/app_${H}_gaze_labels.json"
+```
+
+This deliberately breaks exact reproduction of earlier runs that used their data: honoring
+withdrawal comes first. Models already trained stay in the registry until the next pipeline run
+replaces them; for a real product, also retrain or retire them.
+
+## Privacy rules
+
+- Opt-in, separate from using the app, and withdrawable at any time.
+- Training uses features derived from face landmarks, never video. The calibration video stays in
+  the sessions bucket under the same retention as interview videos.
+- Pseudonymous ids only; the salt that makes them stays in Secret Manager.
+- Only the team's service accounts can read the training inputs.
+- For this class project, test with team members as the users. Collecting real users' face data
+  for training would need properly reviewed informed consent and possibly an ethics review.

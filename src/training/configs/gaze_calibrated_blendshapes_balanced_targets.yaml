@@ -1,0 +1,35 @@
+# Same as gaze_calibrated_blendshapes.yaml, with each person AND each scripted target within a person weighted equally.
+# Calibrated angles plus eye-state features: the same as gaze_calibrated.yaml plus eye openness and
+# MediaPipe's eye blendshapes. Needs the table built with make_gaze_table.py --calibrate.
+name: gaze-calibrated-blendshapes-balanced-targets
+data: gs://BUCKET/training/gaze/gaze_frames.csv   # replace BUCKET, or pass --data
+label: on_camera_label
+balance: person_target  # every person counts equally; within a person, on/off camera get half each and
+                        # every target an equal share (a long reading stretch = one short corner look);
+                        # this replaces class_weight below, which is switched off in this mode
+group: person            # hold out whole people, so test frames are from someone the model never saw
+test_size: 0.25          # share of people held out (or list them in test_groups)
+seed: 42
+cv: leave_one_group_out   # also report the comparison with each person held out in turn
+filter:
+  usable: true           # only frames where visual found a usable face
+abs_features: [rel_yaw, rel_pitch, rel_eye_yaw, rel_eye_pitch, rel_gaze_yaw_err, rel_gaze_pitch_err]
+features: [rel_yaw, rel_pitch, rel_eye_yaw, rel_eye_pitch, rel_gaze_yaw_err, rel_gaze_pitch_err,
+           abs_rel_yaw, abs_rel_pitch, abs_rel_eye_yaw, abs_rel_eye_pitch,
+           abs_rel_gaze_yaw_err, abs_rel_gaze_pitch_err, face_cx, face_cy,
+           # eye openness and MediaPipe's eye blendshapes: looking down at notes closes the eyes a
+           # little and raises eyeLookDown, even when the gaze angles barely change
+           eye_open, bs_eyeLookDownLeft, bs_eyeLookDownRight, bs_eyeLookUpLeft, bs_eyeLookUpRight,
+           bs_eyeLookInLeft, bs_eyeLookInRight, bs_eyeLookOutLeft, bs_eyeLookOutRight,
+           bs_eyeBlinkLeft, bs_eyeBlinkRight, bs_eyeSquintLeft, bs_eyeSquintRight]
+model:
+  type: logistic_regression   # or random_forest, mlp
+  params: {C: 1.0, max_iter: 1000, class_weight: balanced}   # ~1/3 of frames are on camera
+  # mlp example:  type: mlp
+  #               params: {hidden_layer_sizes: [32, 16], alpha: 0.001, max_iter: 2000, early_stopping: true}
+baseline:                # the current 12/15 rule, centred on each person instead of on zero
+  type: threshold
+  rules: {rel_gaze_yaw_err: 12.0, rel_gaze_pitch_err: 15.0}
+wandb:
+  project: grc-training
+  tags: [gaze, visual, blendshapes, calibrated, balanced, targets]
