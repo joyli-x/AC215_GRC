@@ -162,6 +162,8 @@ audio service's size (2 vCPU, 4 GiB), from measured seconds of processing per se
 terms better but keeps far fewer fillers, and costs about 70% more. **Decision:** keep `base`, since
 filler feedback depends on keeping fillers; Run 5 recovers technical terms in a cheaper way.
 
+**Measured on Cloud Run** (`docs/evidence/ms3/cloud_logging_one_session_all_services.txt`): a 125 s answer took 64 s in the audio service (transcription 61 s), 0.51 s per audio second, about 7.5x the laptop. With that measured speed, `base` costs about $2.68 per 1,000 90-second answers and takes about 46 s per answer on 2 vCPU. Still cheap, but slow enough to matter to users: more vCPUs or a GPU would cut the wait, at a higher cost per answer.
+
 ### Run 5: technical-term vocabulary in the prompt (2026-11-14)
 
 Whisper is given a vocabulary in its prompt, before the filler examples (Whisper keeps the end of a
