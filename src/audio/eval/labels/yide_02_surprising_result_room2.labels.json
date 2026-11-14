@@ -1,0 +1,105 @@
+{
+  "clip": "yide_02_surprising_result_room2",
+  "speaker": "yide",
+  "transcript": "The problem is an experiment whose result surprised the team. so uh the one that surprised us most was um market equinet, the market equilibrium project. every normal neural network trains with a learning rate around uh 1 e minus 3 or 1 e minus 4. our ours do not move at all at those values. they only start learning at the learning rate of about 100 uh 10 to the power of two and that was actually the fastest setting. our first reaction was that it wa it has to be a bug so we check 3 things before we report anything. first, we run an gradient check we compare the backpropogation gradient with uh finite difference estimate uh tin tiny batch",
+  "fillers": [
+    {
+      "text": "uh",
+      "t": 8.109
+    },
+    {
+      "text": "um",
+      "t": 10.325
+    },
+    {
+      "text": "uh",
+      "t": 19.363
+    },
+    {
+      "text": "uh",
+      "t": 32.497
+    },
+    {
+      "text": "uh",
+      "t": 54.451
+    },
+    {
+      "text": "uh",
+      "t": 57.253
+    }
+  ],
+  "pauses": [
+    [
+      3.668,
+      3.988
+    ],
+    [
+      6.704,
+      7.492
+    ],
+    [
+      11.777,
+      12.112
+    ],
+    [
+      13.829,
+      15.609
+    ],
+    [
+      23.156,
+      23.842
+    ],
+    [
+      24.256,
+      24.771
+    ],
+    [
+      28.002,
+      28.236
+    ],
+    [
+      30.445,
+      30.609
+    ],
+    [
+      31.842,
+      32.497
+    ],
+    [
+      34.979,
+      35.377
+    ],
+    [
+      38.374,
+      41.472
+    ],
+    [
+      47.622,
+      48.137
+    ],
+    [
+      48.496,
+      48.738
+    ],
+    [
+      49.862,
+      50.51
+    ],
+    [
+      50.775,
+      51.329
+    ],
+    [
+      56.043,
+      56.66
+    ]
+  ],
+  "terms": [
+    "neural network",
+    "learning rate",
+    "market equilibrium",
+    "gradient check",
+    "backpropagation",
+    "finite difference"
+  ]
+}

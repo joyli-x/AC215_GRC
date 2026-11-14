@@ -1,0 +1,14 @@
+{
+  "run_id": "2026-11-14_145330_ms3_eval_smallen",
+  "name": "ms3_eval_smallen",
+  "description": "",
+  "n_clips": 5,
+  "n_failed": 0,
+  "wer": 0.1558,
+  "pause_precision": 0.6833,
+  "pause_recall": 0.9111,
+  "filler_precision": 0.8,
+  "filler_recall": 0.381,
+  "term_recall": 0.88,
+  "mean_wpm": 162.0
+}

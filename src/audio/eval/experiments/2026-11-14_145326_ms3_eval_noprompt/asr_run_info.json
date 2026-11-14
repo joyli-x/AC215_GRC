@@ -1,0 +1,50 @@
+{
+  "created_utc": "2026-11-14T19:30:41+00:00",
+  "asr": {
+    "model": "base",
+    "align_model": "WAV2VEC2_ASR_BASE_960H",
+    "device": "cpu",
+    "compute_type": "int8",
+    "batch_size": 8,
+    "language": "en",
+    "initial_prompt": null,
+    "context_terms": [],
+    "context_terms_file": null
+  },
+  "versions": {
+    "python": "3.12.14",
+    "whisperx": "3.8.6",
+    "faster-whisper": "1.2.1",
+    "ctranslate2": "4.8.3",
+    "torch": "2.8.0",
+    "transformers": "4.57.6"
+  },
+  "peak_memory_mb": 2215.3,
+  "clips": {
+    "long_pause": {
+      "runtime_s": 1.93,
+      "audio_offset_s": 0.0,
+      "duration_s": 26.538938
+    },
+    "umms": {
+      "runtime_s": 1.03,
+      "audio_offset_s": 0.0,
+      "duration_s": 14.250688
+    },
+    "yide_01_learn_fast_laptopmic": {
+      "runtime_s": 4.2,
+      "audio_offset_s": 0.0,
+      "duration_s": 60.0
+    },
+    "yide_02_surprising_result_room2": {
+      "runtime_s": 4.03,
+      "audio_offset_s": 0.0,
+      "duration_s": 60.0
+    },
+    "zhuoying_clip_1": {
+      "runtime_s": 2.4,
+      "audio_offset_s": 0.0,
+      "duration_s": 37.0
+    }
+  }
+}

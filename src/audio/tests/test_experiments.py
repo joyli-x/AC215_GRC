@@ -33,7 +33,8 @@ def aligned_dir(tmp_path):
 def test_run_writes_all_log_files(aligned_dir, tmp_path):
     exp_dir = tmp_path / "experiments"
     run_dir = experiments.run_experiment(
-        "baseline", aligned_dir, FIXTURES / "labels", {}, "test run", experiments_dir=exp_dir
+        # pinned to 0.3 s: the fake labels include a 0.32 s pause; this test is about logging, not thresholds
+        "baseline", aligned_dir, FIXTURES / "labels", {"pause_min_s": 0.3}, "test run", experiments_dir=exp_dir
     )
     for name in ("summary.json", "config.json", "asr_run_info.json", "environment.json",
                  "data.json", "per_clip.csv"):

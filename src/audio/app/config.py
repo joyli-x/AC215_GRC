@@ -45,7 +45,7 @@ class AudioConfig:
     schema_dir: Path = field(default_factory=_default_schema_dir)
 
     # --- s2 timing ---
-    pause_min_s: float = 0.3            # shortest gap that counts as a pause
+    pause_min_s: float = 0.4            # shortest gap that counts as a pause (chosen by sweep, MS3)
     long_pause_s: float = 1.5           # gaps at least this long are flagged long=True
     rate_mode: RateMode = "articulation"           # "speech" (includes pauses) or "articulation" (excludes them)
     unaligned_warn_ratio: float = 0.05  # warn if more than 5% of words had to be interpolated

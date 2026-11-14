@@ -3,3 +3,8 @@ run_id,name,description,aligned_dir,asr_model,initial_prompt,overrides,dataset_v
 2026-10-20_171837_noprompt,noprompt,"base, no prompt",src/audio/eval/aligned/base_noprompt,base,False,,data@d75ab114,2fd874e6+dirty,2,0,0.2712,,,,0.0,119.8
 2026-11-09_140701_base,base,,src/audio/eval/aligned/base_prompt,base,True,,data@d75ab114,43323dc7+dirty,2,0,0.1525,,,0.8889,0.7273,141.5
 2026-11-09_140708_smallen,smallen,,src/audio/eval/aligned/smallen_prompt,small.en,True,,data@d75ab114,43323dc7+dirty,2,0,0.1356,,,0.8,0.3636,145.7
+2026-11-14_145322_ms3_eval_base,ms3_eval_base,,src/audio/eval/aligned/eval_base,base,True,,data@f8317e06,6529ad1e+dirty,5,0,0.1766,0.6833,0.9111,0.7647,0.619,165.7
+2026-11-14_145326_ms3_eval_noprompt,ms3_eval_noprompt,,src/audio/eval/aligned/eval_noprompt,base,False,,data@f8317e06,6529ad1e+dirty,5,0,0.213,0.717,0.8444,0.0,0.0,154.6
+2026-11-14_145330_ms3_eval_smallen,ms3_eval_smallen,,src/audio/eval/aligned/eval_smallen,small.en,True,,data@f8317e06,6529ad1e+dirty,5,0,0.1558,0.6833,0.9111,0.8,0.381,162.0
+2026-11-14_145335_ms3_eval_terms_ds,ms3_eval_terms_ds,,src/audio/eval/aligned/eval_terms_ds,base,True,,data@f8317e06,6529ad1e+dirty,5,0,0.161,0.6721,0.9111,0.7647,0.619,168.4
+2026-11-14_145339_ms3_eval_terms_jd,ms3_eval_terms_jd,,src/audio/eval/aligned/eval_terms_jd,base,True,,data@f8317e06,6529ad1e+dirty,5,0,0.174,0.6721,0.9111,0.7647,0.619,168.3

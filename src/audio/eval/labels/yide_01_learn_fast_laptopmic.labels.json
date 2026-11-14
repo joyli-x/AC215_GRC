@@ -1,0 +1,68 @@
+{
+  "clip": "yide_01_learn_fast_laptopmic",
+  "speaker": "yide",
+  "transcript": "When I joined the game theory project in my second year I have never written PyTorch. I had spent the summer on the theory uh contextual market equilibrium and then suddenly we need a real network to approximate it and I was the one who has to build it. I used three things here in about two weeks first a censor students senior student walked me through the training loop once though the data forward pass and compute the loss called backward function and then optimizer dot step um literally i didn't know where the stat went before that. second, he point me to an open source code base whose input looked like ours but whose output did did not. I traced every Tensor shape from input to output",
+  "fillers": [
+    {
+      "text": "uh",
+      "t": 13.97
+    },
+    {
+      "text": "um",
+      "t": 41.285
+    }
+  ],
+  "pauses": [
+    [
+      9.209,
+      11.363
+    ],
+    [
+      13.377,
+      13.97
+    ],
+    [
+      14.781,
+      15.172
+    ],
+    [
+      17.123,
+      17.607
+    ],
+    [
+      22.164,
+      22.633
+    ],
+    [
+      25.036,
+      27.315
+    ],
+    [
+      36.727,
+      37.274
+    ],
+    [
+      40.458,
+      41.285
+    ],
+    [
+      46.015,
+      47.591
+    ],
+    [
+      55.208,
+      56.02
+    ]
+  ],
+  "terms": [
+    "PyTorch",
+    "game theory",
+    "contextual market equilibrium",
+    "training loop",
+    "forward pass",
+    "optimizer",
+    "tensor",
+    "open source",
+    "code base"
+  ]
+}

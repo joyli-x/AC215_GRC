@@ -1,0 +1,811 @@
+{
+  "clip": "yide_02_surprising_result_room2",
+  "duration_s": 60.0,
+  "audio_offset_s": 0.0,
+  "segments": [
+    {
+      "start": 2.426,
+      "end": 6.587,
+      "text": " The problem is, uh, experiment whose results surprised the team.",
+      "words": [
+        {
+          "word": "The",
+          "start": 2.426,
+          "end": 2.586,
+          "score": 0.781
+        },
+        {
+          "word": "problem",
+          "start": 2.646,
+          "end": 3.106,
+          "score": 0.908
+        },
+        {
+          "word": "is,",
+          "start": 3.386,
+          "end": 3.526,
+          "score": 0.881
+        },
+        {
+          "word": "uh,",
+          "start": 4.146,
+          "end": 4.226,
+          "score": 0.417
+        },
+        {
+          "word": "experiment",
+          "start": 4.346,
+          "end": 4.907,
+          "score": 0.784
+        },
+        {
+          "word": "whose",
+          "start": 5.007,
+          "end": 5.227,
+          "score": 0.887
+        },
+        {
+          "word": "results",
+          "start": 5.287,
+          "end": 5.707,
+          "score": 0.883
+        },
+        {
+          "word": "surprised",
+          "start": 5.747,
+          "end": 6.127,
+          "score": 0.813
+        },
+        {
+          "word": "the",
+          "start": 6.147,
+          "end": 6.267,
+          "score": 0.296
+        },
+        {
+          "word": "team.",
+          "start": 6.287,
+          "end": 6.587,
+          "score": 0.889
+        }
+      ],
+      "avg_logprob": -0.23949627668024545
+    },
+    {
+      "start": 7.447,
+      "end": 13.729,
+      "text": "So, uh, the one that surprised us most was our market ethic net, the market equilibrium project.",
+      "words": [
+        {
+          "word": "So,",
+          "start": 7.447,
+          "end": 7.867,
+          "score": 0.998
+        },
+        {
+          "word": "uh,",
+          "start": 8.347,
+          "end": 8.467,
+          "score": 0.314
+        },
+        {
+          "word": "the",
+          "start": 8.507,
+          "end": 8.607,
+          "score": 0.993
+        },
+        {
+          "word": "one",
+          "start": 8.768,
+          "end": 8.868,
+          "score": 0.802
+        },
+        {
+          "word": "that",
+          "start": 8.908,
+          "end": 9.048,
+          "score": 0.728
+        },
+        {
+          "word": "surprised",
+          "start": 9.068,
+          "end": 9.468,
+          "score": 0.831
+        },
+        {
+          "word": "us",
+          "start": 9.528,
+          "end": 9.608,
+          "score": 0.6
+        },
+        {
+          "word": "most",
+          "start": 9.668,
+          "end": 9.988,
+          "score": 0.854
+        },
+        {
+          "word": "was",
+          "start": 10.108,
+          "end": 10.268,
+          "score": 0.982
+        },
+        {
+          "word": "our",
+          "start": 10.408,
+          "end": 10.508,
+          "score": 0.905
+        },
+        {
+          "word": "market",
+          "start": 10.588,
+          "end": 10.968,
+          "score": 0.909
+        },
+        {
+          "word": "ethic",
+          "start": 11.068,
+          "end": 11.328,
+          "score": 0.553
+        },
+        {
+          "word": "net,",
+          "start": 11.388,
+          "end": 11.688,
+          "score": 0.93
+        },
+        {
+          "word": "the",
+          "start": 12.128,
+          "end": 12.248,
+          "score": 0.911
+        },
+        {
+          "word": "market",
+          "start": 12.308,
+          "end": 12.648,
+          "score": 0.827
+        },
+        {
+          "word": "equilibrium",
+          "start": 12.668,
+          "end": 13.209,
+          "score": 0.738
+        },
+        {
+          "word": "project.",
+          "start": 13.249,
+          "end": 13.729,
+          "score": 0.996
+        }
+      ],
+      "avg_logprob": -0.23949627668024545
+    },
+    {
+      "start": 15.629,
+      "end": 23.131,
+      "text": "Every normal, not network trains with a learning rate around, uh, 1 E minus 3, or 1 E minus 4.",
+      "words": [
+        {
+          "word": "Every",
+          "start": 15.629,
+          "end": 15.829,
+          "score": 0.868
+        },
+        {
+          "word": "normal,",
+          "start": 15.889,
+          "end": 16.269,
+          "score": 0.793
+        },
+        {
+          "word": "not",
+          "start": 16.329,
+          "end": 16.529,
+          "score": 0.944
+        },
+        {
+          "word": "network",
+          "start": 16.589,
+          "end": 17.009,
+          "score": 0.823
+        },
+        {
+          "word": "trains",
+          "start": 17.09,
+          "end": 17.57,
+          "score": 0.845
+        },
+        {
+          "word": "with",
+          "start": 17.63,
+          "end": 17.83,
+          "score": 0.919
+        },
+        {
+          "word": "a",
+          "start": 17.95,
+          "end": 18.03,
+          "score": 0.708
+        },
+        {
+          "word": "learning",
+          "start": 18.07,
+          "end": 18.39,
+          "score": 0.846
+        },
+        {
+          "word": "rate",
+          "start": 18.43,
+          "end": 18.63,
+          "score": 0.921
+        },
+        {
+          "word": "around,",
+          "start": 18.67,
+          "end": 19.01,
+          "score": 0.83
+        },
+        {
+          "word": "uh,",
+          "start": 19.61,
+          "end": 19.73,
+          "score": 0.713
+        },
+        {
+          "word": "1",
+          "start": 20.05,
+          "end": 20.21,
+          "score": 0.498
+        },
+        {
+          "word": "E",
+          "start": 20.47,
+          "end": 20.59,
+          "score": 0.992
+        },
+        {
+          "word": "minus",
+          "start": 20.71,
+          "end": 21.03,
+          "score": 0.888
+        },
+        {
+          "word": "3,",
+          "start": 21.15,
+          "end": 21.391,
+          "score": 0.918
+        },
+        {
+          "word": "or",
+          "start": 21.611,
+          "end": 21.731,
+          "score": 0.833
+        },
+        {
+          "word": "1",
+          "start": 21.751,
+          "end": 21.771,
+          "score": 0.974
+        },
+        {
+          "word": "E",
+          "start": 22.311,
+          "end": 22.411,
+          "score": 0.951
+        },
+        {
+          "word": "minus",
+          "start": 22.471,
+          "end": 22.791,
+          "score": 0.765
+        },
+        {
+          "word": "4.",
+          "start": 22.831,
+          "end": 23.131,
+          "score": 0.776
+        }
+      ],
+      "avg_logprob": -0.23949627668024545
+    },
+    {
+      "start": 23.911,
+      "end": 27.932,
+      "text": "Our hours would not move at all at those values.",
+      "words": [
+        {
+          "word": "Our",
+          "start": 23.911,
+          "end": 24.071,
+          "score": 0.896
+        },
+        {
+          "word": "hours",
+          "start": 24.771,
+          "end": 25.251,
+          "score": 0.812
+        },
+        {
+          "word": "would",
+          "start": 25.472,
+          "end": 25.652,
+          "score": 0.861
+        },
+        {
+          "word": "not",
+          "start": 25.692,
+          "end": 25.892,
+          "score": 0.992
+        },
+        {
+          "word": "move",
+          "start": 25.992,
+          "end": 26.232,
+          "score": 0.933
+        },
+        {
+          "word": "at",
+          "start": 26.592,
+          "end": 26.652,
+          "score": 0.748
+        },
+        {
+          "word": "all",
+          "start": 26.832,
+          "end": 26.972,
+          "score": 0.891
+        },
+        {
+          "word": "at",
+          "start": 27.152,
+          "end": 27.252,
+          "score": 0.855
+        },
+        {
+          "word": "those",
+          "start": 27.272,
+          "end": 27.492,
+          "score": 0.875
+        },
+        {
+          "word": "values.",
+          "start": 27.532,
+          "end": 27.932,
+          "score": 0.882
+        }
+      ],
+      "avg_logprob": -0.23949627668024545
+    },
+    {
+      "start": 28.212,
+      "end": 31.233,
+      "text": "They only start learning at the learning rate of about 100.",
+      "words": [
+        {
+          "word": "They",
+          "start": 28.212,
+          "end": 28.352,
+          "score": 0.94
+        },
+        {
+          "word": "only",
+          "start": 28.412,
+          "end": 28.592,
+          "score": 0.785
+        },
+        {
+          "word": "start",
+          "start": 28.632,
+          "end": 28.912,
+          "score": 0.967
+        },
+        {
+          "word": "learning",
+          "start": 28.952,
+          "end": 29.232,
+          "score": 0.855
+        },
+        {
+          "word": "at",
+          "start": 29.352,
+          "end": 29.412,
+          "score": 0.878
+        },
+        {
+          "word": "the",
+          "start": 29.452,
+          "end": 29.572,
+          "score": 0.883
+        },
+        {
+          "word": "learning",
+          "start": 29.592,
+          "end": 29.833,
+          "score": 0.87
+        },
+        {
+          "word": "rate",
+          "start": 29.873,
+          "end": 30.053,
+          "score": 0.855
+        },
+        {
+          "word": "of",
+          "start": 30.213,
+          "end": 30.313,
+          "score": 0.966
+        },
+        {
+          "word": "about",
+          "start": 30.673,
+          "end": 30.973,
+          "score": 0.998
+        },
+        {
+          "word": "100.",
+          "start": 30.993,
+          "end": 31.233,
+          "score": 0.998
+        }
+      ],
+      "avg_logprob": -0.23949627668024545
+    },
+    {
+      "start": 32.971,
+      "end": 38.295,
+      "text": " Uh, turn to the power of two, and that was actually the fastest setting.",
+      "words": [
+        {
+          "word": "Uh,",
+          "start": 32.971,
+          "end": 33.132,
+          "score": 0.774
+        },
+        {
+          "word": "turn",
+          "start": 33.592,
+          "end": 33.832,
+          "score": 0.813
+        },
+        {
+          "word": "to",
+          "start": 33.872,
+          "end": 33.972,
+          "score": 0.882
+        },
+        {
+          "word": "the",
+          "start": 34.012,
+          "end": 34.092,
+          "score": 0.839
+        },
+        {
+          "word": "power",
+          "start": 34.112,
+          "end": 34.392,
+          "score": 0.801
+        },
+        {
+          "word": "of",
+          "start": 34.432,
+          "end": 34.513,
+          "score": 0.762
+        },
+        {
+          "word": "two,",
+          "start": 34.573,
+          "end": 34.893,
+          "score": 0.989
+        },
+        {
+          "word": "and",
+          "start": 35.553,
+          "end": 35.733,
+          "score": 0.693
+        },
+        {
+          "word": "that",
+          "start": 36.114,
+          "end": 36.294,
+          "score": 0.897
+        },
+        {
+          "word": "was",
+          "start": 36.354,
+          "end": 36.534,
+          "score": 0.719
+        },
+        {
+          "word": "actually",
+          "start": 36.654,
+          "end": 37.074,
+          "score": 0.821
+        },
+        {
+          "word": "the",
+          "start": 37.134,
+          "end": 37.255,
+          "score": 0.898
+        },
+        {
+          "word": "fastest",
+          "start": 37.335,
+          "end": 37.835,
+          "score": 0.917
+        },
+        {
+          "word": "setting.",
+          "start": 37.935,
+          "end": 38.295,
+          "score": 0.706
+        }
+      ],
+      "avg_logprob": -0.20401146228496844
+    },
+    {
+      "start": 41.578,
+      "end": 47.602,
+      "text": "Our first reaction was that it has to be a bug, so we checked three things before we report anything.",
+      "words": [
+        {
+          "word": "Our",
+          "start": 41.578,
+          "end": 41.698,
+          "score": 0.814
+        },
+        {
+          "word": "first",
+          "start": 41.778,
+          "end": 42.038,
+          "score": 0.851
+        },
+        {
+          "word": "reaction",
+          "start": 42.098,
+          "end": 42.638,
+          "score": 0.879
+        },
+        {
+          "word": "was",
+          "start": 42.698,
+          "end": 42.879,
+          "score": 0.871
+        },
+        {
+          "word": "that",
+          "start": 42.919,
+          "end": 43.179,
+          "score": 0.809
+        },
+        {
+          "word": "it",
+          "start": 43.279,
+          "end": 43.839,
+          "score": 0.884
+        },
+        {
+          "word": "has",
+          "start": 43.899,
+          "end": 44.059,
+          "score": 0.988
+        },
+        {
+          "word": "to",
+          "start": 44.099,
+          "end": 44.22,
+          "score": 0.812
+        },
+        {
+          "word": "be",
+          "start": 44.24,
+          "end": 44.38,
+          "score": 0.891
+        },
+        {
+          "word": "a",
+          "start": 44.42,
+          "end": 44.44,
+          "score": 0.989
+        },
+        {
+          "word": "bug,",
+          "start": 44.48,
+          "end": 44.76,
+          "score": 0.851
+        },
+        {
+          "word": "so",
+          "start": 44.84,
+          "end": 44.98,
+          "score": 1.0
+        },
+        {
+          "word": "we",
+          "start": 45.02,
+          "end": 45.14,
+          "score": 0.998
+        },
+        {
+          "word": "checked",
+          "start": 45.18,
+          "end": 45.46,
+          "score": 0.837
+        },
+        {
+          "word": "three",
+          "start": 45.521,
+          "end": 45.741,
+          "score": 0.788
+        },
+        {
+          "word": "things",
+          "start": 45.781,
+          "end": 46.021,
+          "score": 0.692
+        },
+        {
+          "word": "before",
+          "start": 46.101,
+          "end": 46.501,
+          "score": 0.857
+        },
+        {
+          "word": "we",
+          "start": 46.541,
+          "end": 46.681,
+          "score": 0.973
+        },
+        {
+          "word": "report",
+          "start": 46.741,
+          "end": 47.102,
+          "score": 0.859
+        },
+        {
+          "word": "anything.",
+          "start": 47.182,
+          "end": 47.602,
+          "score": 0.894
+        }
+      ],
+      "avg_logprob": -0.20401146228496844
+    },
+    {
+      "start": 48.122,
+      "end": 50.784,
+      "text": "First, we run and gradient check.",
+      "words": [
+        {
+          "word": "First,",
+          "start": 48.122,
+          "end": 48.463,
+          "score": 0.936
+        },
+        {
+          "word": "we",
+          "start": 48.743,
+          "end": 48.883,
+          "score": 0.912
+        },
+        {
+          "word": "run",
+          "start": 48.943,
+          "end": 49.223,
+          "score": 0.765
+        },
+        {
+          "word": "and",
+          "start": 49.303,
+          "end": 49.403,
+          "score": 0.751
+        },
+        {
+          "word": "gradient",
+          "start": 49.423,
+          "end": 49.824,
+          "score": 0.469
+        },
+        {
+          "word": "check.",
+          "start": 50.464,
+          "end": 50.784,
+          "score": 0.969
+        }
+      ],
+      "avg_logprob": -0.20401146228496844
+    },
+    {
+      "start": 51.325,
+      "end": 58.89,
+      "text": "We compare the back propagation, gradient with a finite difference, estimate our tiny batch,",
+      "words": [
+        {
+          "word": "We",
+          "start": 51.325,
+          "end": 51.445,
+          "score": 0.898
+        },
+        {
+          "word": "compare",
+          "start": 51.505,
+          "end": 52.025,
+          "score": 0.911
+        },
+        {
+          "word": "the",
+          "start": 52.065,
+          "end": 52.225,
+          "score": 0.754
+        },
+        {
+          "word": "back",
+          "start": 52.285,
+          "end": 52.506,
+          "score": 0.82
+        },
+        {
+          "word": "propagation,",
+          "start": 52.546,
+          "end": 53.246,
+          "score": 0.965
+        },
+        {
+          "word": "gradient",
+          "start": 53.606,
+          "end": 54.007,
+          "score": 0.629
+        },
+        {
+          "word": "with",
+          "start": 54.107,
+          "end": 54.307,
+          "score": 0.744
+        },
+        {
+          "word": "a",
+          "start": 54.647,
+          "end": 54.767,
+          "score": 0.957
+        },
+        {
+          "word": "finite",
+          "start": 54.927,
+          "end": 55.308,
+          "score": 0.883
+        },
+        {
+          "word": "difference,",
+          "start": 55.428,
+          "end": 55.968,
+          "score": 0.906
+        },
+        {
+          "word": "estimate",
+          "start": 56.749,
+          "end": 57.169,
+          "score": 0.655
+        },
+        {
+          "word": "our",
+          "start": 57.429,
+          "end": 57.549,
+          "score": 0.659
+        },
+        {
+          "word": "tiny",
+          "start": 57.709,
+          "end": 58.49,
+          "score": 0.878
+        },
+        {
+          "word": "batch,",
+          "start": 58.55,
+          "end": 58.89,
+          "score": 0.755
+        }
+      ],
+      "avg_logprob": -0.20401146228496844
+    }
+  ]
+}

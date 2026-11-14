@@ -225,3 +225,39 @@ def test_cost_reads_measured_runs():
     import cost_estimate as ce
     r = ce.load_run(EVAL_DIR / "aligned" / "base_prompt")
     assert r["model"] == "base" and 0 < r["s_per_audio_s"] < 1
+
+
+# ---------------------------------------------------------------- term extraction
+
+def test_extractor_finds_known_and_term_shaped_words():
+    import extract_terms as ex
+    text = ("We use PyTorch and XGBoost on GCP; k nearest neighbors and random-forest baselines; "
+            "SQL daily, some C++. Fluent in Python/R. Based in the US, PhD preferred, GPA 3.9.")
+    terms = ex.extract([text])
+    for t in ("PyTorch", "XGBoost", "GCP", "k-nearest neighbors", "random forest", "SQL", "C++", "Python", "R"):
+        assert t in terms, t
+    for t in ("US", "PhD", "GPA"):
+        assert t not in terms, t
+
+
+def test_extractor_ignores_urls_emails_and_lowercase_r():
+    import extract_terms as ex
+    terms = ex.extract(["See careers.example.com/jobs/123 or mail jobs@example.com. r is a letter; rare words."])
+    assert not any("." in t or "@" in t for t in terms) and "R" not in terms
+
+
+def test_extractor_drops_fragments_covered_by_longer_terms_and_ranks_by_frequency():
+    import extract_terms as ex
+    terms = ex.extract(["A/B test design. A/B test analysis. SQL. SQL. SQL."])
+    assert "A/B" not in terms and terms[0] == "SQL" and "A/B test" in terms
+    assert len(ex.extract(["SQL"] * 3 + [" ".join(f"Tool{i}X" for i in range(100))], max_terms=5)) == 5
+
+
+def test_real_job_description_gives_a_sensible_vocabulary(tmp_path):
+    import extract_terms as ex
+    jd = EVAL_DIR.parents[1] / "interview-rag" / "examples" / "airbnb_data_scientist_jd.txt"
+    out = tmp_path / "terms.txt"
+    ex.main(["--text", str(jd), "--out", str(out)])
+    terms = asr_dump.load_terms(out)                                # the file asr_dump will read
+    assert {"SQL", "Python", "causal inference", "LLM"} <= set(terms)
+    assert not any("airbnb.com" in t for t in terms)

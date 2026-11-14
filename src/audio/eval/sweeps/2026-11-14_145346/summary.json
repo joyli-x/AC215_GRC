@@ -1,0 +1,108 @@
+{
+  "objective": "mean_f1",
+  "grid": {
+    "pause_min_s": [
+      "0.2",
+      "0.25",
+      "0.3",
+      "0.35",
+      "0.4",
+      "0.5"
+    ],
+    "markers_require_context": [
+      "true",
+      "false"
+    ]
+  },
+  "n_clips": 5,
+  "speakers": [
+    "elizabeth",
+    "kefan",
+    "yide",
+    "zhuoying"
+  ],
+  "best_setting": {
+    "pause_min_s": 0.4,
+    "markers_require_context": true
+  },
+  "best_scores": {
+    "pause_precision": 0.8043,
+    "pause_recall": 0.8222,
+    "filler_precision": 0.7647,
+    "filler_recall": 0.619,
+    "pause_f1": 0.8132,
+    "filler_f1": 0.6842,
+    "mean_f1": 0.7487
+  },
+  "leave_one_speaker_out": [
+    {
+      "held_out": "elizabeth",
+      "chosen_setting": {
+        "pause_min_s": 0.4,
+        "markers_require_context": true
+      },
+      "mean_f1": 0.619,
+      "own_best": 0.6857,
+      "gap": 0.0667
+    },
+    {
+      "held_out": "kefan",
+      "chosen_setting": {
+        "pause_min_s": 0.5,
+        "markers_require_context": true
+      },
+      "mean_f1": 0.8187,
+      "own_best": 0.8991,
+      "gap": 0.0804
+    },
+    {
+      "held_out": "yide",
+      "chosen_setting": {
+        "pause_min_s": 0.3,
+        "markers_require_context": true
+      },
+      "mean_f1": 0.6476,
+      "own_best": 0.6981,
+      "gap": 0.0505
+    },
+    {
+      "held_out": "zhuoying",
+      "chosen_setting": {
+        "pause_min_s": 0.4,
+        "markers_require_context": true
+      },
+      "mean_f1": 0.697,
+      "own_best": 0.7949,
+      "gap": 0.0979
+    }
+  ],
+  "loso_agreement": "2 of 4 folds chose the overall best setting",
+  "data": {
+    "tool": "dvc",
+    "datasets": [
+      {
+        "dvc_file": "data.dvc",
+        "path": "data",
+        "md5": "f8317e067a0ad04ccda8fccad6e86176.dir",
+        "nfiles": "23",
+        "dvc_file_commit": "5308a92",
+        "dvc_file_uncommitted": false
+      }
+    ],
+    "labels_dir": "src/audio/eval/labels"
+  },
+  "environment": {
+    "python": "3.12.14",
+    "packages": {
+      "praat-parselmouth": "0.4.7",
+      "numpy": "2.5.4",
+      "pandas": "3.0.6",
+      "pydantic": "2.14.1",
+      "jsonschema": "4.26.0",
+      "jiwer": "4.0.0"
+    },
+    "git_commit": "6529ad1eda5abf3cda99de035f2e1a1d25486dbc",
+    "git_dirty": true
+  },
+  "aligned_dir": "eval/aligned/eval_base"
+}
