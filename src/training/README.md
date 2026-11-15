@@ -157,3 +157,32 @@ in `uv.lock`; the seed is in the config.
 
 **Multi-GPU:** not applicable. The models are small scikit-learn classifiers on a few thousand
 rows and train in seconds on one CPU machine (`n1-standard-4`).
+
+## Results (Vertex AI pipeline run `2b7da9b-20261113-231710`, 2026-11-13)
+
+Seven people's recordings; frames split by person (held-out test people: Elaine, Elizabeth); the
+rule is the fixed 12°/15° threshold. Metrics on the held-out people; "LOPO" is the leave-one-person-out
+cross-validated balanced accuracy (mean over people). Full numbers: `metrics.json` in each run folder
+under `gs://ac215-grc-ml/training/gaze/pipeline_runs/2b7da9b-20261113-231710/runs/`, and W&B
+`benzyl/grc-training` (`docs/evidence/ms3/training/wnb/run_comparisons.png`).
+
+| Model (config) | F1 | Precision | Recall | Balanced acc. | ROC AUC | LOPO balanced acc. |
+|---|---|---|---|---|---|---|
+| Rule 12°/15° (baseline) | 0.39 | 0.25 | 0.95 | 0.60 | — | 0.62 |
+| `gaze.yaml`: logistic regression on head/eye angles | 0.48 | 0.36 | 0.75 | 0.70 | 0.73 | 0.67 |
+| `gaze_blendshapes_balanced.yaml`: + eye blendshapes, class balancing | **0.55** | 0.41 | 0.86 | **0.77** | 0.83 | **0.73** |
+| `gaze_blendshapes_balanced_targets.yaml`: + per-person targets | 0.53 | 0.38 | 0.88 | 0.76 | 0.86 | 0.66 |
+
+**Promotion gate** (`configs/promotion.yaml`, decision in `gate/decision.json`, screenshot
+`docs/evidence/ms3/training/vertex_ai_gaze_promotion_gate_decision.png`): **no model promoted**.
+Every model beat the rule on frame-level metrics, but the gate judges what users would see, sustained
+look-away events, and there the models over-flag: at the held-out operating point the best model raised
+3.9 false "looked away" flags per minute of eye contact (limit 0.2; the plain-angles model 0.36), and
+an operating point that met the limit existed for only 1 of 7 people. The rule therefore stays in
+production. This is the gate working as designed: with a few people's data the classifier is a
+calibration, not a general gaze model.
+
+**Shadow mode: on.** The visual service on Cloud Run runs `gaze-blendshapes-balanced-20261113-213722`
+next to the rule (`/health` reports `shadow_model`), logs frame agreement and model-only events as
+stage `shadow`, and never shows the model's answer to users (`GAZE_RUNBOOK.md` section 5;
+`docs/evidence/ms3/logging_visual_shadow_mode.png`).
