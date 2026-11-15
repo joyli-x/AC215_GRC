@@ -1,0 +1,24 @@
+$ gcloud logging read ... jsonPayload.session_id="cloud_e2e_yide01" (one answer, all four services)
+2026-11-14T01:18:59.241814Z	api-service	upload	ok	2875
+2026-11-14T01:19:00.510976Z	visual	fetch	ok	1062
+2026-11-14T01:19:01.909526Z	audio-service	s0_prep	ok	2357
+2026-11-14T01:19:44.280058Z	visual	v1	ok	43359
+2026-11-14T01:20:02.871759Z	audio-service	s1_transcribe	ok	60961
+2026-11-14T01:20:02.874067Z	audio-service	s2_timing	ok	2
+2026-11-14T01:20:02.875424Z	audio-service	s4_fillers	ok	1
+2026-11-14T01:20:03.718161Z	audio-service	s3_prosody	ok	843
+2026-11-14T01:20:03.718440Z	audio-service	s5_confidence	ok	0
+2026-11-14T01:20:03.779800Z	audio-service	s6_assemble	ok	61
+2026-11-14T01:20:03.783305Z	audio-service	s6_write	ok	3
+2026-11-14T01:20:03.801085Z	api-service	audio	ok	64558
+2026-11-14T01:20:19.571605Z	visual	video_quality	ok	35293
+2026-11-14T01:20:20.369441Z	visual	v2	ok	798
+2026-11-14T01:20:20.746612Z	visual	v3	ok	377
+2026-11-14T01:20:20.762611Z	visual	v4	ok	16
+2026-11-14T01:20:21.399493Z	visual	shadow	ok	631
+2026-11-14T01:20:21.399511Z	visual	request	ok	81951
+2026-11-14T01:20:21.413749Z	api-service	visual	ok	82101
+2026-11-14T01:20:40.403502Z	interview-rag	evaluation	ok	18899
+2026-11-14T01:20:40.403857Z	interview-rag	request	ok	18901
+2026-11-14T01:20:40.418251Z	api-service	rag	ok	19003
+2026-11-14T01:20:40.885033Z	api-service	total	ok	104518

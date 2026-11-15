@@ -1,0 +1,865 @@
+{
+  "clip": "yide_01_learn_fast_laptopmic",
+  "duration_s": 60.0,
+  "audio_offset_s": 0.0,
+  "segments": [
+    {
+      "start": 2.788,
+      "end": 9.092,
+      "text": " When I joined the game series project in my second year, I have never written PyTorch.",
+      "words": [
+        {
+          "word": "When",
+          "start": 2.788,
+          "end": 2.948,
+          "score": 0.981
+        },
+        {
+          "word": "I",
+          "start": 3.048,
+          "end": 3.148,
+          "score": 0.802
+        },
+        {
+          "word": "joined",
+          "start": 3.208,
+          "end": 3.629,
+          "score": 0.695
+        },
+        {
+          "word": "the",
+          "start": 3.669,
+          "end": 3.829,
+          "score": 0.981
+        },
+        {
+          "word": "game",
+          "start": 3.949,
+          "end": 4.249,
+          "score": 0.993
+        },
+        {
+          "word": "series",
+          "start": 4.289,
+          "end": 4.709,
+          "score": 0.675
+        },
+        {
+          "word": "project",
+          "start": 4.769,
+          "end": 5.289,
+          "score": 0.915
+        },
+        {
+          "word": "in",
+          "start": 5.47,
+          "end": 5.55,
+          "score": 0.956
+        },
+        {
+          "word": "my",
+          "start": 5.59,
+          "end": 5.75,
+          "score": 0.814
+        },
+        {
+          "word": "second",
+          "start": 5.83,
+          "end": 6.21,
+          "score": 0.899
+        },
+        {
+          "word": "year,",
+          "start": 6.27,
+          "end": 6.61,
+          "score": 0.76
+        },
+        {
+          "word": "I",
+          "start": 7.151,
+          "end": 7.191,
+          "score": 1.0
+        },
+        {
+          "word": "have",
+          "start": 7.231,
+          "end": 7.371,
+          "score": 0.909
+        },
+        {
+          "word": "never",
+          "start": 7.451,
+          "end": 7.691,
+          "score": 0.917
+        },
+        {
+          "word": "written",
+          "start": 7.811,
+          "end": 8.211,
+          "score": 0.851
+        },
+        {
+          "word": "PyTorch.",
+          "start": 8.331,
+          "end": 9.092,
+          "score": 0.906
+        }
+      ],
+      "avg_logprob": -0.1546236921529301
+    },
+    {
+      "start": 11.493,
+      "end": 17.056,
+      "text": "I had spent the summer on the series, uh, contextual market equilibrium.",
+      "words": [
+        {
+          "word": "I",
+          "start": 11.493,
+          "end": 11.553,
+          "score": 0.986
+        },
+        {
+          "word": "had",
+          "start": 11.593,
+          "end": 11.733,
+          "score": 0.767
+        },
+        {
+          "word": "spent",
+          "start": 11.773,
+          "end": 12.053,
+          "score": 0.92
+        },
+        {
+          "word": "the",
+          "start": 12.073,
+          "end": 12.173,
+          "score": 0.808
+        },
+        {
+          "word": "summer",
+          "start": 12.213,
+          "end": 12.534,
+          "score": 0.863
+        },
+        {
+          "word": "on",
+          "start": 12.714,
+          "end": 12.774,
+          "score": 0.992
+        },
+        {
+          "word": "the",
+          "start": 12.814,
+          "end": 12.894,
+          "score": 0.989
+        },
+        {
+          "word": "series,",
+          "start": 12.934,
+          "end": 13.414,
+          "score": 0.713
+        },
+        {
+          "word": "uh,",
+          "start": 14.535,
+          "end": 14.655,
+          "score": 0.83
+        },
+        {
+          "word": "contextual",
+          "start": 15.215,
+          "end": 15.796,
+          "score": 0.7
+        },
+        {
+          "word": "market",
+          "start": 15.836,
+          "end": 16.216,
+          "score": 0.866
+        },
+        {
+          "word": "equilibrium.",
+          "start": 16.316,
+          "end": 17.056,
+          "score": 0.875
+        }
+      ],
+      "avg_logprob": -0.1546236921529301
+    },
+    {
+      "start": 17.737,
+      "end": 22.039,
+      "text": "And then suddenly, we need a real network to approximate it.",
+      "words": [
+        {
+          "word": "And",
+          "start": 17.737,
+          "end": 17.877,
+          "score": 0.967
+        },
+        {
+          "word": "then",
+          "start": 17.957,
+          "end": 18.257,
+          "score": 0.914
+        },
+        {
+          "word": "suddenly,",
+          "start": 18.357,
+          "end": 18.877,
+          "score": 0.939
+        },
+        {
+          "word": "we",
+          "start": 18.997,
+          "end": 19.258,
+          "score": 0.926
+        },
+        {
+          "word": "need",
+          "start": 19.418,
+          "end": 19.618,
+          "score": 0.994
+        },
+        {
+          "word": "a",
+          "start": 19.838,
+          "end": 19.878,
+          "score": 0.812
+        },
+        {
+          "word": "real",
+          "start": 19.998,
+          "end": 20.278,
+          "score": 0.845
+        },
+        {
+          "word": "network",
+          "start": 20.338,
+          "end": 20.798,
+          "score": 0.796
+        },
+        {
+          "word": "to",
+          "start": 20.839,
+          "end": 21.039,
+          "score": 0.848
+        },
+        {
+          "word": "approximate",
+          "start": 21.079,
+          "end": 21.819,
+          "score": 0.883
+        },
+        {
+          "word": "it.",
+          "start": 21.899,
+          "end": 22.039,
+          "score": 0.911
+        }
+      ],
+      "avg_logprob": -0.1546236921529301
+    },
+    {
+      "start": 22.74,
+      "end": 25.021,
+      "text": "And I was the one who has to build it.",
+      "words": [
+        {
+          "word": "And",
+          "start": 22.74,
+          "end": 22.84,
+          "score": 0.957
+        },
+        {
+          "word": "I",
+          "start": 22.86,
+          "end": 23.06,
+          "score": 0.897
+        },
+        {
+          "word": "was",
+          "start": 23.08,
+          "end": 23.28,
+          "score": 0.492
+        },
+        {
+          "word": "the",
+          "start": 23.32,
+          "end": 23.44,
+          "score": 0.895
+        },
+        {
+          "word": "one",
+          "start": 23.62,
+          "end": 23.76,
+          "score": 0.657
+        },
+        {
+          "word": "who",
+          "start": 23.84,
+          "end": 24.0,
+          "score": 0.836
+        },
+        {
+          "word": "has",
+          "start": 24.06,
+          "end": 24.26,
+          "score": 0.742
+        },
+        {
+          "word": "to",
+          "start": 24.421,
+          "end": 24.561,
+          "score": 0.961
+        },
+        {
+          "word": "build",
+          "start": 24.601,
+          "end": 24.881,
+          "score": 0.762
+        },
+        {
+          "word": "it.",
+          "start": 24.941,
+          "end": 25.021,
+          "score": 0.939
+        }
+      ],
+      "avg_logprob": -0.1546236921529301
+    },
+    {
+      "start": 27.361,
+      "end": 29.061,
+      "text": " I did three things in about two weeks.",
+      "words": [
+        {
+          "word": "I",
+          "start": 27.361,
+          "end": 27.441,
+          "score": 0.508
+        },
+        {
+          "word": "did",
+          "start": 27.461,
+          "end": 27.621,
+          "score": 0.412
+        },
+        {
+          "word": "three",
+          "start": 27.641,
+          "end": 27.821,
+          "score": 0.437
+        },
+        {
+          "word": "things",
+          "start": 27.861,
+          "end": 28.101,
+          "score": 0.503
+        },
+        {
+          "word": "in",
+          "start": 28.181,
+          "end": 28.281,
+          "score": 0.886
+        },
+        {
+          "word": "about",
+          "start": 28.321,
+          "end": 28.541,
+          "score": 0.923
+        },
+        {
+          "word": "two",
+          "start": 28.581,
+          "end": 28.761,
+          "score": 0.831
+        },
+        {
+          "word": "weeks.",
+          "start": 28.801,
+          "end": 29.061,
+          "score": 0.91
+        }
+      ],
+      "avg_logprob": -0.2585320340638811
+    },
+    {
+      "start": 29.261,
+      "end": 40.524,
+      "text": "First, a sensor, students, senior students want me through the training loop ones, though the data for a pass and compute the loss, call backward function and then optimize their dot steps.",
+      "words": [
+        {
+          "word": "First,",
+          "start": 29.261,
+          "end": 29.562,
+          "score": 0.747
+        },
+        {
+          "word": "a",
+          "start": 29.782,
+          "end": 29.822,
+          "score": 0.924
+        },
+        {
+          "word": "sensor,",
+          "start": 29.882,
+          "end": 30.462,
+          "score": 0.852
+        },
+        {
+          "word": "students,",
+          "start": 30.502,
+          "end": 31.002,
+          "score": 0.917
+        },
+        {
+          "word": "senior",
+          "start": 31.302,
+          "end": 31.662,
+          "score": 0.87
+        },
+        {
+          "word": "students",
+          "start": 31.682,
+          "end": 31.962,
+          "score": 0.356
+        },
+        {
+          "word": "want",
+          "start": 32.022,
+          "end": 32.222,
+          "score": 0.693
+        },
+        {
+          "word": "me",
+          "start": 32.242,
+          "end": 32.342,
+          "score": 0.89
+        },
+        {
+          "word": "through",
+          "start": 32.362,
+          "end": 32.702,
+          "score": 0.894
+        },
+        {
+          "word": "the",
+          "start": 32.782,
+          "end": 32.902,
+          "score": 0.982
+        },
+        {
+          "word": "training",
+          "start": 32.982,
+          "end": 33.282,
+          "score": 0.699
+        },
+        {
+          "word": "loop",
+          "start": 33.302,
+          "end": 33.523,
+          "score": 0.699
+        },
+        {
+          "word": "ones,",
+          "start": 33.663,
+          "end": 33.843,
+          "score": 0.859
+        },
+        {
+          "word": "though",
+          "start": 34.083,
+          "end": 34.263,
+          "score": 0.906
+        },
+        {
+          "word": "the",
+          "start": 34.283,
+          "end": 34.363,
+          "score": 0.971
+        },
+        {
+          "word": "data",
+          "start": 34.403,
+          "end": 34.763,
+          "score": 0.847
+        },
+        {
+          "word": "for",
+          "start": 34.923,
+          "end": 35.103,
+          "score": 0.854
+        },
+        {
+          "word": "a",
+          "start": 35.183,
+          "end": 35.243,
+          "score": 0.564
+        },
+        {
+          "word": "pass",
+          "start": 35.283,
+          "end": 35.563,
+          "score": 0.962
+        },
+        {
+          "word": "and",
+          "start": 35.583,
+          "end": 35.683,
+          "score": 0.658
+        },
+        {
+          "word": "compute",
+          "start": 35.703,
+          "end": 36.003,
+          "score": 0.911
+        },
+        {
+          "word": "the",
+          "start": 36.023,
+          "end": 36.123,
+          "score": 0.838
+        },
+        {
+          "word": "loss,",
+          "start": 36.163,
+          "end": 36.583,
+          "score": 0.902
+        },
+        {
+          "word": "call",
+          "start": 37.303,
+          "end": 37.664,
+          "score": 0.936
+        },
+        {
+          "word": "backward",
+          "start": 37.724,
+          "end": 38.124,
+          "score": 0.851
+        },
+        {
+          "word": "function",
+          "start": 38.164,
+          "end": 38.544,
+          "score": 0.696
+        },
+        {
+          "word": "and",
+          "start": 38.684,
+          "end": 38.804,
+          "score": 0.871
+        },
+        {
+          "word": "then",
+          "start": 38.884,
+          "end": 39.024,
+          "score": 0.836
+        },
+        {
+          "word": "optimize",
+          "start": 39.184,
+          "end": 39.524,
+          "score": 0.623
+        },
+        {
+          "word": "their",
+          "start": 39.584,
+          "end": 39.764,
+          "score": 0.716
+        },
+        {
+          "word": "dot",
+          "start": 39.804,
+          "end": 40.084,
+          "score": 0.821
+        },
+        {
+          "word": "steps.",
+          "start": 40.104,
+          "end": 40.524,
+          "score": 0.806
+        }
+      ],
+      "avg_logprob": -0.2585320340638811
+    },
+    {
+      "start": 41.484,
+      "end": 45.946,
+      "text": "Umm, literally, I didn't know where the step went before that.",
+      "words": [
+        {
+          "word": "Umm,",
+          "start": 41.484,
+          "end": 41.905,
+          "score": 0.869
+        },
+        {
+          "word": "literally,",
+          "start": 42.325,
+          "end": 42.885,
+          "score": 0.829
+        },
+        {
+          "word": "I",
+          "start": 43.065,
+          "end": 43.125,
+          "score": 0.905
+        },
+        {
+          "word": "didn't",
+          "start": 43.185,
+          "end": 43.485,
+          "score": 0.87
+        },
+        {
+          "word": "know",
+          "start": 43.565,
+          "end": 43.785,
+          "score": 0.869
+        },
+        {
+          "word": "where",
+          "start": 43.905,
+          "end": 44.205,
+          "score": 0.889
+        },
+        {
+          "word": "the",
+          "start": 44.265,
+          "end": 44.405,
+          "score": 0.99
+        },
+        {
+          "word": "step",
+          "start": 44.465,
+          "end": 44.805,
+          "score": 0.948
+        },
+        {
+          "word": "went",
+          "start": 44.945,
+          "end": 45.145,
+          "score": 0.728
+        },
+        {
+          "word": "before",
+          "start": 45.225,
+          "end": 45.626,
+          "score": 0.939
+        },
+        {
+          "word": "that.",
+          "start": 45.686,
+          "end": 45.946,
+          "score": 0.941
+        }
+      ],
+      "avg_logprob": -0.2585320340638811
+    },
+    {
+      "start": 47.586,
+      "end": 55.008,
+      "text": "Second, he pointed me to an open source code base whose input looked like ours, but whose output did, did not.",
+      "words": [
+        {
+          "word": "Second,",
+          "start": 47.586,
+          "end": 47.926,
+          "score": 0.902
+        },
+        {
+          "word": "he",
+          "start": 48.086,
+          "end": 48.186,
+          "score": 0.861
+        },
+        {
+          "word": "pointed",
+          "start": 48.246,
+          "end": 48.526,
+          "score": 0.694
+        },
+        {
+          "word": "me",
+          "start": 48.566,
+          "end": 48.826,
+          "score": 0.994
+        },
+        {
+          "word": "to",
+          "start": 48.946,
+          "end": 49.286,
+          "score": 0.883
+        },
+        {
+          "word": "an",
+          "start": 49.466,
+          "end": 49.546,
+          "score": 0.818
+        },
+        {
+          "word": "open",
+          "start": 49.667,
+          "end": 49.907,
+          "score": 0.837
+        },
+        {
+          "word": "source",
+          "start": 49.967,
+          "end": 50.307,
+          "score": 0.858
+        },
+        {
+          "word": "code",
+          "start": 50.387,
+          "end": 50.607,
+          "score": 0.551
+        },
+        {
+          "word": "base",
+          "start": 50.627,
+          "end": 50.887,
+          "score": 0.702
+        },
+        {
+          "word": "whose",
+          "start": 50.967,
+          "end": 51.187,
+          "score": 0.919
+        },
+        {
+          "word": "input",
+          "start": 51.287,
+          "end": 51.627,
+          "score": 0.887
+        },
+        {
+          "word": "looked",
+          "start": 51.667,
+          "end": 51.907,
+          "score": 0.686
+        },
+        {
+          "word": "like",
+          "start": 51.967,
+          "end": 52.207,
+          "score": 0.876
+        },
+        {
+          "word": "ours,",
+          "start": 52.427,
+          "end": 52.747,
+          "score": 0.836
+        },
+        {
+          "word": "but",
+          "start": 52.907,
+          "end": 53.147,
+          "score": 0.86
+        },
+        {
+          "word": "whose",
+          "start": 53.447,
+          "end": 53.627,
+          "score": 0.855
+        },
+        {
+          "word": "output",
+          "start": 53.748,
+          "end": 54.048,
+          "score": 0.622
+        },
+        {
+          "word": "did,",
+          "start": 54.188,
+          "end": 54.388,
+          "score": 0.709
+        },
+        {
+          "word": "did",
+          "start": 54.528,
+          "end": 54.708,
+          "score": 0.891
+        },
+        {
+          "word": "not.",
+          "start": 54.748,
+          "end": 55.008,
+          "score": 0.976
+        }
+      ],
+      "avg_logprob": -0.2585320340638811
+    },
+    {
+      "start": 56.149,
+      "end": 59.911,
+      "text": " I trace every tensor shape from input to output on",
+      "words": [
+        {
+          "word": "I",
+          "start": 56.149,
+          "end": 56.229,
+          "score": 0.992
+        },
+        {
+          "word": "trace",
+          "start": 56.31,
+          "end": 56.612,
+          "score": 0.831
+        },
+        {
+          "word": "every",
+          "start": 56.773,
+          "end": 56.994,
+          "score": 0.898
+        },
+        {
+          "word": "tensor",
+          "start": 57.215,
+          "end": 57.738,
+          "score": 0.786
+        },
+        {
+          "word": "shape",
+          "start": 57.798,
+          "end": 58.08,
+          "score": 0.989
+        },
+        {
+          "word": "from",
+          "start": 58.221,
+          "end": 58.442,
+          "score": 0.866
+        },
+        {
+          "word": "input",
+          "start": 58.462,
+          "end": 59.046,
+          "score": 0.621
+        },
+        {
+          "word": "to",
+          "start": 59.106,
+          "end": 59.207,
+          "score": 0.824
+        },
+        {
+          "word": "output",
+          "start": 59.327,
+          "end": 59.709,
+          "score": 0.623
+        },
+        {
+          "word": "on",
+          "start": 59.87,
+          "end": 59.911,
+          "score": 0.54
+        }
+      ],
+      "avg_logprob": -0.2787342125719244
+    }
+  ]
+}

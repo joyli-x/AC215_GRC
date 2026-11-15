@@ -1,0 +1,81 @@
+{
+  "created_utc": "2026-11-14T19:31:29+00:00",
+  "asr": {
+    "model": "base",
+    "align_model": "WAV2VEC2_ASR_BASE_960H",
+    "device": "cpu",
+    "compute_type": "int8",
+    "batch_size": 8,
+    "language": "en",
+    "initial_prompt": "Terms: k-nearest neighbors, random forest, linear regression, logistic regression, gradient boosting, XGBoost, neural network, PyTorch, TensorFlow, scikit-learn, A/B test, hypothesis testing, p-value, regression analysis, feature engineering, SQL, PostgreSQL, pandas, NumPy, Spark, Docker, Kubernetes, API, cloud, pipeline, machine learning, deep learning, natural language processing, computer vision, MLOps. Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, yeah.",
+    "context_terms": [
+      "k-nearest neighbors",
+      "random forest",
+      "linear regression",
+      "logistic regression",
+      "gradient boosting",
+      "XGBoost",
+      "neural network",
+      "PyTorch",
+      "TensorFlow",
+      "scikit-learn",
+      "A/B test",
+      "hypothesis testing",
+      "p-value",
+      "regression analysis",
+      "feature engineering",
+      "SQL",
+      "PostgreSQL",
+      "pandas",
+      "NumPy",
+      "Spark",
+      "Docker",
+      "Kubernetes",
+      "API",
+      "cloud",
+      "pipeline",
+      "machine learning",
+      "deep learning",
+      "natural language processing",
+      "computer vision",
+      "MLOps"
+    ],
+    "context_terms_file": "eval/context_terms_ds.txt"
+  },
+  "versions": {
+    "python": "3.12.14",
+    "whisperx": "3.8.6",
+    "faster-whisper": "1.2.1",
+    "ctranslate2": "4.8.3",
+    "torch": "2.8.0",
+    "transformers": "4.57.6"
+  },
+  "peak_memory_mb": 2154.0,
+  "clips": {
+    "long_pause": {
+      "runtime_s": 2.32,
+      "audio_offset_s": 0.0,
+      "duration_s": 26.538938
+    },
+    "umms": {
+      "runtime_s": 1.11,
+      "audio_offset_s": 0.0,
+      "duration_s": 14.250688
+    },
+    "yide_01_learn_fast_laptopmic": {
+      "runtime_s": 4.68,
+      "audio_offset_s": 0.0,
+      "duration_s": 60.0
+    },
+    "yide_02_surprising_result_room2": {
+      "runtime_s": 4.69,
+      "audio_offset_s": 0.0,
+      "duration_s": 60.0
+    },
+    "zhuoying_clip_1": {
+      "runtime_s": 2.57,
+      "audio_offset_s": 0.0,
+      "duration_s": 37.0
+    }
+  }
+}

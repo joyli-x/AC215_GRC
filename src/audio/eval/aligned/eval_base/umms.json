@@ -1,0 +1,111 @@
+{
+  "clip": "umms",
+  "duration_s": 14.250688,
+  "audio_offset_s": 0.0,
+  "segments": [
+    {
+      "start": 0.457,
+      "end": 13.77,
+      "text": " Um, my favorite class is, um, Machine Learning Operations because, um, Poblos is my favorite professor.",
+      "words": [
+        {
+          "word": "Um,",
+          "start": 0.457,
+          "end": 0.617,
+          "score": 0.908
+        },
+        {
+          "word": "my",
+          "start": 0.938,
+          "end": 1.098,
+          "score": 0.984
+        },
+        {
+          "word": "favorite",
+          "start": 1.158,
+          "end": 1.498,
+          "score": 0.866
+        },
+        {
+          "word": "class",
+          "start": 1.558,
+          "end": 2.759,
+          "score": 0.863
+        },
+        {
+          "word": "is,",
+          "start": 3.48,
+          "end": 3.74,
+          "score": 0.876
+        },
+        {
+          "word": "um,",
+          "start": 3.76,
+          "end": 3.82,
+          "score": 0.333
+        },
+        {
+          "word": "Machine",
+          "start": 8.024,
+          "end": 8.405,
+          "score": 0.849
+        },
+        {
+          "word": "Learning",
+          "start": 8.425,
+          "end": 8.705,
+          "score": 0.772
+        },
+        {
+          "word": "Operations",
+          "start": 8.785,
+          "end": 9.626,
+          "score": 0.776
+        },
+        {
+          "word": "because,",
+          "start": 9.866,
+          "end": 10.587,
+          "score": 0.821
+        },
+        {
+          "word": "um,",
+          "start": 11.147,
+          "end": 11.348,
+          "score": 0.773
+        },
+        {
+          "word": "Poblos",
+          "start": 11.928,
+          "end": 12.389,
+          "score": 0.768
+        },
+        {
+          "word": "is",
+          "start": 12.449,
+          "end": 12.549,
+          "score": 0.751
+        },
+        {
+          "word": "my",
+          "start": 12.589,
+          "end": 12.749,
+          "score": 0.853
+        },
+        {
+          "word": "favorite",
+          "start": 12.829,
+          "end": 13.209,
+          "score": 0.827
+        },
+        {
+          "word": "professor.",
+          "start": 13.229,
+          "end": 13.77,
+          "score": 0.867
+        }
+      ],
+      "avg_logprob": -0.29563911437988283
+    }
+  ]
+}

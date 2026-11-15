@@ -1,0 +1,48 @@
+{
+  "clip": "zhuoying_clip_1",
+  "speaker": "zhuoying",
+  "transcript": "At ByteDance I work on video editing where one challenge was the lack of training data for action changes um the goal was to change an action while preserving the person's identity and unrelated motion. I redesign a classifier free guidance and build a synthetic data pipeline to generate paired examples. uh this work supported training for data scarce editing task. he told me treat data reconstruction as part of solving the modeling problem.",
+  "fillers": [
+    {
+      "text": "um",
+      "t": 9.597
+    },
+    {
+      "text": "uh",
+      "t": 24.304
+    }
+  ],
+  "pauses": [
+    [
+      4.755,
+      5.063
+    ],
+    [
+      8.913,
+      9.597
+    ],
+    [
+      16.094,
+      17.249
+    ],
+    [
+      23.515,
+      24.304
+    ],
+    [
+      28.347,
+      29.021
+    ],
+    [
+      32.534,
+      32.842
+    ]
+  ],
+  "terms": [
+    "video editing",
+    "training data",
+    "classifier free guidance",
+    "synthetic data pipeline",
+    "paired examples"
+  ]
+}

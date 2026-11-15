@@ -1,0 +1,1049 @@
+{
+  "schema_version": "1.0.0",
+  "session_id": "yide_02_surprising_result_room2",
+  "duration_s": 60.0,
+  "transcript": "The problem is, uh, experiment whose results surprised the team. So, uh, the one that surprised us most was our market ethic net, the market equilibrium project. Every normal, not network trains with a learning rate around, uh, 1 e minus 3 or 1 e minus 4. Our, ours would not move at all at those values. They only start learning at the learning rate of about 100. Uh, 10 to the power of 2, and that was actually the fastest setting. Our first reaction was that it has to be a bug, so we checked three things before we report anything. First, we run and gradient check. We compare the back propagation, gradient with a finite difference, estimate our tiny batch,",
+  "words": [
+    {
+      "word": "The",
+      "start": 2.426,
+      "end": 2.586,
+      "score": 0.781,
+      "interpolated": false
+    },
+    {
+      "word": "problem",
+      "start": 2.646,
+      "end": 3.106,
+      "score": 0.908,
+      "interpolated": false
+    },
+    {
+      "word": "is,",
+      "start": 3.386,
+      "end": 3.526,
+      "score": 0.881,
+      "interpolated": false
+    },
+    {
+      "word": "uh,",
+      "start": 4.146,
+      "end": 4.226,
+      "score": 0.417,
+      "interpolated": false
+    },
+    {
+      "word": "experiment",
+      "start": 4.346,
+      "end": 4.907,
+      "score": 0.784,
+      "interpolated": false
+    },
+    {
+      "word": "whose",
+      "start": 5.007,
+      "end": 5.227,
+      "score": 0.887,
+      "interpolated": false
+    },
+    {
+      "word": "results",
+      "start": 5.287,
+      "end": 5.707,
+      "score": 0.883,
+      "interpolated": false
+    },
+    {
+      "word": "surprised",
+      "start": 5.747,
+      "end": 6.127,
+      "score": 0.813,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 6.147,
+      "end": 6.267,
+      "score": 0.296,
+      "interpolated": false
+    },
+    {
+      "word": "team.",
+      "start": 6.287,
+      "end": 6.587,
+      "score": 0.889,
+      "interpolated": false
+    },
+    {
+      "word": "So,",
+      "start": 7.447,
+      "end": 7.867,
+      "score": 0.998,
+      "interpolated": false
+    },
+    {
+      "word": "uh,",
+      "start": 8.347,
+      "end": 8.467,
+      "score": 0.314,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 8.507,
+      "end": 8.607,
+      "score": 0.993,
+      "interpolated": false
+    },
+    {
+      "word": "one",
+      "start": 8.768,
+      "end": 8.868,
+      "score": 0.802,
+      "interpolated": false
+    },
+    {
+      "word": "that",
+      "start": 8.908,
+      "end": 9.048,
+      "score": 0.728,
+      "interpolated": false
+    },
+    {
+      "word": "surprised",
+      "start": 9.068,
+      "end": 9.468,
+      "score": 0.831,
+      "interpolated": false
+    },
+    {
+      "word": "us",
+      "start": 9.528,
+      "end": 9.608,
+      "score": 0.6,
+      "interpolated": false
+    },
+    {
+      "word": "most",
+      "start": 9.668,
+      "end": 9.988,
+      "score": 0.854,
+      "interpolated": false
+    },
+    {
+      "word": "was",
+      "start": 10.108,
+      "end": 10.268,
+      "score": 0.982,
+      "interpolated": false
+    },
+    {
+      "word": "our",
+      "start": 10.408,
+      "end": 10.508,
+      "score": 0.905,
+      "interpolated": false
+    },
+    {
+      "word": "market",
+      "start": 10.588,
+      "end": 10.968,
+      "score": 0.909,
+      "interpolated": false
+    },
+    {
+      "word": "ethic",
+      "start": 11.068,
+      "end": 11.328,
+      "score": 0.553,
+      "interpolated": false
+    },
+    {
+      "word": "net,",
+      "start": 11.388,
+      "end": 11.688,
+      "score": 0.93,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 12.128,
+      "end": 12.248,
+      "score": 0.911,
+      "interpolated": false
+    },
+    {
+      "word": "market",
+      "start": 12.308,
+      "end": 12.648,
+      "score": 0.827,
+      "interpolated": false
+    },
+    {
+      "word": "equilibrium",
+      "start": 12.668,
+      "end": 13.209,
+      "score": 0.738,
+      "interpolated": false
+    },
+    {
+      "word": "project.",
+      "start": 13.249,
+      "end": 13.729,
+      "score": 0.996,
+      "interpolated": false
+    },
+    {
+      "word": "Every",
+      "start": 15.629,
+      "end": 15.829,
+      "score": 0.868,
+      "interpolated": false
+    },
+    {
+      "word": "normal,",
+      "start": 15.889,
+      "end": 16.269,
+      "score": 0.793,
+      "interpolated": false
+    },
+    {
+      "word": "not",
+      "start": 16.329,
+      "end": 16.529,
+      "score": 0.944,
+      "interpolated": false
+    },
+    {
+      "word": "network",
+      "start": 16.589,
+      "end": 17.009,
+      "score": 0.823,
+      "interpolated": false
+    },
+    {
+      "word": "trains",
+      "start": 17.09,
+      "end": 17.57,
+      "score": 0.845,
+      "interpolated": false
+    },
+    {
+      "word": "with",
+      "start": 17.63,
+      "end": 17.83,
+      "score": 0.919,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 17.95,
+      "end": 18.03,
+      "score": 0.708,
+      "interpolated": false
+    },
+    {
+      "word": "learning",
+      "start": 18.07,
+      "end": 18.39,
+      "score": 0.846,
+      "interpolated": false
+    },
+    {
+      "word": "rate",
+      "start": 18.43,
+      "end": 18.63,
+      "score": 0.921,
+      "interpolated": false
+    },
+    {
+      "word": "around,",
+      "start": 18.67,
+      "end": 19.01,
+      "score": 0.83,
+      "interpolated": false
+    },
+    {
+      "word": "uh,",
+      "start": 19.61,
+      "end": 19.73,
+      "score": 0.713,
+      "interpolated": false
+    },
+    {
+      "word": "1",
+      "start": 20.05,
+      "end": 20.21,
+      "score": 0.498,
+      "interpolated": false
+    },
+    {
+      "word": "e",
+      "start": 20.47,
+      "end": 20.59,
+      "score": 0.992,
+      "interpolated": false
+    },
+    {
+      "word": "minus",
+      "start": 20.71,
+      "end": 21.03,
+      "score": 0.888,
+      "interpolated": false
+    },
+    {
+      "word": "3",
+      "start": 21.291,
+      "end": 21.391,
+      "score": 0.855,
+      "interpolated": false
+    },
+    {
+      "word": "or",
+      "start": 21.611,
+      "end": 21.731,
+      "score": 0.833,
+      "interpolated": false
+    },
+    {
+      "word": "1",
+      "start": 21.751,
+      "end": 21.771,
+      "score": 0.974,
+      "interpolated": false
+    },
+    {
+      "word": "e",
+      "start": 22.311,
+      "end": 22.411,
+      "score": 0.951,
+      "interpolated": false
+    },
+    {
+      "word": "minus",
+      "start": 22.471,
+      "end": 22.791,
+      "score": 0.765,
+      "interpolated": false
+    },
+    {
+      "word": "4.",
+      "start": 22.831,
+      "end": 23.131,
+      "score": 0.776,
+      "interpolated": false
+    },
+    {
+      "word": "Our,",
+      "start": 23.911,
+      "end": 24.071,
+      "score": 0.976,
+      "interpolated": false
+    },
+    {
+      "word": "ours",
+      "start": 24.891,
+      "end": 25.251,
+      "score": 0.807,
+      "interpolated": false
+    },
+    {
+      "word": "would",
+      "start": 25.472,
+      "end": 25.652,
+      "score": 0.861,
+      "interpolated": false
+    },
+    {
+      "word": "not",
+      "start": 25.692,
+      "end": 25.892,
+      "score": 0.992,
+      "interpolated": false
+    },
+    {
+      "word": "move",
+      "start": 25.992,
+      "end": 26.232,
+      "score": 0.933,
+      "interpolated": false
+    },
+    {
+      "word": "at",
+      "start": 26.592,
+      "end": 26.652,
+      "score": 0.748,
+      "interpolated": false
+    },
+    {
+      "word": "all",
+      "start": 26.832,
+      "end": 26.972,
+      "score": 0.891,
+      "interpolated": false
+    },
+    {
+      "word": "at",
+      "start": 27.152,
+      "end": 27.252,
+      "score": 0.855,
+      "interpolated": false
+    },
+    {
+      "word": "those",
+      "start": 27.272,
+      "end": 27.492,
+      "score": 0.875,
+      "interpolated": false
+    },
+    {
+      "word": "values.",
+      "start": 27.532,
+      "end": 27.932,
+      "score": 0.882,
+      "interpolated": false
+    },
+    {
+      "word": "They",
+      "start": 28.212,
+      "end": 28.352,
+      "score": 0.94,
+      "interpolated": false
+    },
+    {
+      "word": "only",
+      "start": 28.412,
+      "end": 28.592,
+      "score": 0.785,
+      "interpolated": false
+    },
+    {
+      "word": "start",
+      "start": 28.632,
+      "end": 28.912,
+      "score": 0.967,
+      "interpolated": false
+    },
+    {
+      "word": "learning",
+      "start": 28.952,
+      "end": 29.232,
+      "score": 0.855,
+      "interpolated": false
+    },
+    {
+      "word": "at",
+      "start": 29.352,
+      "end": 29.412,
+      "score": 0.878,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 29.452,
+      "end": 29.572,
+      "score": 0.883,
+      "interpolated": false
+    },
+    {
+      "word": "learning",
+      "start": 29.592,
+      "end": 29.833,
+      "score": 0.87,
+      "interpolated": false
+    },
+    {
+      "word": "rate",
+      "start": 29.873,
+      "end": 30.053,
+      "score": 0.855,
+      "interpolated": false
+    },
+    {
+      "word": "of",
+      "start": 30.213,
+      "end": 30.313,
+      "score": 0.966,
+      "interpolated": false
+    },
+    {
+      "word": "about",
+      "start": 30.673,
+      "end": 30.973,
+      "score": 0.998,
+      "interpolated": false
+    },
+    {
+      "word": "100.",
+      "start": 30.993,
+      "end": 31.233,
+      "score": 0.998,
+      "interpolated": false
+    },
+    {
+      "word": "Uh,",
+      "start": 32.971,
+      "end": 33.132,
+      "score": 0.774,
+      "interpolated": false
+    },
+    {
+      "word": "10",
+      "start": 33.592,
+      "end": 33.832,
+      "score": 0.747,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 33.872,
+      "end": 33.972,
+      "score": 0.882,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 34.012,
+      "end": 34.092,
+      "score": 0.839,
+      "interpolated": false
+    },
+    {
+      "word": "power",
+      "start": 34.112,
+      "end": 34.392,
+      "score": 0.801,
+      "interpolated": false
+    },
+    {
+      "word": "of",
+      "start": 34.432,
+      "end": 34.513,
+      "score": 0.762,
+      "interpolated": false
+    },
+    {
+      "word": "2,",
+      "start": 34.573,
+      "end": 34.873,
+      "score": 0.94,
+      "interpolated": false
+    },
+    {
+      "word": "and",
+      "start": 35.553,
+      "end": 35.733,
+      "score": 0.693,
+      "interpolated": false
+    },
+    {
+      "word": "that",
+      "start": 36.114,
+      "end": 36.294,
+      "score": 0.897,
+      "interpolated": false
+    },
+    {
+      "word": "was",
+      "start": 36.354,
+      "end": 36.534,
+      "score": 0.719,
+      "interpolated": false
+    },
+    {
+      "word": "actually",
+      "start": 36.654,
+      "end": 37.074,
+      "score": 0.821,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 37.134,
+      "end": 37.255,
+      "score": 0.898,
+      "interpolated": false
+    },
+    {
+      "word": "fastest",
+      "start": 37.335,
+      "end": 37.835,
+      "score": 0.917,
+      "interpolated": false
+    },
+    {
+      "word": "setting.",
+      "start": 37.935,
+      "end": 38.295,
+      "score": 0.706,
+      "interpolated": false
+    },
+    {
+      "word": "Our",
+      "start": 41.578,
+      "end": 41.698,
+      "score": 0.814,
+      "interpolated": false
+    },
+    {
+      "word": "first",
+      "start": 41.778,
+      "end": 42.038,
+      "score": 0.851,
+      "interpolated": false
+    },
+    {
+      "word": "reaction",
+      "start": 42.098,
+      "end": 42.638,
+      "score": 0.879,
+      "interpolated": false
+    },
+    {
+      "word": "was",
+      "start": 42.698,
+      "end": 42.879,
+      "score": 0.871,
+      "interpolated": false
+    },
+    {
+      "word": "that",
+      "start": 42.919,
+      "end": 43.179,
+      "score": 0.809,
+      "interpolated": false
+    },
+    {
+      "word": "it",
+      "start": 43.279,
+      "end": 43.839,
+      "score": 0.884,
+      "interpolated": false
+    },
+    {
+      "word": "has",
+      "start": 43.899,
+      "end": 44.059,
+      "score": 0.988,
+      "interpolated": false
+    },
+    {
+      "word": "to",
+      "start": 44.099,
+      "end": 44.22,
+      "score": 0.812,
+      "interpolated": false
+    },
+    {
+      "word": "be",
+      "start": 44.24,
+      "end": 44.38,
+      "score": 0.891,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 44.42,
+      "end": 44.44,
+      "score": 0.989,
+      "interpolated": false
+    },
+    {
+      "word": "bug,",
+      "start": 44.48,
+      "end": 44.76,
+      "score": 0.851,
+      "interpolated": false
+    },
+    {
+      "word": "so",
+      "start": 44.84,
+      "end": 44.98,
+      "score": 1.0,
+      "interpolated": false
+    },
+    {
+      "word": "we",
+      "start": 45.02,
+      "end": 45.14,
+      "score": 0.998,
+      "interpolated": false
+    },
+    {
+      "word": "checked",
+      "start": 45.18,
+      "end": 45.46,
+      "score": 0.837,
+      "interpolated": false
+    },
+    {
+      "word": "three",
+      "start": 45.521,
+      "end": 45.741,
+      "score": 0.788,
+      "interpolated": false
+    },
+    {
+      "word": "things",
+      "start": 45.781,
+      "end": 46.021,
+      "score": 0.692,
+      "interpolated": false
+    },
+    {
+      "word": "before",
+      "start": 46.101,
+      "end": 46.501,
+      "score": 0.857,
+      "interpolated": false
+    },
+    {
+      "word": "we",
+      "start": 46.541,
+      "end": 46.681,
+      "score": 0.973,
+      "interpolated": false
+    },
+    {
+      "word": "report",
+      "start": 46.741,
+      "end": 47.102,
+      "score": 0.859,
+      "interpolated": false
+    },
+    {
+      "word": "anything.",
+      "start": 47.182,
+      "end": 47.602,
+      "score": 0.894,
+      "interpolated": false
+    },
+    {
+      "word": "First,",
+      "start": 48.122,
+      "end": 48.463,
+      "score": 0.936,
+      "interpolated": false
+    },
+    {
+      "word": "we",
+      "start": 48.743,
+      "end": 48.883,
+      "score": 0.912,
+      "interpolated": false
+    },
+    {
+      "word": "run",
+      "start": 48.943,
+      "end": 49.223,
+      "score": 0.765,
+      "interpolated": false
+    },
+    {
+      "word": "and",
+      "start": 49.303,
+      "end": 49.403,
+      "score": 0.751,
+      "interpolated": false
+    },
+    {
+      "word": "gradient",
+      "start": 49.423,
+      "end": 49.824,
+      "score": 0.469,
+      "interpolated": false
+    },
+    {
+      "word": "check.",
+      "start": 50.464,
+      "end": 50.784,
+      "score": 0.969,
+      "interpolated": false
+    },
+    {
+      "word": "We",
+      "start": 51.325,
+      "end": 51.445,
+      "score": 0.898,
+      "interpolated": false
+    },
+    {
+      "word": "compare",
+      "start": 51.505,
+      "end": 52.025,
+      "score": 0.911,
+      "interpolated": false
+    },
+    {
+      "word": "the",
+      "start": 52.065,
+      "end": 52.225,
+      "score": 0.754,
+      "interpolated": false
+    },
+    {
+      "word": "back",
+      "start": 52.285,
+      "end": 52.506,
+      "score": 0.82,
+      "interpolated": false
+    },
+    {
+      "word": "propagation,",
+      "start": 52.546,
+      "end": 53.246,
+      "score": 0.965,
+      "interpolated": false
+    },
+    {
+      "word": "gradient",
+      "start": 53.606,
+      "end": 54.007,
+      "score": 0.629,
+      "interpolated": false
+    },
+    {
+      "word": "with",
+      "start": 54.107,
+      "end": 54.307,
+      "score": 0.744,
+      "interpolated": false
+    },
+    {
+      "word": "a",
+      "start": 54.647,
+      "end": 54.767,
+      "score": 0.957,
+      "interpolated": false
+    },
+    {
+      "word": "finite",
+      "start": 54.927,
+      "end": 55.308,
+      "score": 0.883,
+      "interpolated": false
+    },
+    {
+      "word": "difference,",
+      "start": 55.428,
+      "end": 55.968,
+      "score": 0.906,
+      "interpolated": false
+    },
+    {
+      "word": "estimate",
+      "start": 56.749,
+      "end": 57.169,
+      "score": 0.655,
+      "interpolated": false
+    },
+    {
+      "word": "our",
+      "start": 57.429,
+      "end": 57.549,
+      "score": 0.659,
+      "interpolated": false
+    },
+    {
+      "word": "tiny",
+      "start": 57.709,
+      "end": 58.49,
+      "score": 0.878,
+      "interpolated": false
+    },
+    {
+      "word": "batch,",
+      "start": 58.55,
+      "end": 58.89,
+      "score": 0.755,
+      "interpolated": false
+    }
+  ],
+  "metrics": {
+    "speech_start_s": 2.426,
+    "speech_end_s": 58.89,
+    "speaking_duration_s": 38.66,
+    "rate_mode": "articulation",
+    "speaking_rate_wpm": 189.343,
+    "pauses": [
+      {
+        "start": 3.526,
+        "end": 4.146,
+        "duration": 0.62,
+        "long": false
+      },
+      {
+        "start": 6.587,
+        "end": 7.447,
+        "duration": 0.86,
+        "long": false
+      },
+      {
+        "start": 7.867,
+        "end": 8.347,
+        "duration": 0.48,
+        "long": false
+      },
+      {
+        "start": 11.688,
+        "end": 12.128,
+        "duration": 0.44,
+        "long": false
+      },
+      {
+        "start": 13.729,
+        "end": 15.629,
+        "duration": 1.9,
+        "long": true
+      },
+      {
+        "start": 19.01,
+        "end": 19.61,
+        "duration": 0.6,
+        "long": false
+      },
+      {
+        "start": 19.73,
+        "end": 20.05,
+        "duration": 0.32,
+        "long": false
+      },
+      {
+        "start": 21.771,
+        "end": 22.311,
+        "duration": 0.54,
+        "long": false
+      },
+      {
+        "start": 23.131,
+        "end": 23.911,
+        "duration": 0.78,
+        "long": false
+      },
+      {
+        "start": 24.071,
+        "end": 24.891,
+        "duration": 0.82,
+        "long": false
+      },
+      {
+        "start": 26.232,
+        "end": 26.592,
+        "duration": 0.36,
+        "long": false
+      },
+      {
+        "start": 30.313,
+        "end": 30.673,
+        "duration": 0.36,
+        "long": false
+      },
+      {
+        "start": 31.233,
+        "end": 32.971,
+        "duration": 1.738,
+        "long": true
+      },
+      {
+        "start": 33.132,
+        "end": 33.592,
+        "duration": 0.46,
+        "long": false
+      },
+      {
+        "start": 34.873,
+        "end": 35.553,
+        "duration": 0.68,
+        "long": false
+      },
+      {
+        "start": 35.733,
+        "end": 36.114,
+        "duration": 0.381,
+        "long": false
+      },
+      {
+        "start": 38.295,
+        "end": 41.578,
+        "duration": 3.283,
+        "long": true
+      },
+      {
+        "start": 47.602,
+        "end": 48.122,
+        "duration": 0.52,
+        "long": false
+      },
+      {
+        "start": 49.824,
+        "end": 50.464,
+        "duration": 0.64,
+        "long": false
+      },
+      {
+        "start": 50.784,
+        "end": 51.325,
+        "duration": 0.541,
+        "long": false
+      },
+      {
+        "start": 53.246,
+        "end": 53.606,
+        "duration": 0.36,
+        "long": false
+      },
+      {
+        "start": 54.307,
+        "end": 54.647,
+        "duration": 0.34,
+        "long": false
+      },
+      {
+        "start": 55.968,
+        "end": 56.749,
+        "duration": 0.781,
+        "long": false
+      }
+    ],
+    "pause_count": 23,
+    "long_pause_count": 3,
+    "pitch_mean_hz": 110.965,
+    "pitch_std_semitones": 3.013,
+    "energy_mean_db": 70.924,
+    "filler_words": [
+      {
+        "text": "uh,",
+        "start": 4.146,
+        "end": 4.226,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "So,",
+        "start": 7.447,
+        "end": 7.867,
+        "kind": "discourse_marker"
+      },
+      {
+        "text": "uh,",
+        "start": 8.347,
+        "end": 8.467,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "uh,",
+        "start": 19.61,
+        "end": 19.73,
+        "kind": "filled_pause"
+      },
+      {
+        "text": "Uh,",
+        "start": 32.971,
+        "end": 33.132,
+        "kind": "filled_pause"
+      }
+    ],
+    "filler_count": 5
+  },
+  "low_confidence_segments": [],
+  "warnings": []
+}

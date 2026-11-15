@@ -45,7 +45,8 @@ Behind it, it calls three services over the compose network:
 }
 ```
 
-If audio or visual fails, the response is `502` with `{"detail": "<service> service failed: ..."}`.
+If one of audio or visual fails, the response is still `200` with `status: "partial"` and an `unavailable` list naming the
+missing service (grading is skipped when audio is missing). Only when both fail is it `502` with `{"detail": "..."}`.
 
 Live API reference: `/docs` (FastAPI's page, generated from the code).
 

@@ -12,7 +12,7 @@ Each service owner keeps their own deploy script next to their service and follo
 | Artifact Registry | `us-central1-docker.pkg.dev/ac215-peter/grc/<service>:<git-sha>` |
 | Sessions bucket | `gs://ac215-grc-sessions/sessions/<session_id>/raw.<ext>`; results next to it (`result.json`, audio and visual outputs) |
 | ML bucket | `gs://ac215-grc-ml/` — `data/` (training tables), `models/<name>/<version>/`, `pipelines/` (pipeline root), `question-bank/<version>/` |
-| Cloud Run services | `api-service` (public), `audio`, `visual`, `interview-rag` (private: only api-service may call them) |
+| Cloud Run services | `api-service` (public), `audio`, `visual`, `interview-rag` (private: only api-service may call them). Note the audio **service** is `audio`; its service **account** is `audio-service@` (account ids need 6+ characters). |
 | Service accounts | `api-service@`, `audio-service@` (ids need 6+ chars), `visual@`, `interview-rag@`, plus `training@` (Vertex AI custom jobs) and `pipeline@` (Vertex AI Pipelines), all `…@ac215-peter.iam.gserviceaccount.com` |
 | Secrets | `wandb-api-key` (training), `gaze-user-hash-salt` (api-service, see `docs/gaze_training_data.md`; created with a random value by `gcp_setup.sh`) |
 | W&B | team (entity) `benzyl` (Yide's academic org; the plan allows one team), project `interview-coach` → `wandb.init(entity="benzyl", project="interview-coach")`; API key in Secret Manager `wandb-api-key` |

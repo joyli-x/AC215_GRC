@@ -21,11 +21,12 @@ not deployed behind it. The team's existing mock `api-service` deployment is pre
 
 | MS3 objective | What we built | Where |
 |---|---|---|
-| **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`. Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: it found twice as many filler words as `small.en` and was 1.6× faster. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
+| **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`, re-run on a new labelled set (5 clips, 4 speakers, with hand-marked pauses and technical terms); a W&B Sweep of the pause threshold and filler rules checked with leave-one-speaker-out (threshold raised from 0.3 s to 0.4 s); and a technical-vocabulary prompt that fixes "Kenya's neighbor" -> "k-nearest neighbor". Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: it found twice as many filler words as `small.en` and was 1.6× faster. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
 | **Serverless training (Vertex AI)** | One config-driven trainer, run as Vertex AI custom jobs and logged to W&B (`benzyl/grc-training`). The model is a **gaze classifier** ("is this person looking at the camera?") trained on our own scripted recordings and compared with the fixed 12°/15° rule, tested on people the model never saw (leave-one-person-out). Three runs succeeded on 2026-11-11: base features, plus expression (blendshape) features, plus blendshapes with class balancing. [FILL IN: one line with the headline result, e.g. "the model beat / matched the rule: F1 X vs Y across held-out people", from the visual owner] Multi-GPU is not applicable: small scikit-learn models train in seconds on one CPU machine. | [`src/training/`](src/training/README.md) |
 | **ML pipeline (Vertex AI Pipelines)** | interview-rag question bank: preprocessing → evaluation pipeline, successful run on 2026-11-09. | [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) |
-| **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). [FILL IN: what is and isn't deployed for visual and the full video analysis, from Yide] | Deploy table below |
+| **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). visual is deployed (private, 4 GiB, attached service account `visual@`, reads `gs://` clips). The full app (api-service + web page) is deployed publicly and calls audio, visual and interview-rag on Cloud Run with identity tokens; uploads and results live in `gs://ac215-grc-sessions/sessions/<id>/`. One full answer (audio + visual + grading) ran end to end in the cloud on 2026-11-13: `docs/evidence/ms3/cloud_full_analyze.json`. Not deployed: nothing; Docker Compose remains the local dev path. | Deploy table below |
 | **Production monitoring** | Services log one JSON line per stage (`service`, `stage`, `duration_ms`, `status`, `session_id`/`request_id`), collected by Cloud Logging; queries documented. | Monitoring section below |
+| **Shared cloud setup and integration (platform)** | One idempotent script creates everything the team shares on GCP (APIs, Artifact Registry, sessions + ML buckets, one service account per service plus training and pipeline, W&B and salt secrets, budget alert). api-service stores uploads in Cloud Storage, calls the private services with identity tokens, logs one JSON line per stage, degrades gracefully when a service is down, and has a `MOCK=1` demo mode. New in MS3: consented calibration data for the gaze classifier (`docs/gaze_training_data.md`). | [`infra/`](infra/README.md), [`src/api-service/`](src/api-service/README.md) |
 | **Working API** | api-service endpoints documented and tested with the other services mocked; private downstream calls use identity tokens. interview-rag API documented and tested. | [`src/api-service/README.md`](src/api-service/README.md), [`src/interview-rag/README.md`](src/interview-rag/README.md) |
 
 Also new: company-specific practice questions (Microsoft, Amazon, Google) with validated grading (interview-rag).
@@ -57,24 +58,52 @@ Audio experiments: [`src/audio/README.md`](src/audio/README.md) section 7.
 | interview-rag | `src/interview-rag/deploy.sh` | private, attached service account | [`MS3.md`](src/interview-rag/MS3.md) |
 | Public preview (api-service + real RAG) | `src/api-service/deploy_rag_preview.sh` | public, 512 MiB | [`MS3.md`](src/interview-rag/MS3.md) |
 | audio | `PROJECT=... REGION=... REPO=grc SA=... bash src/audio/deploy.sh` | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private | [`src/audio/README.md`](src/audio/README.md) section 10 |
-| visual | [FILL IN: deploy command, or "runs in Docker Compose only for MS3"] | | |
-| api-service (full app with video analysis) | [FILL IN: deploy command, or "full analysis runs in Docker Compose; Cloud Storage version is next"] | | |
+| visual | `bash infra/deploy_visual.sh` (same settings as the live service deployed 2026-11-13) | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private (api-service only) | [`infra/README.md`](infra/README.md) |
+| api-service (full app with video analysis) | `bash infra/deploy_api_service.sh` (`MOCK=1 …` for a demo without the other services) | public, 1 GiB, timeout 3600 s, `SESSIONS_BUCKET=ac215-grc-sessions`, service URLs resolved from Cloud Run, identity token per call; live at https://api-service-ffhi3dlfja-uc.a.run.app | [`infra/README.md`](infra/README.md), [`src/api-service/README.md`](src/api-service/README.md) |
 
 ### Run the ML pipeline
 
-See [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) (Vertex AI Pipeline): compile and submit
-`vertex_pipeline.py`. Run graph: `docs/evidence/ms3/rag/cloud_screenshots/pipeline_success.jpg`.
+Two Vertex AI Pipelines:
+
+- **Gaze classifier** (preprocessing → training → evaluation → promotion gate), the one that includes training:
+  from `src/training/`, `PROJECT=ac215-peter BUCKET=ac215-grc-ml REPO=grc ./run_pipeline.sh <inputs version>`.
+  It builds the training image, submits the pipeline (build the labelled table → train three models → gate: promote
+  only if the model beats the current one), and runs under `pipeline@`. Steps and evidence:
+  [`src/training/GAZE_RUNBOOK.md`](src/training/GAZE_RUNBOOK.md) section 4.
+- **Question bank** (preprocess → embed → live evaluation, no training): [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md),
+  compile and submit `vertex_pipeline.py`. Run graph: `docs/evidence/ms3/rag/cloud_screenshots/pipeline_success.jpg`.
 
 ### Use the API
 
-Public preview: https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
+Full app: https://api-service-ffhi3dlfja-uc.a.run.app (public). Live reference with request and response
+schemas: `/docs`. With Docker Compose the base URL is `http://localhost:8000`.
+
+| Request | Body | Returns |
+|---|---|---|
+| `GET /health` | — | `{"ok": true, "mock": false, "storage": "gs://…", "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}` |
+| `GET /sample` | — | a saved real result, same shape as `/analyze` |
+| `POST /questions` | JSON `{"job_description": "...", "resume_text": "...", "num_questions": 4}` | the RAG selection: `questions[]`, candidate profile, bank version |
+| `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi, required), `session_id`, `question_id`, `question_text` (optional) | `{session_id, status, unavailable, question, audio, visual, delivery_signals, evaluation}` |
+| `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration`, `POST /consent/withdraw` | see `docs/gaze_training_data.md` | consented calibration data for the gaze classifier |
+
+Errors: `422` bad input (file type, session id). If one of audio or visual is down, `/analyze` still returns `200`
+with `status: "partial"` and an `unavailable` list naming the missing service (grading is skipped when audio is
+missing, since it needs the transcript). `502` only when both audio and visual fail.
 
 ```bash
-URL=https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
-curl $URL/health
-curl -X POST $URL/questions -H "Content-Type: application/json" \
-  -d '{"job_description": "Data scientist working on experimentation and A/B tests", "resume_text": "Analyst with Python and SQL experience", "num_questions": 4}'
+BASE=https://api-service-ffhi3dlfja-uc.a.run.app       # or http://localhost:8000
+curl -s $BASE/health
+curl -s -X POST $BASE/questions -H 'content-type: application/json' \
+  -d @docs/evidence/01_questions_request.json
+curl -s -X POST $BASE/analyze -F video=@data/clips/long_pause.webm \
+  -F session_id=demo1 -F question_text="Tell me about a time you led a migration."
 ```
+
+Example responses: `docs/evidence/ms3/cloud_full_analyze.json` (full app on Cloud Run),
+`docs/evidence/02_questions_response.json`, `03_analyze_response.json`.
+
+RAG-only public preview (question selection and grading without video): https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
+(`/health`, `POST /questions`).
 
 All endpoints, inputs, outputs and error codes: [`src/api-service/README.md`](src/api-service/README.md).
 
@@ -85,7 +114,7 @@ Cloud Run sends each service's output to Cloud Logging. Open
 
 | To see | Query |
 |---|---|
-| One service | `resource.type="cloud_run_revision" resource.labels.service_name="interview-rag"` (or `audio-service`) |
+| One service | `resource.type="cloud_run_revision" resource.labels.service_name="interview-rag"` (or `audio`) |
 | Errors only | add `severity>=ERROR` |
 | One answer across services | `jsonPayload.session_id="<SESSION_ID>"` |
 
@@ -97,11 +126,12 @@ Request counts, error rates and latency come from Cloud Run's built-in metrics.
 | What | File |
 |---|---|
 | Training runs on Vertex AI (3 gaze runs, pipeline steps) | `docs/evidence/ms3/training/vertex_jobs_succeeded.png` |
-| A training run tracked in W&B | `docs/evidence/ms3/training/wandb_vertex_demo_run_1.png`, `_2.png` (demo); [FILL IN: gaze run screenshot file name] |
-| Audio experiments in W&B | `docs/evidence/ms3/audio/wandb_audio_runs.png`, `wandb_audio_run_detail.png` |
+| A training run tracked in W&B | `docs/evidence/ms3/training/wnb/wandb_vertex_demo_run_1.png`, `_2.png` (demo); [FILL IN: gaze run screenshot file name] |
+| Audio experiments in W&B | `docs/evidence/ms3/audio/wandb_audio_runs.png`, `wandb_audio_run_detail.png`, `wandb_audio_ms3_runs.png`; sweep: `wandb_sweep_parallel.png`, `wandb_sweep_importance.png`, `wandb_sweep_loso.png` |
 | Vertex AI pipeline run | `docs/evidence/ms3/rag/cloud_screenshots/pipeline_success.jpg` |
-| Deployed service answering a request | `docs/evidence/ms3/rag/public_health.json`, `cloud_acceptance/`; [FILL IN: curl screenshot file name] |
-| Cloud Logging | `docs/evidence/ms3/rag/cloud_logging.json` |
+| Deployed service answering a request | full app (live, non-mock): `docs/evidence/ms3/api_service_curl.txt`, `cloud_run_health_live.png`, `cloud_full_analyze.json` (one real answer analyzed end to end on Cloud Run), `cloud_run_web_page.png`; audio: `audio_curl.png`; visual: `cloud_run_curl_visual.png`; RAG: `rag/public_health.json`, `rag/cloud_acceptance/` |
+| Cloud Run console | `docs/evidence/ms3/cloud_run_console.png`, `cloud_run_metrics_visual.png`, `cloud_run_revisions_visual.png` |
+| Cloud Logging | one answer traced across all four services: `docs/evidence/ms3/cloud_logging_one_session_all_services.txt`; per-stage lines: `cloud_logging_stage_lines.txt`, `audio_logs.png`, `logging_visual_shadow_mode.png`; RAG: `rag/cloud_logging.json` |
 
 ## Architecture
 
@@ -184,69 +214,6 @@ Uploads and results are written to `./sessions/<session_id>/` (git-ignored).
 
 **First start is slow.** `audio` downloads the Whisper and alignment models (a few minutes). They are
 cached in the `whisper_cache` volume after that.
-
-## Changes since Milestone 2
-
-| Area | What changed | Where |
-|---|---|---|
-| Platform (Yide) | Shared GCP setup as a script: APIs, Artifact Registry, sessions + ML buckets, one service account per service, W&B secret, budget alert | `infra/gcp_setup.sh`, `infra/README.md` |
-| Platform (Yide) | api-service stores uploads in Cloud Storage (`SESSIONS_BUCKET`) and passes `gs://` addresses; the local folder mode still works for compose | `src/api-service/main.py` |
-| Platform (Yide) | api-service sends an identity token to private Cloud Run services; `MOCK=1` demo mode; one JSON log line per stage | `src/api-service/main.py` |
-| Platform (Yide) | Cloud Run deployment of api-service + web page, redeployable with one command; API docs and tests | `infra/deploy_api_service.sh`, `src/api-service/README.md`, `src/api-service/tests/` |
-| Contracts | Cloud conventions: `media_uri`, bucket layout, log format, mock mode, names | `templates/README.md` section 6 |
-
-Audio, visual and RAG owners: add your rows here (W&B tracking, Vertex AI training run, gaze classifier,
-Vertex AI Pipeline, Cloud Run deployments, monitoring).
-
-## Deploying the app (Cloud Run)
-
-One-time project setup, then one command per service. Details and names: `infra/README.md`.
-
-```bash
-bash infra/gcp_setup.sh                      # once: APIs, registry, buckets, service accounts, roles, secret, budget
-bash infra/deploy_api_service.sh             # build (Cloud Build) + deploy api-service and the web page
-MOCK=1 bash infra/deploy_api_service.sh      # demo mode while the other services are not deployed yet
-```
-
-The script prints the service URL and its `/health`. Redeploy = run it again. Logs: Logs Explorer with
-`jsonPayload.session_id="<id>"` shows one session across every service (`infra/README.md`).
-
-## Using the API
-
-Base URL: `http://localhost:8000` with compose, or the Cloud Run URL printed by the deploy script.
-Live reference with request/response schemas: `<base>/docs` (FastAPI).
-
-| Request | Body | Returns |
-|---|---|---|
-| `GET /health` | — | `{"ok": true, "mock": false, "storage": "gs://…", "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}` |
-| `GET /sample` | — | a saved real result, same shape as `/analyze` |
-| `POST /questions` | JSON `{"job_description": "...", "resume_text": "...", "num_questions": 4}` | the RAG selection: `questions[]`, candidate profile, bank version |
-| `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi, required), `session_id`, `question_id`, `question_text` (optional) | `{session_id, question, audio, visual, delivery_signals, evaluation}` |
-| `POST /sessions/{id}/consent` | JSON `{training_consent, consent_version, client_id}` | writes `consent.json` (pseudonymous `user_hash`), see `docs/gaze_training_data.md` |
-| `POST /sessions/{id}/calibration` | multipart: `video` (.webm) + `gaze_task` (JSON string) | saves the calibration clip + step times; visual keeps features only with consent |
-| `POST /consent/withdraw` | JSON `{client_id}` | withdraws consent for all of that browser's sessions and deletes the kept features |
-
-Errors: `422` bad input (file type, session id); `502` `{"detail": "<service> service failed: ..."}`
-when a service behind api-service fails.
-
-```bash
-BASE=https://api-service-xxxx-uc.a.run.app       # or http://localhost:8000
-curl -s $BASE/health
-curl -s -X POST $BASE/questions -H 'content-type: application/json' \
-  -d @docs/evidence/01_questions_request.json
-curl -s -X POST $BASE/analyze -F video=@data/clips/long_pause.webm \
-  -F session_id=demo1 -F question_text="Tell me about a time you led a migration."
-```
-
-Full example responses: `docs/evidence/02_questions_response.json` and `03_analyze_response.json`.
-
-## Evidence (Milestone 3)
-
-`docs/evidence/ms3/`: the deployed api-service answering `curl` (`api_service_curl.txt`, `cloud_run_health.png`),
-the web page served from Cloud Run (`cloud_run_web_page.png`), the Cloud Run console (`cloud_run_console.png`),
-and the per-stage JSON log lines in Cloud Logging (`cloud_logging_stage_lines.txt`). Live URL:
-https://api-service-ffhi3dlfja-uc.a.run.app (mock mode until the other services are deployed).
-Audio, visual and RAG owners: add your W&B, Vertex AI, pipeline and curl screenshots to the same folder.
 
 ## Evidence that it works end to end (Milestone 2)
 

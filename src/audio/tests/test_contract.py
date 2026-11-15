@@ -21,7 +21,8 @@ def _build(fake, prosody=None, session_id="test-session"):
 def test_fake_fixture_produces_valid_json(fake_whisperx):
     data = _build(fake_whisperx)          # build() validates internally; raises if invalid
     assert data["session_id"] == "test-session"
-    assert data["metrics"]["pause_count"] == 4
+    # the fixture has five gaps; the 0.28 s and 0.32 s ones are below the 0.4 s threshold
+    assert data["metrics"]["pause_count"] == 3
     assert data["metrics"]["filler_count"] == 4
     assert data["metrics"]["pitch_mean_hz"] is None
     assert "PROSODY_UNAVAILABLE" in {w["code"] for w in data["warnings"]}

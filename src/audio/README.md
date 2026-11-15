@@ -240,7 +240,7 @@ alignment models (downloaded at build time, so a cold start downloads nothing) a
 ### Request and response
 
 ```
-POST /analyze   {"session_id": "abc123", "media_uri": "gs://<BUCKET>/sessions/abc123/raw.webm"}
+POST /analyze   {"session_id": "abc123", "media_uri": "gs://ac215-grc-sessions/sessions/abc123/raw.webm"}
 ```
 
 - `media_uri` is a `gs://` object (cloud) or a local path (Docker Compose, local runs).
@@ -251,9 +251,9 @@ POST /analyze   {"session_id": "abc123", "media_uri": "gs://<BUCKET>/sessions/ab
 
 ### One-time setup
 
-1. `gcloud auth login`, then `gcloud config set project <PROJECT>`.
-2. An Artifact Registry repo `<REPO>` in `<REGION>`.
-3. A service account for audio, `<AUDIO_SA>`, with **Storage Object Viewer** on `gs://<BUCKET>`.
+1. `gcloud auth login`, then `gcloud config set project ac215-peter`.
+2. An Artifact Registry repo `grc` in `us-central1`.
+3. A service account for audio, `audio-service@ac215-peter.iam.gserviceaccount.com`, with **Storage Object Viewer** on `gs://ac215-grc-sessions`.
 4. api-service's service account needs the **Cloud Run Invoker** role on the audio service.
 
 ### Deploy and redeploy
@@ -261,15 +261,15 @@ POST /analyze   {"session_id": "abc123", "media_uri": "gs://<BUCKET>/sessions/ab
 From the repo root:
 
 ```bash
-PROJECT=<PROJECT> REGION=<REGION> REPO=<REPO> SA=<AUDIO_SA> \
-INVOKER_SA=<API_SERVICE_SA> bash src/audio/deploy.sh
+PROJECT=ac215-peter REGION=us-central1 REPO=grc SA=audio-service@ac215-peter.iam.gserviceaccount.com \
+INVOKER_SA=api-service@ac215-peter.iam.gserviceaccount.com bash src/audio/deploy.sh
 ```
 
 The script copies the schema into the build folder, builds the image with Cloud Build (tagged with
 the git commit), and runs `gcloud run deploy`. **Redeploy = run the same command again** after
 merging a change. To roll back, list revisions with `gcloud run revisions list --service
-audio-service --region <REGION>` and route traffic to an earlier one with `gcloud run services
-update-traffic audio-service --to-revisions=<REVISION>=100 --region <REGION>`.
+audio --region us-central1` and route traffic to an earlier one with `gcloud run services
+update-traffic audio --to-revisions=<REVISION>=100 --region us-central1`.
 
 ### Settings and why
 
@@ -284,11 +284,11 @@ update-traffic audio-service --to-revisions=<REVISION>=100 --region <REGION>`.
 ### Test the deployed service
 
 ```bash
-URL=$(gcloud run services describe audio-service --region <REGION> --format='value(status.url)')
+URL=$(gcloud run services describe audio --region us-central1 --format='value(status.url)')
 TOKEN=$(gcloud auth print-identity-token)
 curl -H "Authorization: Bearer $TOKEN" $URL/health
 curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"session_id":"cloud1","media_uri":"gs://<BUCKET>/sessions/cloud1/raw.webm"}'
+  -d '{"session_id":"cloud1","media_uri":"gs://ac215-grc-sessions/sessions/cloud1/raw.webm"}'
 ```
 
 ### Limitations of the deployment
@@ -326,11 +326,11 @@ still succeeds (the JSON carries a `PROSODY_UNAVAILABLE` warning); the failure i
 ### Open the logs
 
 Console: **Logging → Logs Explorer**, paste a query below. Command line:
-`gcloud logging read '<QUERY>' --limit 20 --project <PROJECT>`.
+`gcloud logging read '<QUERY>' --limit 20 --project ac215-peter`.
 
 | To find | Query |
 |---|---|
-| All audio logs | `resource.type="cloud_run_revision" resource.labels.service_name="audio-service"` |
+| All audio logs | `resource.type="cloud_run_revision" resource.labels.service_name="audio"` |
 | One session | add `jsonPayload.session_id="<SESSION_ID>"` |
 | One session across every service | `jsonPayload.session_id="<SESSION_ID>"` (works for services that use the same log format) |
 | Errors | add `severity>=ERROR` |
@@ -339,10 +339,7 @@ Console: **Logging → Logs Explorer**, paste a query below. Command line:
 
 ### What to expect
 
-On a laptop CPU, a 26 s answer took about 4 to 5 s in total; almost all of it is `s1_transcribe`,
-and every other stage took under 0.2 s. Cloud Run numbers: <FILL FROM THE DEPLOYED SERVICE>.
-
-Dashboard: <LINK OR "see the team dashboard">.
+On Cloud Run (2 vCPU, 4 GiB), a 48 s answer took about 25 s end to end: s0_prep about 2 s (including the download from Cloud Storage), s1_transcribe about 23 s, s3_prosody about 0.2 s, and every other stage under 50 ms. On a laptop CPU, a 26 s answer took about 4 to 5 s.
 
 ## 12. Changes since MS2 (audio)
 

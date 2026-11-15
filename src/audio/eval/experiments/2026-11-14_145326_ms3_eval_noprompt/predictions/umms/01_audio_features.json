@@ -1,0 +1,129 @@
+{
+  "schema_version": "1.0.0",
+  "session_id": "umms",
+  "duration_s": 14.251,
+  "transcript": "My favorite class is machine learning operations because Pablo is my favorite professor.",
+  "words": [
+    {
+      "word": "My",
+      "start": 0.938,
+      "end": 1.098,
+      "score": 0.984,
+      "interpolated": false
+    },
+    {
+      "word": "favorite",
+      "start": 1.158,
+      "end": 1.498,
+      "score": 0.866,
+      "interpolated": false
+    },
+    {
+      "word": "class",
+      "start": 1.558,
+      "end": 3.74,
+      "score": 0.774,
+      "interpolated": false
+    },
+    {
+      "word": "is",
+      "start": 3.76,
+      "end": 3.8,
+      "score": 0.0,
+      "interpolated": false
+    },
+    {
+      "word": "machine",
+      "start": 8.024,
+      "end": 8.405,
+      "score": 0.849,
+      "interpolated": false
+    },
+    {
+      "word": "learning",
+      "start": 8.425,
+      "end": 8.705,
+      "score": 0.772,
+      "interpolated": false
+    },
+    {
+      "word": "operations",
+      "start": 8.785,
+      "end": 9.626,
+      "score": 0.776,
+      "interpolated": false
+    },
+    {
+      "word": "because",
+      "start": 9.866,
+      "end": 10.587,
+      "score": 0.78,
+      "interpolated": false
+    },
+    {
+      "word": "Pablo",
+      "start": 11.928,
+      "end": 12.389,
+      "score": 0.757,
+      "interpolated": false
+    },
+    {
+      "word": "is",
+      "start": 12.449,
+      "end": 12.549,
+      "score": 0.751,
+      "interpolated": false
+    },
+    {
+      "word": "my",
+      "start": 12.589,
+      "end": 12.749,
+      "score": 0.853,
+      "interpolated": false
+    },
+    {
+      "word": "favorite",
+      "start": 12.829,
+      "end": 13.209,
+      "score": 0.827,
+      "interpolated": false
+    },
+    {
+      "word": "professor.",
+      "start": 13.229,
+      "end": 13.77,
+      "score": 0.867,
+      "interpolated": false
+    }
+  ],
+  "metrics": {
+    "speech_start_s": 0.938,
+    "speech_end_s": 13.77,
+    "speaking_duration_s": 7.267,
+    "rate_mode": "articulation",
+    "speaking_rate_wpm": 107.335,
+    "pauses": [
+      {
+        "start": 3.8,
+        "end": 8.024,
+        "duration": 4.224,
+        "long": true
+      },
+      {
+        "start": 10.587,
+        "end": 11.928,
+        "duration": 1.341,
+        "long": false
+      }
+    ],
+    "pause_count": 2,
+    "long_pause_count": 1,
+    "pitch_mean_hz": 186.965,
+    "pitch_std_semitones": 4.309,
+    "energy_mean_db": 61.538,
+    "filler_words": [],
+    "filler_count": 0
+  },
+  "low_confidence_segments": [],
+  "warnings": []
+}
