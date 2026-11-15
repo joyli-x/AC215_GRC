@@ -64,6 +64,13 @@ echo "== Secret: W&B API key (value added by the owner once: see infra/README.md
 gcloud secrets describe wandb-api-key >/dev/null 2>&1 ||
   gcloud secrets create wandb-api-key --replication-policy automatic
 
+echo "== Secret: salt for the pseudonymous user id in consent.json (docs/gaze_training_data.md)"
+if ! gcloud secrets describe gaze-user-hash-salt >/dev/null 2>&1; then
+  gcloud secrets create gaze-user-hash-salt --replication-policy automatic
+  openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add gaze-user-hash-salt --data-file=-
+fi
+gcloud secrets add-iam-policy-binding gaze-user-hash-salt --member "$(sa api-service)" --role roles/secretmanager.secretAccessor >/dev/null
+
 if [[ "${GRANT_TEAM:-0}" == "1" ]]; then
   echo "== Teammates"
   for u in "${TEAM[@]}"; do

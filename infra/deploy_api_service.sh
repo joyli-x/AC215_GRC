@@ -16,7 +16,7 @@ TAG="${TAG:-$(git rev-parse --short HEAD)}"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/$SERVICE:$TAG"
 
 url_of() { gcloud run services describe "$1" --region "$REGION" --project "$PROJECT" --format 'value(status.url)' 2>/dev/null || true; }
-AUDIO_URL="${AUDIO_URL:-$(url_of audio)}"
+AUDIO_URL="${AUDIO_URL:-$(url_of audio-service)}"; AUDIO_URL="${AUDIO_URL:-$(url_of audio)}"
 VISUAL_URL="${VISUAL_URL:-$(url_of visual)}"
 RAG_URL="${RAG_URL:-$(url_of interview-rag)}"
 
@@ -30,6 +30,7 @@ gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PRO
   --memory 1Gi --cpu 1 --concurrency 10 --min-instances 0 --max-instances 3 \
   --timeout 3600 \
   --set-env-vars "SESSIONS_BUCKET=$SESSIONS_BUCKET,MOCK=${MOCK:-0},AUDIO_URL=$AUDIO_URL,VISUAL_URL=$VISUAL_URL,RAG_URL=$RAG_URL" \
+  --set-secrets "GAZE_USER_HASH_SALT=gaze-user-hash-salt:latest" \
   --quiet
 
 URL=$(url_of "$SERVICE")

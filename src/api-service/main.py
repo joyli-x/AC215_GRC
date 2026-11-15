@@ -10,9 +10,16 @@ Settings (environment variables):
   SESSIONS_DIR                     local folder shared with audio and visual (docker compose)
   SESSIONS_BUCKET                  if set, uploads go to gs://<bucket>/sessions/<id>/raw.<ext> instead
   MOCK=1                           answer from static/sample.json without calling any service
+  GAZE_USER_HASH_SALT              secret salt for the pseudonymous user id in consent.json
+                                   (Secret Manager on Cloud Run; a fixed dev value in compose)
+
+Consented gaze training data (docs/gaze_training_data.md): POST /sessions/{id}/consent,
+POST /sessions/{id}/calibration and POST /consent/withdraw.
 """
 import asyncio
 import contextvars
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -33,6 +40,9 @@ RAG_URL = os.environ.get("RAG_URL", "http://localhost:8090")
 SESSIONS_DIR = Path(os.environ.get("SESSIONS_DIR", "sessions"))
 SESSIONS_BUCKET = os.environ.get("SESSIONS_BUCKET", "")
 MOCK = os.environ.get("MOCK", "") == "1"
+GAZE_USER_HASH_SALT = os.environ.get("GAZE_USER_HASH_SALT", "dev-salt-not-for-production")
+GAZE_TARGETS = {"camera", "screen_script", "desk_note", "top_left", "top_right", "bottom_left", "bottom_right"}
+CONSENT_SCHEMA = 1
 STATIC_DIR = Path(__file__).parent / "static"
 # Audio and visual on CPU take about 1-2x the clip length, so allow long calls.
 TIMEOUT = httpx.Timeout(900, connect=5)
@@ -77,10 +87,69 @@ async def request_trace(request: Request, call_next):
 
 # ---- storage: local folder (compose) or the sessions bucket (Cloud Run) ----
 
-def bucket_write(name: str, data: bytes):
+def _bucket():
     from google.cloud import storage  # imported here so local runs and tests need no GCP library
 
-    storage.Client().bucket(SESSIONS_BUCKET).blob(name).upload_from_string(data)
+    return storage.Client().bucket(SESSIONS_BUCKET)
+
+
+def bucket_write(name: str, data: bytes):
+    _bucket().blob(name).upload_from_string(data)
+
+
+def bucket_read(name: str) -> bytes | None:
+    blob = _bucket().blob(name)
+    return blob.download_as_bytes() if blob.exists() else None
+
+
+def bucket_delete(name: str):
+    blob = _bucket().blob(name)
+    if blob.exists():
+        blob.delete()
+
+
+def bucket_list(prefix: str) -> list[str]:
+    return [b.name for b in _bucket().list_blobs(prefix=prefix)]
+
+
+# The same four operations on a session's folder, whichever storage is configured.
+
+def store_write(session_id: str, name: str, data: bytes) -> str:
+    """Write one file into the session's folder and return its address (gs:// or local path)."""
+    if SESSIONS_BUCKET:
+        key = f"sessions/{session_id}/{name}"
+        bucket_write(key, data)
+        return f"gs://{SESSIONS_BUCKET}/{key}"
+    session_dir = SESSIONS_DIR / session_id
+    session_dir.mkdir(parents=True, exist_ok=True)
+    (session_dir / name).write_bytes(data)
+    return str(session_dir / name)
+
+
+def store_read_json(session_id: str, name: str) -> dict | None:
+    if SESSIONS_BUCKET:
+        raw = bucket_read(f"sessions/{session_id}/{name}")
+    else:
+        path = SESSIONS_DIR / session_id / name
+        raw = path.read_bytes() if path.exists() else None
+    return json.loads(raw) if raw else None
+
+
+def store_delete(session_id: str, name: str):
+    if SESSIONS_BUCKET:
+        bucket_delete(f"sessions/{session_id}/{name}")
+    else:
+        (SESSIONS_DIR / session_id / name).unlink(missing_ok=True)
+
+
+def store_sessions_with(name: str) -> list[str]:
+    """Session ids whose folder holds `name` (e.g. consent.json)."""
+    if SESSIONS_BUCKET:
+        suffix = "/" + name
+        return sorted(k.split("/")[1] for k in bucket_list("sessions/") if k.endswith(suffix) and k.count("/") == 2)
+    if not SESSIONS_DIR.exists():
+        return []
+    return sorted(p.name for p in SESSIONS_DIR.iterdir() if (p / name).exists())
 
 
 def save_upload(session_id: str, ext: str, fileobj) -> str:
@@ -165,7 +234,8 @@ async def call(service: str, session_id: str, url: str, payload: dict) -> dict:
 
 async def service_status(url: str) -> str:
     try:
-        async with httpx.AsyncClient(timeout=3) as client:
+        # Private Cloud Run services scale to zero; a cold start takes several seconds.
+        async with httpx.AsyncClient(timeout=15) as client:
             r = await client.get(f"{url}/health", headers=await auth_headers(url))
         return "ok" if r.status_code == 200 else f"HTTP {r.status_code}"
     except Exception:
@@ -349,3 +419,136 @@ async def analyze(
     save_result(session_id, result)
     log_stage(session_id, "total", total)
     return result
+
+
+# ---- consented gaze training data: consent, calibration task, withdrawal ----
+
+def user_hash(client_id: str) -> str:
+    """Pseudonymous, stable per browser/account; the salt keeps it from being reversed by guessing."""
+    return hmac.new(GAZE_USER_HASH_SALT.encode(), client_id.encode(), hashlib.sha256).hexdigest()
+
+
+def check_session_id(session_id: str):
+    if not SESSION_ID.match(session_id):
+        raise HTTPException(422, "Session ID can only use letters, digits, - and _ (max 64).")
+
+
+def validate_gaze_task(task) -> dict:
+    """The gaze_task.json contract; raises 422 with the reason."""
+    def bad(msg):
+        raise HTTPException(422, f"gaze_task: {msg}")
+    if not isinstance(task, dict):
+        bad("must be a JSON object")
+    if task.get("schema_version") != CONSENT_SCHEMA:
+        bad(f"schema_version must be {CONSENT_SCHEMA}")
+    steps = task.get("steps")
+    if not isinstance(steps, list) or not steps:
+        bad("steps must be a non-empty list")
+    last_end = -1.0
+    for i, st in enumerate(steps):
+        if not isinstance(st, dict) or st.get("target") not in GAZE_TARGETS:
+            bad(f"step {i}: target must be one of {sorted(GAZE_TARGETS)}")
+        try:
+            start, end = float(st["start_s"]), float(st["end_s"])
+        except (KeyError, TypeError, ValueError):
+            bad(f"step {i}: start_s and end_s must be numbers")
+        if not end > start:
+            bad(f"step {i}: end_s must be greater than start_s")
+        if start < last_end:
+            bad(f"step {i}: steps must not overlap or go backwards")
+        last_end = end
+    if not any(st["target"] == "camera" for st in steps):
+        bad("at least one camera step is required")
+    return task
+
+
+@app.post("/sessions/{session_id}/consent")
+async def session_consent(session_id: str, request: Request):
+    """Record whether this session's calibration measurements may be kept for training."""
+    check_session_id(session_id)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Request body must be JSON")
+    agree = body.get("training_consent")
+    client_id = body.get("client_id")
+    version = body.get("consent_version")
+    if not isinstance(agree, bool) or not isinstance(client_id, str) or not client_id or not isinstance(version, str):
+        raise HTTPException(422, "Body needs training_consent (bool), consent_version (str) and client_id (str).")
+    record = {
+        "schema_version": CONSENT_SCHEMA,
+        "session_id": session_id,
+        "user_hash": user_hash(client_id),
+        "training_consent": agree,
+        "consent_version": version,
+        "consented_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "withdrawn_at": None,
+    }
+    store_write(session_id, "consent.json", json.dumps(record, indent=1).encode())
+    print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent", "session_id": session_id,
+                      "training_consent": agree, "user": record["user_hash"][:12], "status": "ok"}), flush=True)
+    return {"session_id": session_id, "training_consent": agree, "user": record["user_hash"][:12]}
+
+
+def consent_allows_keeping(consent: dict | None) -> bool:
+    return bool(consent) and consent.get("training_consent") is True and not consent.get("withdrawn_at")
+
+
+@app.post("/sessions/{session_id}/calibration")
+async def session_calibration(session_id: str, video: UploadFile = File(...), gaze_task: str = Form(...)):
+    """Save the one-minute calibration clip + its step times; visual keeps the features only with consent."""
+    total = time.monotonic()
+    check_session_id(session_id)
+    try:
+        task = validate_gaze_task(json.loads(gaze_task))
+    except ValueError:
+        raise HTTPException(422, "gaze_task must be JSON")
+    ext = Path(video.filename or "").suffix.lower() or ".webm"
+    if ext not in VIDEO_EXTS:
+        raise HTTPException(422, f"Unsupported file type '{ext}'.")
+    task["session_id"] = session_id
+    keep = consent_allows_keeping(store_read_json(session_id, "consent.json"))
+
+    started = time.monotonic()
+    media = store_write(session_id, f"calibration{ext}", await video.read())
+    store_write(session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
+    log_stage(session_id, "calibration_upload", started)
+
+    status, unavailable = "complete", []
+    if not MOCK:
+        job = {"session_id": session_id, "media_uri": media, "media_path": media, "keep_features": keep}
+        try:
+            await call("visual", session_id, f"{VISUAL_URL}/analyze", job)
+        except ServiceError as e:
+            status, unavailable = "partial", [{"service": "visual", "detail": str(e)}]
+    log_stage(session_id, "calibration_total", total, "ok" if status == "complete" else "error",
+              unavailable[0]["detail"] if unavailable else None)
+    return {"session_id": session_id, "keep_features": keep, "completed": bool(task.get("completed")),
+            "status": status, "unavailable": unavailable}
+
+
+@app.post("/consent/withdraw")
+async def consent_withdraw(request: Request):
+    """Withdraw training consent for every session of this browser/account and delete its kept features."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Request body must be JSON")
+    client_id = body.get("client_id")
+    if not isinstance(client_id, str) or not client_id:
+        raise HTTPException(422, "Body needs client_id (str).")
+    h = user_hash(client_id)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    withdrawn = []
+    for sid in store_sessions_with("consent.json"):
+        consent = store_read_json(sid, "consent.json")
+        if not consent or consent.get("user_hash") != h:
+            continue
+        if not consent.get("withdrawn_at"):
+            consent["withdrawn_at"] = now
+            store_write(sid, "consent.json", json.dumps(consent, indent=1).encode())
+        store_delete(sid, "calibration_evaluate.parquet")
+        withdrawn.append(sid)
+    print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent_withdraw",
+                      "user": h[:12], "sessions": len(withdrawn), "status": "ok"}), flush=True)
+    return {"user": h[:12], "withdrawn_sessions": len(withdrawn)}
