@@ -58,7 +58,7 @@ Audio and visual must agree on this, so their outputs line up on one timeline.
 | Words counted in WPM | All words, fillers included. WPM is `null` (with a `TOO_SHORT_FOR_RATE` warning) below 5 words. |
 | Filled pauses (`filled_pause`) | um, uh, er, erm, ah, eh, hm, mm, in any spelling ("ummm", "hmm") |
 | Discourse markers (`discourse_marker`) | "you know" and "I mean" always; "like" and "basically" only next to a comma; "so" and "well" only at the start of a clause with a comma after. Tagged separately so the evaluator can weigh them less than um/uh. |
-| Filler detection | Keyword match on the transcript, so it can only find fillers Whisper keeps. Whisper runs with a filler-heavy prompt so it keeps them (recall 0.73 with the prompt vs 0.00 without; see `src/audio/eval/EXPERIMENTS.md`). |
+| Filler detection | Keyword match on the transcript, so it can only find fillers Whisper keeps. Whisper runs with a filler-heavy prompt so it keeps them (recall 0.62 with the prompt vs 0.00 without across 4 speakers in MS3; 0.73 on the two MS2 clips; see `src/audio/eval/EXPERIMENTS.md`). |
 | Word `score` | The wav2vec2 **alignment** score (0–1): how well the word lines up with the audio, not the transcription model's confidence that the word is right |
 | Unaligned words | Their times are estimated across the gap; `interpolated: true`, `score: null` |
 | Low-confidence span | Neighbouring words with `score < 0.5`, or with estimated times, merged into one span (s5) |
@@ -108,9 +108,9 @@ half-written file.
 | Service addresses | api-service reads `AUDIO_URL`, `VISUAL_URL`, `RAG_URL`; `https://` addresses get an identity token |
 | Log line | one JSON line per stage: `{"session_id", "service", "stage", "duration_ms", "status": "ok"\|"error", "error": null\|"..."}` (add `"severity"` so Cloud Logging colours it) |
 | Mock mode | `MOCK=1` makes a service answer with its example JSON from `templates/` (api-service: `static/sample.json`) without calling anything |
-| Names | region `us-central1`; images `us-central1-docker.pkg.dev/ac215-peter/grc/<service>`; Cloud Run services `api-service`, `audio`, `visual`, `interview-rag`; W&B entity `benzyl`, project `interview-coach` (see `infra/README.md`) |
+| Names | region `us-central1`; images `us-central1-docker.pkg.dev/ac215-peter/grc/<service>`; Cloud Run services `api-service`, `audio`, `visual`, `interview-rag`; W&B entity `benzyl`, projects `grc-audio` (audio experiments) and `grc-training` (training and the gaze pipeline) (see `infra/README.md`) |
 | Access | api-service public; the other three private (only api-service's service account may invoke them) |
-| Training | one required run: the gaze classifier on Vertex AI, tracked in W&B (confirm with the TF) |
+| Training | the gaze classifier: Vertex AI custom jobs and a Vertex AI Pipeline with a promotion gate, tracked in W&B (`grc-training`); see `src/training/GAZE_RUNBOOK.md` |
 | ChromaDB in the cloud | interview-rag keeps the in-memory fallback (1,000 vectors); no hosted database |
 
 ## 7. Evaluation labels (audio)

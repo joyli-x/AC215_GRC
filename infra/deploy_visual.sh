@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# Deploys the visual service. The real script lives with the service (src/visual/deploy.sh),
-# with the same settings as before (4 GiB, 2 CPU, CPU boost, concurrency 1, timeout 900 s,
-# max 3 instances, service account visual@, callable only by api-service); this wrapper keeps
-# the infra/ command working. Options pass through (SHADOW_MODEL, INVOKERS, DRY_RUN, ...).
+# Build and (re)deploy the visual service on Cloud Run. The real script is src/visual/deploy.sh
+# (owner: visual); this wrapper only keeps the documented command working from the repo root and
+# checks /health afterwards. Settings and options: see the header of src/visual/deploy.sh
+# (SHADOW_MODEL=gs://... turns shadow mode on; a redeploy without it keeps the current one).
 #   bash infra/deploy_visual.sh
-exec "$(dirname "$0")/../src/visual/deploy.sh" "$@"
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bash src/visual/deploy.sh                      # configuration is by environment variables only
+[ -n "${DRY_RUN:-}" ] && exit 0
+URL=$(gcloud run services describe "${SERVICE:-visual}" --region "${REGION:-us-central1}" --project "${PROJECT:-ac215-peter}" --format 'value(status.url)')
+echo "== health: $URL/health"
+curl -sf -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/health" || { echo "!! /health failed (HTTP error); check the service logs"; exit 1; }
+echo

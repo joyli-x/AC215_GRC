@@ -71,7 +71,7 @@ services:
   audio:
     build:
       context: ./src/audio
-    container_name: audio-service
+    container_name: audio
     restart: unless-stopped
     env_file:
       - path: .env

@@ -8,8 +8,8 @@ contact, needed to measure how often it would wrongly say "you looked away."
 
 | Who | Does | Section |
 |---|---|---|
-| Frontend | Consent checkbox, the calibration task, uploading it | done: [Frontend](#frontend) |
-| api-service (Yide) | Saving consent and the task, calling visual, withdrawal | done: [api-service](#api-service) |
+| Frontend (Yide) | Consent checkbox, the calibration task, uploading it | done: `src/api-service/static/index.html` (Answer tab card, Settings → Withdraw); spec in [Frontend](#frontend) |
+| api-service (Yide) | Saving consent and the task, calling visual, withdrawal | done: `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration`, `POST /consent/withdraw` in `src/api-service/main.py`, 8 tests; spec in [api-service](#api-service) |
 | Visual | Keeps features when asked (`keep_features`) | done |
 | Training | Ingests consented sessions into the pipeline | done: [Training](#training) |
 
