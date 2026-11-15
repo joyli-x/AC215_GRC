@@ -8,8 +8,8 @@ contact, needed to measure how often it would wrongly say "you looked away."
 
 | Who | Does | Section |
 |---|---|---|
-| Frontend | Consent checkbox, the calibration task, uploading it | [Frontend](#frontend) |
-| api-service (Yide) | Saving consent and the task, calling visual, withdrawal | [api-service](#api-service) |
+| Frontend | Consent checkbox, the calibration task, uploading it | done: [Frontend](#frontend) |
+| api-service (Yide) | Saving consent and the task, calling visual, withdrawal | done: [api-service](#api-service) |
 | Visual | Keeps features when asked (`keep_features`) | done |
 | Training | Ingests consented sessions into the pipeline | done: [Training](#training) |
 
@@ -150,6 +150,10 @@ function hideStep() {                       // call when the prompt disappears
 
 Start the first step only after `onstart` fires, round times to 2 decimals, and if the user
 leaves or cancels, still upload with `"completed": false` (or don't upload at all).
+
+> **TODO:** the current calibration card writes the planned schedule rather than measured times
+> (seen in session `cal20261115020146_edac74`). Switch to the measured times above before
+> collecting data from real users.
 
 ### 4. Upload
 

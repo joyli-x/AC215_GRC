@@ -8,18 +8,27 @@ the camera, and is compared with the current fixed rule in
 
 | File | Purpose |
 |---|---|
-| `train.py` | Loads data (local or `gs://`), splits by person, trains, scores the model and the baseline rule (overall, confusion matrix, per person, per target, leave-one-person-out), saves `model.joblib`, `metrics.json`, `errors.csv`, `run_info.json`, logs to W&B |
+| `GAZE_RUNBOOK.md` | Step-by-step instructions for everything here: adding people, training, Vertex, the pipeline, shadow mode, troubleshooting |
+| `train.py` | Loads data (local or `gs://`), splits by person, trains, scores the model and the baseline rule (overall, confusion matrix, per person, per target, leave-one-person-out, sustained look-away events, operating-point sweep), saves `model.joblib`, `metrics.json`, `errors.csv`, `run_info.json`, logs to W&B |
 | `make_gaze_labels.py` | Turns one clip's transcript into a person's labels JSON, from the spoken cues ("top left", "notes", ...) |
 | `labels/` | One labels JSON per person (where they looked, and when) |
 | `make_gaze_table.py` | Joins visual's per-frame output (`evaluate.parquet`) with the recording script's time ranges into a labelled table |
-| `configs/gaze.yaml` | The gaze classifier: features, label, model, baseline rule, W&B project |
-| `configs/gaze_calibrated.yaml` | The same, on angles relative to each person's calibration (table built with `--calibrate`) |
+| `configs/gaze.yaml` | The gaze classifier on head and eye angles: features, label, model, baseline rule, W&B project |
+| `configs/gaze_blendshapes_balanced.yaml` | + eye openness and MediaPipe eye blendshapes, every person weighted equally (best overall) |
+| `configs/gaze_blendshapes_balanced_targets.yaml` | The same, with every person, class and scripted target weighted equally |
+| `configs/gaze_calibrated*.yaml` | The same models on angles relative to each person's calibration (table built with `--calibrate`) |
+| `configs/promotion.yaml` | The promotion gate's rules, fixed in advance |
 | `configs/demo.yaml` | Synthetic data, to test the whole path before real data exists |
 | `configs/gaze_labels.example.csv` | The labels format |
 | `Dockerfile`, `pyproject.toml`, `uv.lock` | The training image (pinned with uv) |
 | `submit.sh` | Build for amd64, push to Artifact Registry, submit to Vertex AI (refuses uncommitted changes) |
+| `gaze_pipeline.py`, `gaze_tasks.py`, `run_pipeline.sh` | The Vertex AI Pipeline: build table → train three configs in parallel → promotion gate |
+| `gate.py` | The promotion gate: checks each run against `configs/promotion.yaml`, registers a model only if it passes |
+| `compare_runs.py` | Side-by-side tables for several runs: per person, per target, look-away events, operating point |
+| `reading_over_time.py` | Whether eye movement over time separates reading from eye contact |
+| `ingest_sessions.py` | Consented app sessions → training data (`docs/gaze_training_data.md`) |
 | `.dockerignore` | Keeps `.env`, `.venv`, outputs and data out of the image |
-| `tests/` | `uv run pytest`; `test_train_metrics.py` covers the evaluation outputs |
+| `tests/` | `uv run pytest`: evaluation outputs, labels, table build, the gate, ingest |
 
 ## 1. Run locally
 
@@ -74,50 +83,19 @@ W&B project `grc-training`. Follow it with
 
 ## 4. The gaze classifier
 
-1. **Record** clips with the gaze script: look at the camera first, then at each marked target
-   (top left, top right, bottom left, bottom right, notes), saying the target aloud just before
-   each look and holding it for about 5 s. Directions are the person's own left and right. The
-   first camera look doubles as that person's calibration, so it must come first.
-2. **Get word timings** for each clip, from the audio service (`01_audio_features.json`) or the
-   WhisperX command line in the audio environment:
+The full workflow, with every command, is in **`GAZE_RUNBOOK.md`** (sections 1–4). In short:
 
-   ```bash
-   (cd ../audio && uv run whisperx PATH/elaine_1.webm --model small.en --language en \
-      --compute_type int8 --output_format json --output_dir /tmp/gaze_transcripts)
-   ```
-
-3. **Write the labels**: one JSON file per person in `labels/` (e.g. `labels/yide_gaze_labels.json`),
-   with each clip's file name, the looks (start, end, target, on_camera), and a note on how the
-   times were found and what counts as on camera. Write it by hand, as for Yide's clips, or from
-   the spoken cues (adds the clip, or replaces it if it's already there):
-
-   ```bash
-   uv run python make_gaze_labels.py /tmp/gaze_transcripts/zhuoying_clip_1.json \
-     --video zhuoying_clip_1.mp4 --person zhuoying --out labels/zhuoying_gaze_labels.json
-   ```
-
-   Spot-check a few looks against the video. If a cue was misheard, the script warns; fix that
-   look by hand. A clip's id everywhere else (`--frames`) is its file name without extension.
-4. **Run visual** on each clip; its output folder contains `evaluate.parquet`.
-5. **Build the table once, calibrated, and upload it to a new version folder** (never overwrite
-   an earlier version: past runs record the path they trained on):
-
-   ```bash
-   uv run python make_gaze_table.py \
-     --frames elaine_1=PATH/elaine_1/evaluate.parquet --frames kefan_1=PATH/kefan_1/evaluate.parquet \
-     --labels labels/yide_gaze_labels.json --labels labels/zhuoying_gaze_labels.json \
-     --out gaze_frames.csv --calibrate
-   gcloud storage cp gaze_frames.csv gs://$BUCKET/training/gaze/v2/gaze_frames.csv
-   ```
-
-   Commit `labels/` and `data.dvc` with it, so the run's commit pins the videos and labels.
-6. **Train both configs on that same table**, so raw and calibrated results are scored on the
-   same frames:
-
-   ```bash
-   ./submit.sh configs/gaze.yaml            gs://$BUCKET/training/gaze/v2/gaze_frames.csv
-   ./submit.sh configs/gaze_calibrated.yaml gs://$BUCKET/training/gaze/v2/gaze_frames.csv
-   ```
+1. **Record** each person with the gaze script: camera first, then each marked target (top left,
+   top right, bottom left, bottom right, notes, screen), saying the target aloud before each look
+   and holding it about 5 s, then the camera again. Directions are the person's own left and right.
+2. **Transcribe** each clip with WhisperX, and **write labels** from the spoken cues with
+   `make_gaze_labels.py` (one JSON per person in `labels/`). Spot-check looks against the video:
+   timestamps can drift after long pauses, and those looks are fixed by hand.
+3. **Run visual** on each clip (its output folder contains `evaluate.parquet`), then **build the
+   table** with `make_gaze_table.py` (`--calibrate` for the calibrated configs).
+4. **Train and compare** locally (`train.py`, `compare_runs.py`, `gate.py`), on Vertex AI
+   (`submit.sh`), or all at once with the pipeline (`./run_pipeline.sh v1`). Upload each table to
+   a new version folder and commit `labels/` and `data.dvc` first, so every run pins its data.
 
 Test frames come from **people the model never saw** (frames from one clip are near-duplicates,
 so a random frame split would overstate accuracy). `metrics.json` reports the model and the
@@ -126,9 +104,13 @@ baseline rule on exactly the same frames:
 - `model`, `baseline`: accuracy, precision, recall, F1 (and ROC AUC for the model) on the held-out people
 - `confusion`: true/false positives and negatives for each, with "positive" = on camera
 - `per_person`, `per_target`: the same comparison for each held-out person and each scripted
-  target (e.g. whether `screen_center` counts as on camera for the model but not the rule)
+  target (e.g. how often reading a script on screen is mistaken for eye contact)
 - `cv` (with `cv: leave_one_group_out`): every person held out in turn, mean and spread across
-  folds. With five people a single split is noisy, so this is the number to report.
+  folds. With seven people a single split is noisy, so this is the number to report.
+- `cv.events`: the predictions judged as users would see them, sustained look-aways (2 s+, never
+  brief glances): how many real look-aways were flagged, and false flags per minute of real eye contact
+- `cv.operating_point`: the decision threshold and minimum event length with the best recall within
+  a false-flag limit, plus an honest estimate of that choice on someone new (chosen without them)
 
 **Per-person calibration (`configs/gaze_calibrated.yaml`).** Much of the error comes from each
 person's own offset (camera position, seating, how MediaPipe reads their face), so "looking at
@@ -136,9 +118,11 @@ the camera" rarely measures as exactly 0°. `make_gaze_table.py --calibrate` use
 camera look as that person's zero and adds `rel_<angle>` features; those calibration frames are then
 dropped, and the clip's last camera look tests whether calibration holds. Build the table once with
 `--calibrate` and train both configs on it, so the four results (raw rule, raw model, calibrated
-rule, calibrated model) are scored on the same frames. On simulated people with offsets, the
-calibrated rule reached cross-validated F1 0.99 against 0.84 for the raw rule; real data will be
-less clean. Using this in the product needs a short "look at the camera" step before the interview.
+rule, calibrated model) are scored on the same frames. On simulated people with offsets it helped a
+lot, but **on the real data it didn't help on average**: on identical frames the calibrated model
+scored 0.66 balanced accuracy against 0.72 uncalibrated, helping some people and hurting others. A
+5-second camera look gives too noisy a baseline; a longer calibration step at session start is the
+fix to test.
 
 `errors.csv` lists the model's most confident mistakes with person, clip, time and target, so each
 one can be found in the video. All of this is logged to W&B as tables.
@@ -160,29 +144,62 @@ rows and train in seconds on one CPU machine (`n1-standard-4`).
 
 ## Results (Vertex AI pipeline run `2b7da9b-20261113-231710`, 2026-11-13)
 
-Seven people's recordings; frames split by person (held-out test people: Elaine, Elizabeth); the
-rule is the fixed 12°/15° threshold. Metrics on the held-out people; "LOPO" is the leave-one-person-out
-cross-validated balanced accuracy (mean over people). Full numbers: `metrics.json` in each run folder
-under `gs://ac215-grc-ml/training/gaze/pipeline_runs/2b7da9b-20261113-231710/runs/`, and W&B
+Seven people, 23 clips, 12,490 labelled frames; the rule is the fixed 12°/15° threshold. Every
+number below is from **leave-one-person-out cross-validation**: each person is held out in turn and
+the model never sees the person it's tested on. Full numbers: `metrics.json` in each run folder under
+`gs://ac215-grc-ml/training/gaze/pipeline_runs/2b7da9b-20261113-231710/runs/`, and W&B
 `benzyl/grc-training` (`docs/evidence/ms3/training/wnb/run_comparisons.png`).
 
-| Model (config) | F1 | Precision | Recall | Balanced acc. | ROC AUC | LOPO balanced acc. |
+| Model | CV F1 (model / rule) | CV balanced accuracy (model / rule) | Beats rule for | Look-aways caught | False flags per min | Gate |
 |---|---|---|---|---|---|---|
-| Rule 12°/15° (baseline) | 0.39 | 0.25 | 0.95 | 0.60 | — | 0.62 |
-| `gaze.yaml`: logistic regression on head/eye angles | 0.48 | 0.36 | 0.75 | 0.70 | 0.73 | 0.67 |
-| `gaze_blendshapes_balanced.yaml`: + eye blendshapes, class balancing | **0.55** | 0.41 | 0.86 | **0.77** | 0.83 | **0.73** |
-| `gaze_blendshapes_balanced_targets.yaml`: + per-person targets | 0.53 | 0.38 | 0.88 | 0.76 | 0.86 | 0.66 |
+| Gaze angles only (`gaze.yaml`) | 0.46 / 0.45 | 0.67 / 0.62 | 4 of 7 people | 71% (rule 36%) | 2.86 (rule 0.0) | rejected: share_of_people_beating_rule, held_out_false_flags_per_min, held_out_recall_gain_over_rule |
+| + eye features, people weighted equally (`gaze_blendshapes_balanced.yaml`) | **0.58** / 0.45 | **0.73** / 0.62 | **6 of 7** people | 69% (rule 36%) | 2.15 (rule 0.0) | rejected: held_out_false_flags_per_min, people_with_a_held_out_setting |
+| + eye features, people and targets weighted equally (`gaze_blendshapes_balanced_targets.yaml`) | 0.50 / 0.45 | 0.66 / 0.62 | 5 of 7 people | 53% (rule 36%) | 1.07 (rule 0.0) | rejected: held_out_false_flags_per_min, people_with_a_held_out_setting |
+
+Balanced accuracy averages how often on-camera and off-camera frames are each recognized. It's a
+fairer headline than F1, because only about 15% of frames are on camera. "Look-aways caught" and
+"false flags" count sustained (2 s+) look-aways, the way feedback would report them.
+
+**What the models get right:** the rule treats reading as eye contact. The best model recognizes
+looking down at notes 98% of the time (rule 17%) and reading a script on screen 65% (rule 2%),
+using eye openness and MediaPipe's look-down scores, which the rule never uses.
 
 **Promotion gate** (`configs/promotion.yaml`, decision in `gate/decision.json`, screenshot
-`docs/evidence/ms3/training/vertex_ai_gaze_promotion_gate_decision.png`): **no model promoted**.
-Every model beat the rule on frame-level metrics, but the gate judges what users would see, sustained
-look-away events, and there the models over-flag: at the held-out operating point the best model raised
-3.9 false "looked away" flags per minute of eye contact (limit 0.2; the plain-angles model 0.36), and
-an operating point that met the limit existed for only 1 of 7 people. The rule therefore stays in
-production. This is the gate working as designed: with a few people's data the classifier is a
-calibration, not a general gaze model.
+`docs/evidence/ms3/training/vertex_ai_gaze_promotion_gate_decision.png`): **no model promoted.**
+The models catch far more look-aways than the rule, but also raise false "you looked away" flags
+on real eye contact, the costlier mistake for a coaching tool. The gate allows 0.2 per minute.
+Choosing a decision setting without the person being tested:
+
+- for the angles-only model, a setting within the limit exists, but only by flagging as little as
+  the rule does (0.36 per minute held out, still over the limit, and 6 points more look-aways caught);
+- for the two eye-feature models, a setting within the limit exists only when Yide is left out,
+  because his clips (mostly reading) contain just 15 seconds of eye contact, where a single false
+  flag counts as 4 per minute.
+
+That points to the real limitation: there are only about **3 minutes** of labelled eye contact
+across all seven people, so one false flag anywhere already exceeds the limit. Showing a rate
+below 0.2 per minute would take about 15 minutes. The next data to collect is the cheapest kind:
+people answering a question while looking at the camera. **The rule stays in production** until a
+model passes, which is the gate working as designed.
 
 **Shadow mode: on.** The visual service on Cloud Run runs `gaze-blendshapes-balanced-20261113-213722`
-next to the rule (`/health` reports `shadow_model`), logs frame agreement and model-only events as
-stage `shadow`, and never shows the model's answer to users (`GAZE_RUNBOOK.md` section 5;
-`docs/evidence/ms3/logging_visual_shadow_mode.png`).
+next to the rule (a demo model, not promoted by the gate). `/health` reports it as `shadow_model`;
+each request logs frame agreement and model-only look-aways as stage `shadow` and saves
+`visual_shadow.json` next to the video; users only ever see the rule (`GAZE_RUNBOOK.md` section 5;
+`docs/evidence/ms3/logging_visual_shadow_mode.png`). On a clip of Kefan reading his answer from a
+script, the rule called 93% of it eye contact and flagged nothing; the model called 9% eye contact
+and flagged 5 sustained look-aways.
+
+**Single split, for reference.** The pipeline's saved model per config is trained on five people
+and tested on two held-out people (Elaine, Elizabeth). Those numbers are noisier than the
+cross-validation above but give precision, recall and ROC AUC:
+
+| Model (config) | F1 | Precision | Recall | Balanced acc. | ROC AUC |
+|---|---|---|---|---|---|
+| Rule 12°/15° (baseline) | 0.39 | 0.25 | 0.95 | 0.60 | — |
+| `gaze.yaml` | 0.48 | 0.36 | 0.75 | 0.70 | 0.73 |
+| `gaze_blendshapes_balanced.yaml` | **0.55** | 0.41 | 0.86 | **0.77** | 0.83 |
+| `gaze_blendshapes_balanced_targets.yaml` | 0.53 | 0.38 | 0.88 | 0.76 | 0.86 |
+
+More detail (per-target results, the reading-over-time analysis, limitations and next steps):
+`docs/ms3_gaze_and_visual.md`.

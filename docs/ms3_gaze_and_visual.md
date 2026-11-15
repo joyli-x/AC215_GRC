@@ -34,7 +34,7 @@ in production, logging where it disagrees.
 | Visual on Cloud Run | The video analysis service, deployed privately with `deploy.sh` | live |
 | Shadow mode | The classifier scores every frame next to the rule; users only see the rule; the comparison is logged and saved | live |
 | Monitoring | One structured log line per stage per request, queryable in Cloud Logging | live |
-| Consented training data | With consent, a guided one-minute calibration task becomes labeled training data automatically | visual and training sides built and tested; frontend and api-service to do |
+| Consented training data | With consent, a guided one-minute calibration task becomes labeled training data automatically | built end to end (app, api-service, visual, training) |
 
 ## Results
 
@@ -209,7 +209,8 @@ In `docs/evidence/ms3/`:
 
 | Screenshot | Shows |
 |---|---|
-| W&B runs comparison and one run's tables: `wnb/` (folder) | experiment tracking, with config, commit, and data version per run |
+| W&B runs comparison and one run's tables: `wnb/` (folder)
+ | experiment tracking, with config, commit, and data version per run |
 | `training/vertex_ai_gaze_pipeline_run_graph.png` | the pipeline on Vertex AI, 5/5 steps |
 | `training/vertex_ai_gaze_promotion_gate_decision.png` | the gate's checks for all three models |
 | `cloud_run_curl_visual.png` | the deployed service answering `/health` (shadow model loaded) and `/analyze` |
@@ -231,8 +232,14 @@ In `docs/evidence/ms3/`:
 - **Fairness:** with seven people we can't test how eye measurements hold up across glasses,
   lighting (one clip was flagged as backlit and underexposed throughout), eye shapes, or
   neurodivergent gaze patterns.
-- **Next steps:** a 10-second calibration step at session start; the consented calibration task
-  (frontend and api-service, per `docs/gaze_training_data.md`); a gate that says "not enough
+- **Calibration task timing (gaze training data):** the app's calibration task appears to record the
+  *planned* step times (exactly 0–10 s, 10.8–25.8 s, ...) rather than measuring when each prompt
+  actually appeared relative to the start of the recording. A late recorder start or a slow prompt
+  would shift every label by that amount. Trimming 0.75 s from each look and the ingest's quality
+  checks absorb small offsets. TODO (frontend): measure `start_s`/`end_s` with `performance.now()`
+  after the recorder's `onstart`, as in `docs/gaze_training_data.md`, section 3.
+- **Next steps:** a 10-second calibration step at session start; a gate that says "not enough
   evidence" instead of "failed" when eye-contact minutes are too few; and graduated trust, where a
   model that can't yet *tell* users anything may first *ask* them ("were you reading notes
   here?"), with their answers becoming new labels.
+

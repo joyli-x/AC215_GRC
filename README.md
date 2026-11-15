@@ -22,37 +22,64 @@ not deployed behind it. The team's existing mock `api-service` deployment is pre
 | MS3 objective | What we built | Where |
 |---|---|---|
 | **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`, re-run on a new labelled set (5 clips, 4 speakers, with hand-marked pauses and technical terms); a W&B Sweep of the pause threshold and filler rules checked with leave-one-speaker-out (threshold raised from 0.3 s to 0.4 s); and a technical-vocabulary prompt that fixes "Kenya's neighbor" -> "k-nearest neighbor". Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: it found twice as many filler words as `small.en` and was 1.6× faster. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
-| **Serverless training (Vertex AI)** | One config-driven trainer, run as Vertex AI custom jobs and logged to W&B (`benzyl/grc-training`). The model is a **gaze classifier** ("is this person looking at the camera?") trained on our own scripted recordings and compared with the fixed 12°/15° rule, tested on people the model never saw (leave-one-person-out). Three runs succeeded on 2026-11-11: base features, plus expression (blendshape) features, plus blendshapes with class balancing. Result (pipeline run 2026-11-13, 7 people, held-out people Elaine and Elizabeth): the best model, logistic regression on head/eye angles plus eye blendshapes with class balancing, reached **F1 0.55 vs 0.39 for the rule** (balanced accuracy 0.77 vs 0.60; leave-one-person-out mean 0.73 vs 0.62). The promotion gate did **not** promote any model: it raised too many false "you looked away" flags per minute of eye contact (3.9 vs the 0.2 limit), so the rule stays in production and the best model runs in shadow mode on the visual service (`src/training/README.md`, Results). Multi-GPU is not applicable: small scikit-learn models train in seconds on one CPU machine. | [`src/training/`](src/training/README.md) |
+| **Serverless training (Vertex AI)** | One config-driven trainer, run as Vertex AI custom jobs and logged to W&B (`benzyl/grc-training`). The model is a **gaze classifier** ("is this person looking at the camera?") trained on our own scripted recordings and compared with the fixed 12°/15° rule, tested on people the model never saw (leave-one-person-out). Three runs succeeded on 2026-11-11: base features, plus expression (blendshape) features, plus blendshapes with class balancing. Result (Vertex AI pipeline run 2026-11-13, 7 people, each held out in turn): the best model, logistic regression on head/eye angles plus eye blendshapes with every person weighted equally, reached **balanced accuracy 0.73 vs 0.62 for the rule** (F1 0.58 vs 0.45) and beat the rule for 6 of 7 people; it recognizes looking down at notes 98% of the time (rule 17%) and reading a script on screen 65% (rule 2%), which the rule treats as eye contact. The promotion gate did **not** promote any model: judged as users would see it, it raised 2.2 false "you looked away" flags per minute of real eye contact against a limit of 0.2, and with only about 3 minutes of labelled eye contact that rate can't yet be measured precisely enough to pass. So the rule stays in production, and a candidate model runs next to it in shadow mode on the visual service, logging where they disagree without users seeing it (`src/training/README.md`, Results). Multi-GPU is not applicable: small scikit-learn models train in seconds on one CPU machine. | [`src/training/`](src/training/README.md) |
 | **ML pipeline (Vertex AI Pipelines)** | interview-rag question bank: preprocessing → embeddings → live Gemini evaluation; successful run on 2026-11-09. | [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) |
 | **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). visual is deployed (private, 4 GiB, attached service account `visual@`, reads `gs://` clips). The full app (api-service + web page) is deployed publicly and calls audio, visual and interview-rag on Cloud Run with identity tokens; uploads and results live in `gs://ac215-grc-sessions/sessions/<id>/`. One full answer (audio + visual + grading) ran end to end in the cloud on 2026-11-13: `docs/evidence/ms3/cloud_full_analyze.json`. Not deployed: nothing; Docker Compose remains the local dev path. | Deploy table below |
 | **Production monitoring** | Services log one JSON line per stage (`service`, `stage`, `duration_ms`, `status`, `session_id`/`request_id`), collected by Cloud Logging; queries documented. | Monitoring section below |
 | **Shared cloud setup and integration (platform)** | One idempotent script creates everything the team shares on GCP (APIs, Artifact Registry, sessions + ML buckets, one service account per service plus training and pipeline, W&B and salt secrets, budget alert). api-service stores uploads in Cloud Storage, calls the private services with identity tokens, logs one JSON line per stage, degrades gracefully when a service is down, and has a `MOCK=1` demo mode. New in MS3: consented calibration data for the gaze classifier (`docs/gaze_training_data.md`). | [`infra/`](infra/README.md), [`src/api-service/`](src/api-service/README.md) |
 | **Working API** | api-service endpoints documented and tested with the other services mocked; private downstream calls use identity tokens. interview-rag API documented and tested. | [`src/api-service/README.md`](src/api-service/README.md), [`src/interview-rag/README.md`](src/interview-rag/README.md) |
 
-LLM/RAG changes since MS2:
+### LLM/RAG changes since MS2:
 
 - Added optional Microsoft, Amazon and Google practice, with 15 questions per company manually mapped to competencies described in official hiring guidance. The default four-question set combines two company questions with two role/résumé-matched questions, excludes previously asked questions and reports insufficient coverage.
 - Added company-aware Gemini feedback, score validation, transcript quote verification, error handling and structured logs.
 - Added Cloud Run deployment scripts and a Vertex AI Pipeline for question-bank preprocessing, embeddings and live Gemini evaluation; verified real question selection and grading in the cloud.
 
+### Gaze classifier and visual service changes since MS2:
+
+Overview, results and how to run everything: [`docs/ms3_gaze_and_visual.md`](docs/ms3_gaze_and_visual.md).
+
+- **Trained a gaze classifier** to replace the fixed 12°/15° eye-contact rule, on labeled
+  recordings from seven people, evaluated with each person held out. The rule treats reading as
+  eye contact (desk notes 17%, screen reading 2% recognized); the best model recognizes 98% and
+  65%, and is better than the rule for six of seven people.
+- **Evaluated it the way users experience it:** sustained look-aways only (never brief glances),
+  with false "you looked away" flags per minute of real eye contact, plus a sweep over decision
+  settings with an honest estimate on unseen people.
+- **Training on Vertex AI**, tracked in W&B with commit, data version, config and seed per run.
+- **Vertex AI Pipeline with a promotion gate:** build table → train three configs in parallel →
+  gate with rules fixed in advance. It ran on Vertex and rejected all three models for raising too
+  many false alarms, so the rule stays live.
+- **Visual service on Cloud Run** (private, `deploy.sh`), with `gs://` inputs, a fresh folder per
+  request, and one structured log line per stage in Cloud Logging.
+- **Shadow mode in production:** the classifier scores every video next to the rule, without
+  changing what users see; the comparison is logged and saved per session.
+- **Consented training data:** with the user's consent, a guided one-minute calibration task in the
+  app (Answer tab) becomes labeled training data automatically: api-service saves the consent and the
+  task, visual keeps the measurements (never the video), and `ingest_sessions.py` turns consented
+  sessions into new pipeline inputs. Users can withdraw in Settings. Contract:
+  [`docs/gaze_training_data.md`](docs/gaze_training_data.md).
+
 ### Reproduce a training run
 
 ```bash
 cd src/training
-uv sync && uv run pytest                                        # 24 tests
+uv sync && uv run pytest                                        # about 60 tests
 uv run python train.py --config configs/demo.yaml --wandb off   # local, synthetic data
 
 # Vertex AI (project ac215-peter). Commit first: submit.sh refuses uncommitted changes.
 export PROJECT=ac215-peter BUCKET=ac215-grc-ml REPO=grc \
        SA=training@ac215-peter.iam.gserviceaccount.com WANDB_ENTITY=benzyl
 ./submit.sh configs/demo.yaml
-./submit.sh configs/gaze.yaml gs://ac215-grc-ml/training/gaze/gaze_frames.csv
+./submit.sh configs/gaze_blendshapes_balanced.yaml gs://ac215-grc-ml/training/gaze/v2/gaze_frames_raw.csv
 ```
 
 The W&B key is read from Secret Manager (`wandb-api-key`), never from the repo. Each run saves
 `model.joblib`, `metrics.json`, `errors.csv` and `run_info.json` (config, data hash, git commit,
 library versions) to `gs://ac215-grc-ml/training/<config>/runs/<commit>-<time>/model/`.
-Building the gaze table from recordings: [`src/training/README.md`](src/training/README.md).
+Building the gaze table from recordings, comparing runs and the promotion gate: [`src/training/README.md`](src/training/README.md)
+and [`src/training/GAZE_RUNBOOK.md`](src/training/GAZE_RUNBOOK.md). (Use whichever `training/gaze/vN/` table version
+exists: `gcloud storage ls gs://ac215-grc-ml/training/gaze/`.)
 Audio experiments: [`src/audio/README.md`](src/audio/README.md) section 7.
 
 ### Deploy and redeploy
@@ -74,6 +101,11 @@ Two Vertex AI Pipelines:
   It builds the training image, submits the pipeline (build the labelled table → train three models → gate: promote
   only if the model beats the current one), and runs under `pipeline@`. Steps and evidence:
   [`src/training/GAZE_RUNBOOK.md`](src/training/GAZE_RUNBOOK.md) section 4.
+  
+   -  [`src/training/GAZE_RUNBOOK.md`](src/training/GAZE_RUNBOOK.md) section 4. Last run (2026-11-13): 5/5 steps in
+  8.5 minutes, no model promoted; graph `docs/evidence/ms3/training/vertex_ai_gaze_pipeline_run_graph.png`, decision
+  `vertex_ai_gaze_promotion_gate_decision.png`.
+
 - **Question bank** (preprocess → embed → live evaluation, no training): [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md),
   compile and submit `vertex_pipeline.py`. Run graph: `docs/evidence/ms3/rag/cloud_screenshots/pipeline_success.jpg`.
 
@@ -118,11 +150,13 @@ Cloud Run sends each service's output to Cloud Logging. Open
 
 | To see | Query |
 |---|---|
-| One service | `resource.type="cloud_run_revision" resource.labels.service_name="interview-rag"` (or `audio`) |
+| One service | `resource.type="cloud_run_revision" resource.labels.service_name="interview-rag"` (or `audio`, `visual`, `api-service`) |
 | Errors only | add `severity>=ERROR` |
 | One answer across services | `jsonPayload.session_id="<SESSION_ID>"` |
+| Gaze shadow mode (model vs rule per video) | `resource.labels.service_name="visual" jsonPayload.stage="shadow"` |
 
-What each service logs: [audio](src/audio/README.md) section 11, [interview-rag](src/interview-rag/MS3.md).
+What each service logs: [audio](src/audio/README.md) section 11, [visual](src/visual/README.md) (Monitoring),
+[interview-rag](src/interview-rag/MS3.md).
 Request counts, error rates and latency come from Cloud Run's built-in metrics.
 
 ### Evidence (MS3)
