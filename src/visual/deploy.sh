@@ -11,7 +11,8 @@
 #   PROJECT (ac215-peter), REGION (us-central1), REPO (grc), SERVICE (visual),
 #   SA (visual@$PROJECT.iam.gserviceaccount.com), CALLER_SA (api-service@...: allowed to call it),
 #   ML_BUCKET (ac215-grc-ml: where shadow models live), MEMORY (4Gi), CPU (2),
-#   SHADOW_MODEL (gs:// CANDIDATE.json or run folder; unset = shadow mode off),
+#   SHADOW_MODEL (gs:// CANDIDATE.json or run folder = turn shadow mode on with that model;
+#                 off = turn it off; unset = keep whatever the service has now),
 #   INVOKERS (extra comma-separated members allowed to call it, e.g. the TF: user:tf@harvard.edu).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -31,14 +32,19 @@ TAG="${COMMIT}-$(date +%Y%m%d-%H%M%S)"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${SERVICE}:${TAG}"
 
 ENV_VARS="GIT_COMMIT=${COMMIT}"
-[ -n "${SHADOW_MODEL:-}" ] && ENV_VARS="${ENV_VARS},GAZE_SHADOW_MODEL=${SHADOW_MODEL}"
+ENV_FLAGS=(--update-env-vars "${ENV_VARS}")
+case "${SHADOW_MODEL:-}" in
+  "")  ;;                                                     # keep the current GAZE_SHADOW_MODEL (if any)
+  off) ENV_FLAGS+=(--remove-env-vars GAZE_SHADOW_MODEL) ;;    # shadow mode off
+  *)   ENV_VARS="${ENV_VARS},GAZE_SHADOW_MODEL=${SHADOW_MODEL}"; ENV_FLAGS=(--update-env-vars "${ENV_VARS}") ;;
+esac
 
 run() { echo "+ $*" >&2; [ -n "${DRY_RUN:-}" ] || "$@"; }
 
 echo "== build ${IMAGE}"
 run gcloud builds submit . --tag "${IMAGE}" --project "${PROJECT}" --quiet
 
-if [ -n "${SHADOW_MODEL:-}" ]; then
+if [ -n "${SHADOW_MODEL:-}" ] && [ "${SHADOW_MODEL}" != "off" ]; then
   # before deploying: the new container loads the shadow model from the ML bucket at startup
   echo "== shadow model access"
   run gcloud storage buckets add-iam-policy-binding "gs://${ML_BUCKET}" \
@@ -53,9 +59,9 @@ run gcloud run deploy "${SERVICE}" --image "${IMAGE}" --region "${REGION}" --pro
   --service-account "${SA}" --no-allow-unauthenticated \
   --cpu "${CPU}" --memory "${MEMORY}" --cpu-boost --concurrency 1 --timeout 900 \
   --min-instances 0 --max-instances 3 \
-  --update-env-vars "${ENV_VARS}" --quiet
-# update-env-vars (not set-env-vars): a redeploy keeps settings it doesn't mention, e.g. an existing
-# GAZE_SHADOW_MODEL, so shadow mode is not switched off by accident.
+  "${ENV_FLAGS[@]}" --quiet
+# update-env-vars (not set-env-vars): a redeploy keeps settings it doesn't mention, so shadow mode is
+# not switched off by accident; SHADOW_MODEL=off removes GAZE_SHADOW_MODEL explicitly.
 
 echo "== permissions"
 run gcloud run services add-iam-policy-binding "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \

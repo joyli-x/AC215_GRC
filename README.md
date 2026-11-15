@@ -62,7 +62,7 @@ Audio experiments: [`src/audio/README.md`](src/audio/README.md) section 7.
 | interview-rag | `src/interview-rag/deploy.sh` | private, attached service account | [`MS3.md`](src/interview-rag/MS3.md) |
 | Public preview (api-service + real RAG) | `src/api-service/deploy_rag_preview.sh` | public, 512 MiB | [`MS3.md`](src/interview-rag/MS3.md) |
 | audio | `PROJECT=... REGION=... REPO=grc SA=... bash src/audio/deploy.sh` | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private | [`src/audio/README.md`](src/audio/README.md) section 10 |
-| visual | `bash infra/deploy_visual.sh` (same settings as the live service deployed 2026-11-13) | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private (api-service only) | [`infra/README.md`](infra/README.md) |
+| visual | `bash infra/deploy_visual.sh` (runs `src/visual/deploy.sh`; `SHADOW_MODEL=gs://…` turns shadow mode on, `off` turns it off, unset keeps it) | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private (api-service only); image tag `<git-sha>-<timestamp>` | [`src/visual/README.md`](src/visual/README.md) |
 | api-service (full app with video analysis) | `bash infra/deploy_api_service.sh` (`MOCK=1 …` for a demo without the other services) | public, 1 GiB, timeout 3600 s, `SESSIONS_BUCKET=ac215-grc-sessions`, service URLs resolved from Cloud Run, identity token per call; live at https://api-service-ffhi3dlfja-uc.a.run.app | [`infra/README.md`](infra/README.md), [`src/api-service/README.md`](src/api-service/README.md) |
 
 ### Run the ML pipeline

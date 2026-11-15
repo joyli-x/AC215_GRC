@@ -23,13 +23,18 @@ RAG_URL="${RAG_URL:-$(url_of interview-rag)}"
 echo "== build $IMAGE"
 gcloud builds submit src/api-service --tag "$IMAGE" --project "$PROJECT" --quiet
 
-echo "== deploy $SERVICE (mock=${MOCK:-0}; audio=$AUDIO_URL visual=$VISUAL_URL rag=$RAG_URL)"
+# Only URLs that resolved are written, so a failed lookup never blanks a working one on the service.
+ENV_VARS="SESSIONS_BUCKET=$SESSIONS_BUCKET,MOCK=${MOCK:-0}"
+[ -n "$AUDIO_URL" ] && ENV_VARS="$ENV_VARS,AUDIO_URL=$AUDIO_URL"
+[ -n "$VISUAL_URL" ] && ENV_VARS="$ENV_VARS,VISUAL_URL=$VISUAL_URL"
+[ -n "$RAG_URL" ] && ENV_VARS="$ENV_VARS,RAG_URL=$RAG_URL"
+echo "== deploy $SERVICE (mock=${MOCK:-0}; audio=${AUDIO_URL:-keep} visual=${VISUAL_URL:-keep} rag=${RAG_URL:-keep})"
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
   --service-account "api-service@$PROJECT.iam.gserviceaccount.com" \
   --allow-unauthenticated \
   --memory 1Gi --cpu 1 --concurrency 10 --min-instances 0 --max-instances 3 \
   --timeout 3600 \
-  --update-env-vars "SESSIONS_BUCKET=$SESSIONS_BUCKET,MOCK=${MOCK:-0},AUDIO_URL=$AUDIO_URL,VISUAL_URL=$VISUAL_URL,RAG_URL=$RAG_URL" \
+  --update-env-vars "$ENV_VARS" \
   --set-secrets "GAZE_USER_HASH_SALT=gaze-user-hash-salt:latest" \
   --quiet
 

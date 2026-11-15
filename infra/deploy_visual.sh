@@ -6,8 +6,9 @@
 #   bash infra/deploy_visual.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash src/visual/deploy.sh "$@"
+bash src/visual/deploy.sh                      # configuration is by environment variables only
 [ -n "${DRY_RUN:-}" ] && exit 0
 URL=$(gcloud run services describe "${SERVICE:-visual}" --region "${REGION:-us-central1}" --project "${PROJECT:-ac215-peter}" --format 'value(status.url)')
 echo "== health: $URL/health"
-curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/health"; echo
+curl -sf -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/health" || { echo "!! /health failed (HTTP error); check the service logs"; exit 1; }
+echo
