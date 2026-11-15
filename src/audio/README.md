@@ -52,7 +52,7 @@ active, run `deactivate` first.
 uv run pytest
 ```
 
-Expected: **89 passed, 1 skipped**, in a few seconds. Test inputs are in `tests/testdata/`, so
+Expected: **129 passed, 1 skipped**, in a few seconds. Test inputs are in `tests/testdata/`, so
 the suite runs on a fresh clone without `dvc pull`. The skipped test runs the real model on
 real recordings and only runs when asked:
 
@@ -158,7 +158,7 @@ Labels are in `eval/labels/` (one `CLIP.labels.json` per recording: the transcri
 the rough time of each filler). Each run is saved in `eval/experiments/{run_id}/` with its
 settings, library versions, git commit and DVC data version (`data@d75ab114`). Results and next
 steps are written up in `eval/EXPERIMENTS.md`. So far: the disfluency prompt takes filler recall
-from 0% to 73% on our labelled clips, so it stays on in the service.
+from 0% to 62% on our labelled clips (5 clips, 4 speakers), so it stays on in the service.
 
 **Tracking in Weights & Biases.** One-time setup: `uv add --dev wandb`, then `uv run wandb login`
 (or put `WANDB_API_KEY` in a git-ignored `.env`). Then:
@@ -222,7 +222,7 @@ uv run python eval/cost_estimate.py eval/aligned/base_prompt eval/aligned/smalle
 
 ## 9. Known limitations
 
-- Filler detection reads the transcript, so it misses fillers Whisper leaves out (recall 0.73
+- Filler detection reads the transcript, so it misses fillers Whisper leaves out (recall 0.62 across 4 speakers
   with the prompt on our clips).
 - A word's `score` is the alignment model's match score, not Whisper's confidence that the word
   is right.

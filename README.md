@@ -21,7 +21,7 @@ not deployed behind it. The team's existing mock `api-service` deployment is pre
 
 | MS3 objective | What we built | Where |
 |---|---|---|
-| **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`, re-run on a new labelled set (5 clips, 4 speakers, with hand-marked pauses and technical terms); a W&B Sweep of the pause threshold and filler rules checked with leave-one-speaker-out (threshold raised from 0.3 s to 0.4 s); and a technical-vocabulary prompt that fixes "Kenya's neighbor" -> "k-nearest neighbor". Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: it found twice as many filler words as `small.en` and was 1.6× faster. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
+| **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`, re-run on a new labelled set (5 clips, 4 speakers, with hand-marked pauses and technical terms); a W&B Sweep of the pause threshold and filler rules checked with leave-one-speaker-out (threshold raised from 0.3 s to 0.4 s); and a technical-vocabulary prompt that fixes "Kenya's neighbor" -> "k-nearest neighbor". Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: across 4 speakers it caught more filler words than `small.en` (recall 0.62 vs 0.38) at 1.7× the speed and about 60% of the cost; `small.en` was better at technical terms, which the vocabulary prompt recovers more cheaply. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
 | **Serverless training (Vertex AI)** | One config-driven trainer, run as Vertex AI custom jobs and logged to W&B (`benzyl/grc-training`). The model is a **gaze classifier** ("is this person looking at the camera?") trained on our own scripted recordings and compared with the fixed 12°/15° rule, tested on people the model never saw (leave-one-person-out). Three runs succeeded on 2026-11-11: base features, plus expression (blendshape) features, plus blendshapes with class balancing. Result (pipeline run 2026-11-13, 7 people, held-out people Elaine and Elizabeth): the best model, logistic regression on head/eye angles plus eye blendshapes with class balancing, reached **F1 0.55 vs 0.39 for the rule** (balanced accuracy 0.77 vs 0.60; leave-one-person-out mean 0.73 vs 0.62). The promotion gate did **not** promote any model: it raised too many false "you looked away" flags per minute of eye contact (3.9 vs the 0.2 limit), so the rule stays in production and the best model runs in shadow mode on the visual service (`src/training/README.md`, Results). Multi-GPU is not applicable: small scikit-learn models train in seconds on one CPU machine. | [`src/training/`](src/training/README.md) |
 | **ML pipeline (Vertex AI Pipelines)** | interview-rag question bank: preprocessing → embeddings → live Gemini evaluation; successful run on 2026-11-09. | [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) |
 | **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). visual is deployed (private, 4 GiB, attached service account `visual@`, reads `gs://` clips). The full app (api-service + web page) is deployed publicly and calls audio, visual and interview-rag on Cloud Run with identity tokens; uploads and results live in `gs://ac215-grc-sessions/sessions/<id>/`. One full answer (audio + visual + grading) ran end to end in the cloud on 2026-11-13: `docs/evidence/ms3/cloud_full_analyze.json`. Not deployed: nothing; Docker Compose remains the local dev path. | Deploy table below |
@@ -253,6 +253,9 @@ The working app at `http://localhost:8000`:
 | `audio` | Labeled evaluation clips | DVC: `data.dvc` in git, files in `gs://ac215_grc` (`dvc pull`). Each experiment run records the `.dvc` md5 (`src/audio/eval/EXPERIMENTS.md`). |
 | `audio` | Models | Whisper `base` via WhisperX, wav2vec2 alignment, Praat (pinned in `src/audio/uv.lock`) |
 | `visual` | Model | MediaPipe `face_landmarker` float16 v1, downloaded at image build time |
+| `audio` | MS3 evaluation set | 5 clips from 4 speakers in `data/clips_eval/` (same DVC version), labels in `src/audio/eval/labels/`; every run records the `.dvc` md5 |
+| `training` | Gaze training data | visual's per-frame outputs and labels, uploaded as versioned folders `gs://ac215-grc-ml/training/gaze/inputs/<v1, v2>/`; every run records the data file's SHA-256 and the git commit in `run_info.json` and W&B (`src/training/GAZE_RUNBOOK.md`) |
+| `training` / `visual` | Gaze model | registered at `gs://ac215-grc-ml/training/gaze/registry/CANDIDATE.json` only if it passes the promotion gate (none has yet); the visual service can score frames with a model in shadow mode (`GAZE_SHADOW_MODEL`) while the rule stays in production |
 | `api-service` | none | — |
 
 Python packages are pinned per container in each `uv.lock`.
@@ -265,7 +268,9 @@ Each service tests on its own, with no other container running:
 cd src/api-service   && uv sync && uv run pytest   # front desk, with the other services faked
 cd src/interview-rag && uv sync && uv run pytest
 cd src/audio         && uv sync && uv run pytest
-cd src/visual        && uv run test.py <short_clip.mp4> --model models/face_landmarker.task   # sanity check
+cd src/visual        && uv sync && uv run pytest -q   # HTTP API and shadow mode, with a stand-in model
+cd src/training      && uv sync && uv run pytest      # trainer, metrics, gaze tables, submit script
+cd src/visual        && uv run test.py <short_clip.mp4> --model models/face_landmarker.task   # manual check on a real clip
 ```
 
 ## Known issues
@@ -284,10 +289,13 @@ src/api-service/     front desk + web page (static/index.html)
 src/audio/           speech service (+ eval/ experiments)
 src/visual/          face/gaze service
 src/interview-rag/   question selection + answer grading
+src/training/        training on Vertex AI: trainer, gaze pipeline, promotion gate (Milestone 3)
 templates/           JSON contracts between the services
 scripts/             data-manifest tooling
 docs/evidence/       sample run: inputs, outputs, logs, running containers
 docs/mockup/         screenshots of the app
 infra/               GCP setup and Cloud Run deploy scripts (Milestone 3)
+docs/FAILURE_MODES.md  what happens when each part fails
+docs/gaze_training_data.md  consented in-app calibration task that collects gaze training data
 docker-compose.yml   the whole app
 ```
