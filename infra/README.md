@@ -15,7 +15,7 @@ Each service owner keeps their own deploy script next to their service and follo
 | Cloud Run services | `api-service` (public), `audio`, `visual`, `interview-rag` (private: only api-service may call them). Note the audio **service** is `audio`; its service **account** is `audio-service@` (account ids need 6+ characters). |
 | Service accounts | `api-service@`, `audio-service@` (ids need 6+ chars), `visual@`, `interview-rag@`, plus `training@` (Vertex AI custom jobs) and `pipeline@` (Vertex AI Pipelines), all `…@ac215-peter.iam.gserviceaccount.com` |
 | Secrets | `wandb-api-key` (training), `gaze-user-hash-salt` (api-service, see `docs/gaze_training_data.md`; created with a random value by `gcp_setup.sh`) |
-| W&B | team (entity) `benzyl` (Yide's academic org; the plan allows one team), project `interview-coach` → `wandb.init(entity="benzyl", project="interview-coach")`; API key in Secret Manager `wandb-api-key` |
+| W&B | team (entity) `benzyl` (Yide's academic org; the plan allows one team), projects `grc-audio` (audio experiments) and `grc-training` (training, gaze pipeline) → `wandb.init(entity="benzyl", project="grc-training")`; API key in Secret Manager `wandb-api-key` |
 | Access | api-service is public (anyone with the URL); the other three accept only identity tokens from api-service |
 
 Service-account roles (see the script for the exact bindings): api-service reads/writes the sessions
