@@ -209,9 +209,7 @@ In `docs/evidence/ms3/`:
 
 | Screenshot | Shows |
 |---|---|
-| W&B runs comparison and one run's tables: `wnb/` (folder)
- | experiment tracking, with config, commit, and data version per run |
-| `training/vertex_ai_gaze_pipeline_run_graph.png` | the pipeline on Vertex AI, 5/5 steps |
+| `training/wnb/run_comparisons.png`, `training/wnb/result_blendshapesbalanced_run.png`, `wnb/` (folder) | experiment tracking: the three models compared, and one run's config, commit, data version and tables | `training/vertex_ai_gaze_pipeline_run_graph.png` | the pipeline on Vertex AI, 5/5 steps |
 | `training/vertex_ai_gaze_promotion_gate_decision.png` | the gate's checks for all three models |
 | `cloud_run_curl_visual.png` | the deployed service answering `/health` (shadow model loaded) and `/analyze` |
 | Cloud Run Revisions and Metrics tabs: `cloud_run_revisions_visual.png`, `cloud_run_metrics_visual.png` | the deployed, healthy revision; requests and latency |
