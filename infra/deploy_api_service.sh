@@ -29,7 +29,7 @@ gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PRO
   --allow-unauthenticated \
   --memory 1Gi --cpu 1 --concurrency 10 --min-instances 0 --max-instances 3 \
   --timeout 3600 \
-  --set-env-vars "SESSIONS_BUCKET=$SESSIONS_BUCKET,MOCK=${MOCK:-0},AUDIO_URL=$AUDIO_URL,VISUAL_URL=$VISUAL_URL,RAG_URL=$RAG_URL" \
+  --update-env-vars "SESSIONS_BUCKET=$SESSIONS_BUCKET,MOCK=${MOCK:-0},AUDIO_URL=$AUDIO_URL,VISUAL_URL=$VISUAL_URL,RAG_URL=$RAG_URL" \
   --set-secrets "GAZE_USER_HASH_SALT=gaze-user-hash-salt:latest" \
   --quiet
 

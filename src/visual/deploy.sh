@@ -51,9 +51,11 @@ echo "== deploy ${SERVICE}"
 # no-allow-unauthenticated: only api-service (and anyone in INVOKERS) may call it
 run gcloud run deploy "${SERVICE}" --image "${IMAGE}" --region "${REGION}" --project "${PROJECT}" \
   --service-account "${SA}" --no-allow-unauthenticated \
-  --cpu "${CPU}" --memory "${MEMORY}" --concurrency 1 --timeout 900 \
+  --cpu "${CPU}" --memory "${MEMORY}" --cpu-boost --concurrency 1 --timeout 900 \
   --min-instances 0 --max-instances 3 \
-  --set-env-vars "${ENV_VARS}" --quiet
+  --update-env-vars "${ENV_VARS}" --quiet
+# update-env-vars (not set-env-vars): a redeploy keeps settings it doesn't mention, e.g. an existing
+# GAZE_SHADOW_MODEL, so shadow mode is not switched off by accident.
 
 echo "== permissions"
 run gcloud run services add-iam-policy-binding "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
