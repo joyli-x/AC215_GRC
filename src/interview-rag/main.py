@@ -741,8 +741,9 @@ def deprecated_rag_query():
 
 
 import mock  # noqa: E402
-if mock.enabled():  # MOCK=1 (CI): answer without Gemini or a GCP key; installed last so it runs
-    mock.install(app)  # after the request-id hooks above
+# MOCK=1 (CI): answer without Gemini or a GCP key. Registered last so it runs after the request-id
+# hooks above; it checks MOCK on every request, so it does nothing in normal runs.
+mock.install(app)
 
 
 if __name__ == "__main__":

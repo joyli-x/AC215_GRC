@@ -35,6 +35,8 @@ def _evaluation_path() -> Path:
 def install(app) -> None:
     @app.before_request
     def _mock():
+        if not enabled():
+            return None
         path = request.path
         if path == "/health":
             return jsonify({"status": "ok", "mock": True})

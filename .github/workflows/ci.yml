@@ -13,8 +13,8 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  MOCK: "1"
+# MOCK=1 is set only inside the containers (docker-compose.ci.yml), never for the whole workflow:
+# the unit tests check the real code paths, and with MOCK=1 every service answers from its example JSON.
 
 jobs:
   # ---------------------------------------------------------------- lint
@@ -91,13 +91,17 @@ jobs:
         working-directory: src/${{ matrix.service }}
         # --cov target: the service's code package. Adjust here if a folder is named differently.
         run: |
+          # the service's own code; one-off scripts and notebooks-style tools are not counted
           case "${{ matrix.service }}" in
-            audio) COV=app ;;
-            *)     COV=. ;;
+            api-service)   COV="--cov=main" ;;
+            audio)         COV="--cov=app" ;;
+            visual)        COV="--cov=api --cov=pipeline --cov=config --cov=shadow --cov=mock" ;;
+            interview-rag) COV="--cov=main --cov=selection --cov=vector_store --cov=observability --cov=mock" ;;
+            training)      COV="--cov=train --cov=gate --cov=ingest_sessions --cov=gaze_tasks --cov=make_gaze_table" ;;
           esac
           printf '[run]\nomit =\n    .venv/*\n    tests/*\n    test*.py\n    */test_*.py\n' > .coveragerc
           uv run --with pytest-cov pytest -m "not integration and not system" \
-            --cov="$COV" --cov-config=.coveragerc --cov-report=term-missing --cov-report=xml \
+            $COV --cov-config=.coveragerc --cov-report=term-missing --cov-report=xml \
             --cov-fail-under=50
       - uses: actions/upload-artifact@v4
         if: always()
@@ -134,11 +138,20 @@ jobs:
           enable-cache: true
       - uses: docker/setup-buildx-action@v3
       - uses: crazy-max/ghaction-github-runtime@v3
+      - name: Free disk space (preinstalled SDKs we never use)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af
+          df -h /
       - name: Start the stack in mock mode
         run: |
           touch .env   # compose files read .env; it stays empty: no keys in CI
+          # build and load only the images the stack below runs; then drop the build cache
           docker buildx bake -f docker-compose.yml -f docker-compose.ci.yml --load \
-            --set '*.cache-from=type=gha'
+            --set '*.cache-from=type=gha' \
+            api-service audio visual interview-rag-loader frontend   # interview-rag reuses the loader's image
+          docker buildx prune -af
+          df -h /
           docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d \
             postgres api-service audio visual interview-rag frontend
       - name: Wait for /health on every service
@@ -159,6 +172,7 @@ jobs:
         run: |
           # exact command comes from docs/TESTING.md (Elizabeth)
           cd tests
+          if [ ! -d system ]; then echo "::warning::tests/system not added yet"; exit 0; fi
           uv run --with pytest --with pytest-playwright --with httpx playwright install --with-deps chromium
           uv run --with pytest --with pytest-playwright --with httpx pytest system -m system -v
       - name: Dump container logs on failure
