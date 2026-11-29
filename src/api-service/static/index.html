@@ -598,10 +598,29 @@ const fmt = (x, d) => (x === null || x === undefined ? "—" : x.toFixed(d));
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 const isOk = (flags) => !flags || flags.every((f) => f === "ok");
 
+// Why an answer wasn't graded. "No speech" (audio worked, heard nothing) and "speech analysis
+// unavailable" (the audio service failed) are different situations and get different messages.
+const NOT_GRADED = {
+  no_question: "No question was chosen, so the answer was not graded.",
+  no_speech: "No speech was found in the recording, so the answer was not graded. Check your microphone and try again.",
+  audio_unavailable: "Speech analysis was unavailable for this answer, so it could not be graded. Please try again.",
+  rag_unavailable: "Grading is unavailable right now. Your speech and face results are below.",
+};
+function notGradedMessage(r) {
+  const reason = r.grading && r.grading.reason;
+  if (reason && NOT_GRADED[reason]) return NOT_GRADED[reason];
+  // Older saved results have no `grading` field: work it out without guessing "no speech".
+  const missing = (r.unavailable || []).map((u) => u.service);
+  if (!(r.question && (r.question.question_text || r.question.question_id))) return NOT_GRADED.no_question;
+  if (missing.includes("audio")) return NOT_GRADED.audio_unavailable;
+  if (missing.includes("rag")) return NOT_GRADED.rag_unavailable;
+  return NOT_GRADED.no_speech;
+}
+
 function renderContent(r) {
   const box = $("re-content"); box.replaceChildren();
   const ev = r.evaluation && r.evaluation.evaluation;
-  if (!ev) { box.append(el("div", "placeholder", r.question && r.question.question_text ? "No speech found, so the answer was not graded." : "No question was chosen, so the answer was not graded.")); return; }
+  if (!ev) { box.append(el("div", "placeholder", notGradedMessage(r))); return; }
   const rubric = r.evaluation.rubric || {};
   const t = el("table", "scores"); t.style.minWidth = "0";
   t.innerHTML = "<thead><tr><th>Dimension</th><th>Score (1–5)</th></tr></thead>";

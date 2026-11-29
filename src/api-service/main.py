@@ -335,6 +335,17 @@ async def company_catalog():
         raise ServiceError("rag", "company catalog unavailable") from exc
 
 
+def grading_precondition(has_question, audio) -> dict | None:
+    """None when the answer can be graded; otherwise {"status": "skipped", "reason": ...}."""
+    if not has_question:
+        return {"status": "skipped", "reason": "no_question"}
+    if audio is None:
+        return {"status": "skipped", "reason": "audio_unavailable"}
+    if not (audio.get("transcript") or "").strip():
+        return {"status": "skipped", "reason": "no_speech"}
+    return None
+
+
 @app.post("/analyze")
 async def analyze(
     video: UploadFile = File(...),
@@ -358,6 +369,7 @@ async def analyze(
         result = sample_result()
         result.update({"session_id": session_id, "mock": True,
                        "question": {"question_id": question_id or None, "question_text": question}})
+        result.setdefault("grading", {"status": "done", "reason": None})
         log_stage(session_id, "total", total)
         return result
 
@@ -390,8 +402,13 @@ async def analyze(
 
     signals = delivery_signals(audio or {}, visual or {})
     evaluation = None
-    # Grading reads the transcript, so it only runs when audio succeeded and something was said.
-    if (question or question_id) and audio and audio.get("transcript", "").strip():
+    # Grading reads the transcript, so it needs: a question, a successful audio result, and a
+    # non-blank transcript. Two cases look alike but are different, so `grading.reason` names them:
+    #   audio_unavailable - the audio call FAILED (status "partial", audio listed in `unavailable`)
+    #   no_speech         - audio SUCCEEDED but heard nothing (status stays "complete", the audio
+    #                       JSON carries a NO_SPEECH warning); nothing failed, there was nothing to grade
+    grading = grading_precondition(question or question_id, audio)
+    if grading is None:
         ask = {"answer_text": audio["transcript"], "delivery_signals": signals, "session_id": session_id}
         if company_specific:
             ask.update(company_specific=True, company=company)
@@ -399,8 +416,10 @@ async def analyze(
         ask.update({"question_id": question_id} if question_id else {"question": question})
         try:
             evaluation = await call("rag", session_id, f"{RAG_URL}/v1/answers/evaluate", ask)
+            grading = {"status": "done", "reason": None}
         except ServiceError as e:
             unavailable.append({"service": "rag", "detail": str(e)})
+            grading = {"status": "unavailable", "reason": "rag_unavailable"}
     for u in unavailable:
         print(json.dumps({"severity": "WARNING", "service": "api-service", "stage": "analyze",
                           "session_id": session_id, "status": "partial", "unavailable": u["service"],
@@ -415,6 +434,7 @@ async def analyze(
         "audio": audio,
         "delivery_signals": signals,
         "evaluation": evaluation,
+        "grading": grading,
     }
     save_result(session_id, result)
     log_stage(session_id, "total", total)
