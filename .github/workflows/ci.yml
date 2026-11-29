@@ -96,7 +96,7 @@ jobs:
             *)     COV=. ;;
           esac
           printf '[run]\nomit =\n    .venv/*\n    tests/*\n    test*.py\n    */test_*.py\n' > .coveragerc
-          uv run pytest -m "not integration and not system" \
+          uv run --with pytest-cov pytest -m "not integration and not system" \
             --cov="$COV" --cov-config=.coveragerc --cov-report=term-missing --cov-report=xml \
             --cov-fail-under=50
       - uses: actions/upload-artifact@v4
