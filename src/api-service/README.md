@@ -47,6 +47,7 @@ Behind it, it calls three services over the compose network:
 
 If one of audio or visual fails, the response is still `200` with `status: "partial"` and an `unavailable` list naming the
 missing service (grading is skipped when audio is missing). Only when both fail is it `502` with `{"detail": "..."}`.
+`grading` = `{"status": "done"|"skipped"|"unavailable", "reason": null|"no_question"|"audio_unavailable"|"no_speech"|"rag_unavailable"}`. A silent recording is `complete` with reason `no_speech` (audio worked, heard nothing); an audio HTTP failure is `partial` with `audio_unavailable`.
 
 Live API reference: `/docs` (FastAPI's page, generated from the code).
 

@@ -119,12 +119,15 @@ schemas: `/docs`. With Docker Compose the base URL is `http://localhost:8000`.
 | `GET /health` | — | `{"ok": true, "mock": false, "storage": "gs://…", "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}` |
 | `GET /sample` | — | a saved real result, same shape as `/analyze` |
 | `POST /questions` | JSON `{"job_description": "...", "resume_text": "...", "num_questions": 4}` | the RAG selection: `questions[]`, candidate profile, bank version |
-| `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi, required), `session_id`, `question_id`, `question_text` (optional) | `{session_id, status, unavailable, question, audio, visual, delivery_signals, evaluation}` |
+| `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi, required), `session_id`, `question_id`, `question_text` (optional) | `{session_id, status, unavailable, question, audio, visual, delivery_signals, evaluation, grading}` |
 | `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration`, `POST /consent/withdraw` | see `docs/gaze_training_data.md` | consented calibration data for the gaze classifier |
 
 Errors: `422` bad input (file type, session id). If one of audio or visual is down, `/analyze` still returns `200`
 with `status: "partial"` and an `unavailable` list naming the missing service (grading is skipped when audio is
 missing, since it needs the transcript). `502` only when both audio and visual fail.
+Grading needs a chosen question, a successful audio result and a non-blank transcript; `grading.reason` says which
+was missing (`no_question`, `audio_unavailable`, `no_speech`) or `rag_unavailable`. A silent recording is `complete`
+with `no_speech`, not `partial`: see `docs/FAILURE_MODES.md`.
 
 ```bash
 BASE=https://api-service-ffhi3dlfja-uc.a.run.app       # or http://localhost:8000

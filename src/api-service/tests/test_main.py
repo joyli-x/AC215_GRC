@@ -56,6 +56,7 @@ def test_no_question_skips_evaluation(calls):
     body = upload().json()
     assert [s for s, _ in calls] == ["audio", "visual"]
     assert body["evaluation"] is None and body["session_id"].startswith("s")
+    assert body["grading"] == {"status": "skipped", "reason": "no_question"}
 
 
 def test_bad_session_id_rejected(calls):
@@ -98,6 +99,7 @@ def test_audio_down_still_returns_face_results_and_skips_grading(monkeypatch, tm
     assert [u["service"] for u in body["unavailable"]] == ["audio"]
     assert body["audio"] is None and body["visual"] == VISUAL
     assert body["evaluation"] is None and "rag" not in seen         # grading needs the transcript
+    assert body["grading"] == {"status": "skipped", "reason": "audio_unavailable"}
     assert body["delivery_signals"]["gaze_on_camera_ratio_mean"] == 0.8
     assert body["delivery_signals"]["speaking_rate_wpm"] is None
     assert json.loads((tmp_path / "abc" / "result.json").read_text())["status"] == "partial"
@@ -117,11 +119,13 @@ def test_grading_down_keeps_speech_and_face_results(monkeypatch, tmp_path):
     body = upload(session_id="abc", question_text="Tell me about a migration.").json()
     assert body["status"] == "partial" and [u["service"] for u in body["unavailable"]] == ["rag"]
     assert body["audio"] == AUDIO and body["visual"] == VISUAL and body["evaluation"] is None
+    assert body["grading"] == {"status": "unavailable", "reason": "rag_unavailable"}
 
 
 def test_all_services_up_is_complete(calls):
     body = upload(question_text="Tell me about a migration.").json()
     assert body["status"] == "complete" and body["unavailable"] == []
+    assert body["grading"] == {"status": "done", "reason": None}
 
 
 def test_health_reports_each_service(monkeypatch):
@@ -395,3 +399,60 @@ def test_consent_flow_in_cloud_mode(gaze, monkeypatch):
     assert r.json()["withdrawn_sessions"] == 1
     assert "sessions/s1/calibration_evaluate.parquet" not in fake.objects
     assert json.loads(fake.objects["sessions/s1/consent.json"])["withdrawn_at"]
+
+
+# ---- blank transcript vs audio failure (MS3 feedback): they look alike but are different ----
+
+SILENT_AUDIO = {"transcript": "", "words": [], "metrics": {"speaking_rate_wpm": None, "filler_count": 0},
+                "warnings": [{"code": "NO_SPEECH", "message": "No words were transcribed"}]}
+
+
+def test_blank_transcript_is_a_complete_result_not_a_failure(monkeypatch, tmp_path):
+    """Audio SUCCEEDED but heard nothing: nothing failed, so the result is complete; grading is skipped."""
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    seen = []
+
+    async def fake_post(service, url, payload):
+        seen.append(service)
+        return {"audio": SILENT_AUDIO, "visual": VISUAL}[service]
+
+    monkeypatch.setattr(main, "post_json", fake_post)
+    body = upload(session_id="abc", question_text="Tell me about a migration.").json()
+    assert body["status"] == "complete" and body["unavailable"] == []
+    assert body["audio"]["warnings"][0]["code"] == "NO_SPEECH"
+    assert body["grading"] == {"status": "skipped", "reason": "no_speech"}
+    assert body["evaluation"] is None and "rag" not in seen          # never sent a blank answer to grade
+    assert body["visual"] == VISUAL
+
+
+def test_audio_http_failure_with_visual_is_partial_not_no_speech(monkeypatch, tmp_path):
+    """Audio FAILED (a real HTTP 500 through post_json) while visual worked: partial, audio unavailable."""
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "AUDIO_URL", "http://audio.test")
+    monkeypatch.setattr(main, "VISUAL_URL", "http://visual.test")
+    hits = []
+
+    def handler(request):
+        hits.append(request.url.host)
+        if request.url.host == "audio.test":
+            return httpx.Response(500, json={"error": "transcription crashed", "stage": "s1_transcribe"})
+        return httpx.Response(200, json=VISUAL)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(main.httpx, "AsyncClient",
+                        lambda *a, **kw: real_client(*a, **{**kw, "transport": httpx.MockTransport(handler)}))
+    body = upload(session_id="abc", question_text="Tell me about a migration.").json()
+    assert body["status"] == "partial"
+    assert [u["service"] for u in body["unavailable"]] == ["audio"]
+    assert "HTTP 500" in body["unavailable"][0]["detail"]
+    assert body["grading"] == {"status": "skipped", "reason": "audio_unavailable"}   # not "no_speech"
+    assert body["audio"] is None and body["visual"] == VISUAL
+    assert sorted(hits) == ["audio.test", "visual.test"]               # grading never called
+
+
+def test_whitespace_only_transcript_counts_as_no_speech():
+    assert main.grading_precondition("q", {"transcript": "  \n "}) == {"status": "skipped", "reason": "no_speech"}
+    assert main.grading_precondition("q", {"transcript": None}) == {"status": "skipped", "reason": "no_speech"}
+    assert main.grading_precondition("q", {"transcript": "I led it."}) is None
+    assert main.grading_precondition("", {"transcript": "I led it."})["reason"] == "no_question"
+    assert main.grading_precondition("q", None)["reason"] == "audio_unavailable"
