@@ -26,4 +26,4 @@ RUN if [ "$BAKE_MODELS" = "1" ]; then python -c "from app.stages import s1_trans
 
 # Cloud Run only lets you write under /tmp, and it supplies $PORT
 ENV SESSIONS_DIR=/tmp/sessions
-CMD ["sh", "-c", "uvicorn app.api:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "uvicorn app.api:app --host 0.0.0.0 --port ${PORT:-8000}"]
