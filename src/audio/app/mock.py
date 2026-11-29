@@ -16,7 +16,8 @@ def _example_path() -> Path:
     candidates = []
     if os.environ.get("MOCK_TEMPLATES"):
         candidates.append(Path(os.environ["MOCK_TEMPLATES"]))
-    candidates += [_HERE.parent.parent / "templates", _HERE.parents[3] / "templates"]
+    # a slice never runs past "/": in the container this file is /app/app/mock.py (only 3 parents)
+    candidates += [p / "templates" for p in _HERE.parents[1:4]]
     for d in candidates:
         if (d / "01_audio_features.json").is_file():
             return d / "01_audio_features.json"

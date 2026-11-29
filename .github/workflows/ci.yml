@@ -179,7 +179,9 @@ jobs:
           uv run --with pytest --with pytest-playwright --with httpx pytest system -m system -v
       - name: Dump container logs on failure
         if: failure()
-        run: docker compose logs --no-color > compose-logs.txt
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml logs --no-color > compose-logs.txt
+          grep -E '^(audio|api-service|visual|interview-rag)' compose-logs.txt | tail -200
       - uses: actions/upload-artifact@v4
         if: always()
         with:
