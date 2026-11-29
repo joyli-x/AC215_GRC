@@ -32,6 +32,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
+import mock
 import pipeline
 import shadow
 
@@ -70,7 +71,8 @@ def shadow_model():
 
 @asynccontextmanager
 async def lifespan(_app):
-    shadow_model()          # load at startup, so the first request isn't slowed down
+    if not mock.enabled():  # MOCK=1 (CI) needs no model
+        shadow_model()          # load at startup, so the first request isn't slowed down
     yield
 
 
@@ -97,6 +99,8 @@ class AnalyzeRequest(BaseModel):
 
 @app.get("/health")
 def health():
+    if mock.enabled():
+        return {"ok": True, "mock": True}
     m = shadow_model()
     return {"ok": True, "shadow_model": m.version if m else None, "shadow_error": _shadow["error"]}
 
@@ -166,6 +170,8 @@ def run_shadow(req: AnalyzeRequest, out_dir: Path) -> None:
 
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest):
+    if mock.enabled():
+        return mock.response(req.session_id)
     t0 = time.perf_counter()
     work = Path(tempfile.mkdtemp(prefix=f"visual_{req.session_id}_"))
     try:

@@ -740,5 +740,10 @@ def deprecated_rag_query():
     )
 
 
+import mock  # noqa: E402
+if mock.enabled():  # MOCK=1 (CI): answer without Gemini or a GCP key; installed last so it runs
+    mock.install(app)  # after the request-id hooks above
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))

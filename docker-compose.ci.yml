@@ -1,0 +1,34 @@
+# docker compose -f docker-compose.yml -f docker-compose.ci.yml ...
+# CI runs api-service for real (so merging and partial results are tested) and puts
+# audio, visual and interview-rag in MOCK=1: they answer with the examples from templates/.
+# No GCP key, no .env content, no model downloads.
+services:
+  audio:
+    build:
+      args:
+        BAKE_MODELS: "0"
+    environment:
+      MOCK: "1"
+      MOCK_TEMPLATES: /app/templates   # already mounted by docker-compose.yml
+  visual:
+    environment:
+      MOCK: "1"
+      MOCK_TEMPLATES: /templates
+    volumes:
+      - ./templates:/templates:ro
+  interview-rag:
+    environment:
+      MOCK: "1"
+      MOCK_TEMPLATES: /templates
+    volumes:
+      - ./templates:/templates:ro
+    depends_on: !reset {}              # mock mode needs neither the question-bank loader nor ChromaDB
+  frontend:                            # nginx on :3000; same service Yide may add to docker-compose.yml
+    build: ./src/frontend
+    container_name: frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api-service
+    networks:
+      - mlops-network
