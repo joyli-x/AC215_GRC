@@ -146,6 +146,8 @@ jobs:
       - name: Start the stack in mock mode
         run: |
           touch .env   # compose files read .env; it stays empty: no keys in CI
+          # shared uploads folder: api-service runs as uid 1000, so it must be able to write here
+          mkdir -p sessions && chmod 777 sessions
           # build and load only the images the stack below runs; then drop the build cache
           docker buildx bake -f docker-compose.yml -f docker-compose.ci.yml --load \
             --set '*.cache-from=type=gha' \
