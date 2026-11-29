@@ -41,7 +41,6 @@ import dataclasses
 import json
 import platform
 import re
-import shutil
 import subprocess
 import sys
 from datetime import datetime

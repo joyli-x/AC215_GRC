@@ -1,0 +1,16 @@
+# Lint config for the whole repo (CI job "lint" runs `ruff check .`).
+# E = pycodestyle, F = pyflakes. F catches real bugs (unused imports/variables, undefined names).
+# Style-only rules that the existing code already breaks are off for now; turn them on later.
+line-length = 120
+target-version = "py311"
+
+exclude = [".git", ".venv", "node_modules", "data", "__pycache__", "build", "dist"]
+
+[lint]
+select = ["E", "F"]
+ignore = [
+    "E501",  # line too long
+    "E741",  # ambiguous variable name (l)
+    "E731",  # lambda assignment
+    "E702",  # several statements on one line
+]

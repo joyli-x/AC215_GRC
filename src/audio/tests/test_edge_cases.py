@@ -4,7 +4,6 @@ Each test name says what situation it covers, so a failing test tells you
 exactly which real-world case broke. Run with:  uv run pytest tests/test_edge_cases.py -v
 """
 import json
-import math
 
 import pandas as pd
 import pytest

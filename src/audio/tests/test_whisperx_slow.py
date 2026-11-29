@@ -6,7 +6,6 @@
 Use it after changing s1, the model size or the prompt, and as evidence that the
 baseline model runs end to end.
 """
-import json
 import os
 
 import pytest

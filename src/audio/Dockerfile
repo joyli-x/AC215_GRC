@@ -19,9 +19,11 @@ COPY . .
 
 # Bake the models in so a cold start downloads nothing.
 # Change WHISPER_MODEL if Elizabeth's comparison picks small.en.
+# CI builds with BAKE_MODELS=0 (docker-compose.ci.yml): mock mode needs no models.
 ENV WHISPER_MODEL=base
-RUN python -c "from app.stages import s1_transcribe as s; s.load_models()"
+ARG BAKE_MODELS=1
+RUN if [ "$BAKE_MODELS" = "1" ]; then python -c "from app.stages import s1_transcribe as s; s.load_models()"; fi
 
 # Cloud Run only lets you write under /tmp, and it supplies $PORT
 ENV SESSIONS_DIR=/tmp/sessions
-CMD ["sh", "-c", "uvicorn app.api:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "uvicorn app.api:app --host 0.0.0.0 --port ${PORT:-8000}"]

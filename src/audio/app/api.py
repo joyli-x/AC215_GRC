@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app import mock
 from app.pipeline import StageError, run_pipeline
 from app.stages import s1_transcribe
 from google.api_core.exceptions import NotFound
@@ -17,7 +18,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Load WhisperX once when the server starts, so the first request isn't slow.
-    s1_transcribe.load_models()
+    # MOCK=1 (used by CI) skips this: the mock answers from the example JSON, no models needed.
+    if not mock.enabled():
+        s1_transcribe.load_models()
     yield
 
 
@@ -38,6 +41,8 @@ def health():
 
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest):
+    if mock.enabled():
+        return mock.response(req.session_id)
     uri = req.media_uri or req.media_path
     if not uri:
         raise HTTPException(status_code=422, detail={"error": "media_uri is required", "stage": "request"})
