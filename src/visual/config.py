@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from pathlib import Path
 
 @dataclass(frozen=True)

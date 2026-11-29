@@ -49,7 +49,7 @@ def test_v0(video, fps, out):
     print(f"  native fps={native_fps:.2f}, native frames={n_native}, "
           f"duration~{n_native / native_fps:.1f}s" if native_fps else "  native fps unknown")
 
-    ts, first, mid, last = [], None, None, None
+    ts, _first, _mid, _last = [], None, None, None
     frames_cache = []
     for t_ms, rgb in iter_frames(video, fps):
         ts.append(t_ms)
