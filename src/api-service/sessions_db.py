@@ -1,0 +1,291 @@
+"""Saved sessions and progress: one row per analyzed answer.
+
+Every database call in api-service goes through this module, so Milestone 5 can swap the
+backend (Cloud SQL ~$51/month idle vs Firestore at a few dollars, lecture 16) without
+touching main.py.
+
+Where the rows live:
+  DATABASE_URL set    e.g. postgresql+psycopg://user:pw@postgres:5432/db (docker compose)
+  DATABASE_URL unset  SQLite file <SESSIONS_DIR>/sessions.db, so a bare `uvicorn main:app`
+                      or a test run needs no setup
+Tables are created on first use (CREATE TABLE IF NOT EXISTS), so a fresh clone needs no
+migration step.
+
+Users have no accounts: the page's random browser id (grc_client_id) identifies them. Only
+its salted HMAC (main.user_hash, the same pseudonym consent.json uses) is stored.
+
+Endpoints (installed by install()):
+  GET    /sessions               this browser's saved answers, newest first
+  GET    /sessions/{session_id}  one saved answer: summary row, full result, retry chain
+  GET    /progress               per-metric series across sessions, first vs latest
+  DELETE /sessions               forget this browser's history
+The browser id goes in the X-Client-ID header (or ?client_id= for quick curl checks).
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import HTTPException, Request
+from sqlalchemy import (JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
+                        create_engine, delete, insert, select)
+from sqlalchemy.exc import SQLAlchemyError
+
+metadata = MetaData()
+
+practice_sessions = Table(
+    "practice_sessions", metadata,
+    Column("session_id", String(64), primary_key=True),
+    Column("user_hash", String(64), nullable=False, index=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("parent_session_id", String(64), nullable=True, index=True),  # set on a retry
+    Column("question_id", String(128)),
+    Column("question_text", Text),
+    Column("status", String(16)),            # complete | partial
+    Column("grading_status", String(16)),    # done | skipped | unavailable
+    Column("scores", JSON),                  # rubric dimension -> 1..5
+    Column("score_mean", Float),
+    Column("weakest_dimension", String(64)),
+    Column("duration_s", Float),
+    Column("speaking_rate_wpm", Float),
+    Column("filler_count", Integer),
+    Column("fillers_per_min", Float),
+    Column("pause_count", Integer),
+    Column("long_pause_count", Integer),
+    Column("gaze_on_camera", Float),         # mean share of visible time looking at the camera
+    Column("face_visible", Float),           # share of 2 s windows with a face
+)
+
+# What the Progress screen plots, and which direction counts as better.
+METRICS = {
+    "score_mean": "higher",
+    "speaking_rate_wpm": "target",           # good range, not a direction (about 120-160)
+    "fillers_per_min": "lower",
+    "long_pause_count": "lower",
+    "gaze_on_camera": "higher",
+}
+
+_engine = None
+_lock = threading.Lock()
+
+
+def database_url() -> str:
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if url:
+        return url
+    folder = Path(os.environ.get("SESSIONS_DIR", "sessions"))
+    folder.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{folder / 'sessions.db'}"
+
+
+def engine():
+    """The shared engine; creates the tables the first time it connects."""
+    global _engine
+    with _lock:
+        if _engine is None:
+            eng = create_engine(database_url(), pool_pre_ping=True)
+            metadata.create_all(eng)          # if this fails we retry on the next call
+            _engine = eng
+        return _engine
+
+
+def reset():
+    """Forget the engine (tests point DATABASE_URL somewhere new)."""
+    global _engine
+    with _lock:
+        if _engine is not None:
+            _engine.dispose()
+        _engine = None
+
+
+def backend_name() -> str:
+    return "postgres" if database_url().startswith("postgresql") else "sqlite"
+
+
+# ---- turning an /analyze result into one row ----
+
+def _num(value):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def summarize(result: dict) -> dict:
+    """The numbers worth tracking over time, pulled from one /analyze result."""
+    audio = result.get("audio") or {}
+    metrics = audio.get("metrics") or {}
+    signals = result.get("delivery_signals") or {}
+    evaluation = result.get("evaluation") or {}
+    graded = evaluation.get("evaluation") if isinstance(evaluation.get("evaluation"), dict) else evaluation
+    scores = {k: v for k, v in (graded.get("scores") or {}).items() if _num(v) is not None}
+    duration = _num(audio.get("duration_s")) or _num(metrics.get("speaking_duration_s"))  # whole clip
+    fillers = metrics.get("filler_count")
+    question = result.get("question") or {}
+    return {
+        "question_id": question.get("question_id"),
+        "question_text": question.get("question_text"),
+        "status": result.get("status"),
+        "grading_status": (result.get("grading") or {}).get("status"),
+        "scores": scores or None,
+        "score_mean": round(sum(scores.values()) / len(scores), 2) if scores else None,
+        "weakest_dimension": graded.get("highest_priority_weakness"),
+        "duration_s": _num(audio.get("duration_s")),
+        "speaking_rate_wpm": _num(metrics.get("speaking_rate_wpm")),
+        "filler_count": fillers if isinstance(fillers, int) else None,
+        "fillers_per_min": round(fillers / (duration / 60), 2) if isinstance(fillers, int) and duration else None,
+        "pause_count": metrics.get("pause_count") if isinstance(metrics.get("pause_count"), int) else None,
+        "long_pause_count": metrics.get("long_pause_count") if isinstance(metrics.get("long_pause_count"), int) else None,
+        "gaze_on_camera": _num(signals.get("gaze_on_camera_ratio_mean")),
+        "face_visible": _num(signals.get("face_visible_ratio")),
+    }
+
+
+def _row(r) -> dict:
+    d = dict(r._mapping)
+    d.pop("user_hash", None)
+    if isinstance(d.get("created_at"), datetime):
+        created = d["created_at"]
+        if created.tzinfo is None:                    # SQLite drops the zone; we always store UTC
+            created = created.replace(tzinfo=timezone.utc)
+        d["created_at"] = created.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return d
+
+
+# ---- reads and writes ----
+
+def record(result: dict, user: str, parent_session_id: str | None = None) -> dict:
+    """Save one analyzed answer. A parent that isn't this user's own is dropped, not trusted."""
+    with engine().begin() as conn:
+        if parent_session_id:
+            owner = conn.execute(select(practice_sessions.c.user_hash)
+                                 .where(practice_sessions.c.session_id == parent_session_id)).scalar()
+            if owner != user:
+                parent_session_id = None
+        row = {"session_id": result["session_id"], "user_hash": user,
+               "created_at": datetime.now(timezone.utc), "parent_session_id": parent_session_id,
+               **summarize(result)}
+        conn.execute(delete(practice_sessions).where(practice_sessions.c.session_id == row["session_id"],
+                                                     practice_sessions.c.user_hash == user))
+        conn.execute(insert(practice_sessions).values(**row))
+    return {k: v for k, v in row.items() if k != "user_hash"}
+
+
+def list_for(user: str, limit: int = 200) -> list[dict]:
+    with engine().connect() as conn:
+        rows = conn.execute(select(practice_sessions).where(practice_sessions.c.user_hash == user)
+                            .order_by(practice_sessions.c.created_at.desc()).limit(limit))
+        return [_row(r) for r in rows]
+
+
+def get(session_id: str, user: str) -> dict | None:
+    with engine().connect() as conn:
+        r = conn.execute(select(practice_sessions).where(practice_sessions.c.session_id == session_id,
+                                                         practice_sessions.c.user_hash == user)).first()
+        return _row(r) if r else None
+
+
+def attempt_chain(session_id: str, user: str) -> list[dict]:
+    """First attempt → ... → this one, following parent_session_id (at most 20 steps)."""
+    chain, seen, current = [], set(), session_id
+    while current and current not in seen and len(chain) < 20:
+        seen.add(current)
+        row = get(current, user)
+        if row is None:
+            break
+        chain.append(row)
+        current = row.get("parent_session_id")
+    return list(reversed(chain))
+
+
+def first_attempt(session_id: str, user: str) -> dict | None:
+    """The original answer a retry descends from (itself if it is not a retry)."""
+    chain = attempt_chain(session_id, user)
+    return chain[0] if chain else None
+
+
+def retries_of(session_id: str, user: str) -> list[dict]:
+    with engine().connect() as conn:
+        rows = conn.execute(select(practice_sessions).where(practice_sessions.c.parent_session_id == session_id,
+                                                            practice_sessions.c.user_hash == user)
+                            .order_by(practice_sessions.c.created_at))
+        return [_row(r) for r in rows]
+
+
+def progress(user: str) -> dict:
+    """One series per metric, oldest first, with first → latest for the summary line."""
+    rows = list(reversed(list_for(user)))
+    out = {}
+    for name, better in METRICS.items():
+        series = [{"session_id": r["session_id"], "created_at": r["created_at"], "value": r[name]}
+                  for r in rows if r.get(name) is not None]
+        first = series[0]["value"] if series else None
+        latest = series[-1]["value"] if series else None
+        out[name] = {"better": better, "series": series, "first": first, "latest": latest,
+                     "change": round(latest - first, 2) if len(series) > 1 else None}
+    return {"session_count": len(rows), "metrics": out}
+
+
+def forget(user: str) -> int:
+    with engine().begin() as conn:
+        return conn.execute(delete(practice_sessions).where(practice_sessions.c.user_hash == user)).rowcount
+
+
+# ---- HTTP ----
+
+def install(app, gateway):
+    """Add the history endpoints. `gateway` is main (for user_hash and the stored result.json)."""
+
+    def user_of(request: Request) -> str:
+        client_id = request.headers.get("X-Client-ID") or request.query_params.get("client_id") or ""
+        if not client_id or len(client_id) > 128:
+            raise HTTPException(422, "Send the browser id in the X-Client-ID header (or ?client_id=).")
+        return gateway.user_hash(client_id)
+
+    def unavailable(exc: Exception):
+        print(json.dumps({"severity": "ERROR", "service": "api-service", "stage": "sessions_db",
+                          "status": "error", "error": type(exc).__name__}), file=sys.stdout, flush=True)
+        return HTTPException(503, "Session history is unavailable right now.")
+
+    @app.get("/sessions")
+    def sessions_list(request: Request):
+        """This browser's saved answers, newest first."""
+        user = user_of(request)
+        try:
+            return {"sessions": list_for(user)}
+        except SQLAlchemyError as exc:
+            raise unavailable(exc) from exc
+
+    @app.get("/sessions/{session_id}")
+    def sessions_get(session_id: str, request: Request):
+        """One saved answer: its summary row, the full /analyze result, and its retries."""
+        gateway.check_session_id(session_id)
+        user = user_of(request)
+        try:
+            row = get(session_id, user)
+            if row is None:
+                raise HTTPException(404, "No saved session with that id for this browser.")
+            chain, retries = attempt_chain(session_id, user), retries_of(session_id, user)
+        except SQLAlchemyError as exc:
+            raise unavailable(exc) from exc
+        return {"session": row, "result": gateway.store_read_json(session_id, "result.json"),
+                "attempts": chain, "retries": retries}
+
+    @app.get("/progress")
+    def sessions_progress(request: Request):
+        """Trends per skill across this browser's sessions."""
+        user = user_of(request)
+        try:
+            return progress(user)
+        except SQLAlchemyError as exc:
+            raise unavailable(exc) from exc
+
+    @app.delete("/sessions")
+    def sessions_forget(request: Request):
+        """Delete this browser's saved history (rows only; consent has its own withdrawal)."""
+        user = user_of(request)
+        try:
+            return {"deleted": forget(user)}
+        except SQLAlchemyError as exc:
+            raise unavailable(exc) from exc

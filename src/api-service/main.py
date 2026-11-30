@@ -12,6 +12,10 @@ Settings (environment variables):
   MOCK=1                           answer from static/sample.json without calling any service
   GAZE_USER_HASH_SALT              secret salt for the pseudonymous user id in consent.json
                                    (Secret Manager on Cloud Run; a fixed dev value in compose)
+  DATABASE_URL                     saved sessions (Postgres in compose); unset = SQLite in SESSIONS_DIR
+
+Saved sessions and progress (sessions_db.py): /analyze with a client_id saves one row per
+answer; GET /sessions, GET /sessions/{id}, GET /progress, DELETE /sessions read it back.
 
 Consented gaze training data (docs/gaze_training_data.md): POST /sessions/{id}/consent,
 POST /sessions/{id}/calibration and POST /consent/withdraw.
@@ -36,6 +40,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from google.api_core.exceptions import GoogleAPICallError
 
 import practice
+import sessions_db
 
 AUDIO_URL = os.environ.get("AUDIO_URL", "http://localhost:8001")
 VISUAL_URL = os.environ.get("VISUAL_URL", "http://localhost:8002")
@@ -299,7 +304,15 @@ async def health():
     else:
         states = await asyncio.gather(*(service_status(u) for u in (AUDIO_URL, VISUAL_URL, RAG_URL)))
     return {"ok": True, "mock": MOCK, "storage": f"gs://{SESSIONS_BUCKET}" if SESSIONS_BUCKET else str(SESSIONS_DIR),
-            "services": dict(zip(names, states))}
+            "history": await asyncio.to_thread(history_status), "services": dict(zip(names, states))}
+
+
+def history_status() -> str:
+    try:
+        sessions_db.engine()
+        return sessions_db.backend_name()
+    except Exception:
+        return "down"
 
 
 @app.get("/sample")
@@ -372,6 +385,8 @@ async def analyze(
     company: str = Form(""),
     practice_id: str = Form(""),
     attempt_id: str = Form(""),
+    client_id: str = Form(""),
+    parent_session_id: str = Form(""),
 ):
     """Analyze one recorded answer: audio + visual in parallel, then the RAG evaluator."""
     total = time.monotonic()
@@ -410,6 +425,8 @@ async def analyze(
         result.update({"session_id": session_id, "mock": True,
                        "question": {"question_id": question_id or None, "question_text": question}})
         result.setdefault("grading", {"status": "done", "reason": None})
+        remember(result, client_id, parent_session_id)
+        store_write(session_id, "result.json", json.dumps(result, indent=1).encode())
         log_stage(session_id, "total", total)
         return result
 
@@ -491,9 +508,26 @@ async def analyze(
                                   "error": "Memory storage unavailable; retry with the same attempt_id"}
     elif prepared:
         result["practice"] = {"practice_id": practice_id, "memory_updated": False}
+    remember(result, client_id, parent_session_id)
     save_result(session_id, result)
     log_stage(session_id, "total", total)
     return result
+
+
+def remember(result: dict, client_id: str, parent_session_id: str = ""):
+    """Add the answer to this browser's history. A database outage never fails the analysis:
+    the result says history.saved = false and the page can tell the user."""
+    if not client_id:
+        result["history"] = {"saved": False, "reason": "no_client_id"}
+        return
+    started = time.monotonic()
+    try:
+        row = sessions_db.record(result, user_hash(client_id), parent_session_id.strip() or None)
+        result["history"] = {"saved": True, "parent_session_id": row["parent_session_id"]}
+        log_stage(result["session_id"], "history", started)
+    except Exception as exc:  # SQLAlchemy, driver or disk errors alike
+        result["history"] = {"saved": False, "reason": "history_unavailable"}
+        log_stage(result["session_id"], "history", started, "error", type(exc).__name__)
 
 
 # ---- consented gaze training data: consent, calibration task, withdrawal ----
@@ -562,7 +596,10 @@ async def session_consent(session_id: str, request: Request):
     store_write(session_id, "consent.json", json.dumps(record, indent=1).encode())
     print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent", "session_id": session_id,
                       "training_consent": agree, "user": record["user_hash"][:12], "status": "ok"}), flush=True)
-    return {"session_id": session_id, "training_consent": agree, "user": record["user_hash"][:12]}
+    # The withdrawal code is the full pseudonym. Whoever keeps it can withdraw without this
+    # browser (cleared storage, another device, by email to the team): POST /consent/withdraw.
+    return {"session_id": session_id, "training_consent": agree, "user": record["user_hash"][:12],
+            "withdraw_code": record["user_hash"]}
 
 
 def consent_allows_keeping(consent: dict | None) -> bool:
@@ -602,17 +639,28 @@ async def session_calibration(session_id: str, video: UploadFile = File(...), ga
             "status": status, "unavailable": unavailable}
 
 
+WITHDRAW_CODE = re.compile(r"^[0-9a-f]{64}$")
+
+
 @app.post("/consent/withdraw")
 async def consent_withdraw(request: Request):
-    """Withdraw training consent for every session of this browser/account and delete its kept features."""
+    """Withdraw training consent for every session of this browser/account and delete its kept features.
+
+    Body: {"client_id": ...} from the page, or {"withdraw_code": ...} (returned when consent was
+    given) from anywhere else, e.g.
+      curl -X POST <api>/consent/withdraw -H 'content-type: application/json' -d '{"withdraw_code": "<code>"}'
+    """
     try:
         body = await request.json()
     except ValueError:
         raise HTTPException(400, "Request body must be JSON")
-    client_id = body.get("client_id")
-    if not isinstance(client_id, str) or not client_id:
-        raise HTTPException(422, "Body needs client_id (str).")
-    h = user_hash(client_id)
+    client_id, code = body.get("client_id"), body.get("withdraw_code")
+    if isinstance(code, str) and WITHDRAW_CODE.fullmatch(code.strip().lower()):
+        h = code.strip().lower()
+    elif isinstance(client_id, str) and client_id:
+        h = user_hash(client_id)
+    else:
+        raise HTTPException(422, "Body needs client_id (str) or withdraw_code (64 hex characters).")
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     withdrawn = []
     for sid in store_sessions_with("consent.json"):
@@ -630,3 +678,4 @@ async def consent_withdraw(request: Request):
 
 
 practice.install(app, sys.modules[__name__])
+sessions_db.install(app, sys.modules[__name__])
