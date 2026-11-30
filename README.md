@@ -17,6 +17,39 @@ Try the [real RAG preview](https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
 This preview covers question retrieval and LLM integration; audio/visual services are
 not deployed behind it. The team's existing mock `api-service` deployment is preserved.
 
+## Milestone 4: the app, CI and tests
+
+**Run it (no key, no `.env` needed):**
+
+```bash
+git clone https://github.com/joyli-x/AC215_GRC.git && cd AC215_GRC
+docker compose up -d --build
+```
+
+| What | URL |
+|---|---|
+| App (frontend container, nginx) | http://localhost:3000 |
+| API (api-service) | http://localhost:8000, interactive docs at http://localhost:8000/docs |
+| Health of every service + database | http://localhost:8000/health |
+
+Without a GCP key everything runs except Gemini grading, which shows "grading unavailable". With the key (Setup below) grading works too.
+For a fast demo without the speech and face models, add the CI overrides: `docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build`.
+
+**Use it:** Practice (paste a JD and résumé, pick a question, record or upload) → Results (scores, transcript, speech, eye contact, suggested exercises) → retry the weakest area → Progress (trends per skill, reopen past sessions).
+
+**What changed since MS3:**
+
+| MS4 requirement | What we built | Where |
+|---|---|---|
+| App design | Design document: screens and user flow, solution and technical architecture, data flow, sequence diagrams, API contract, code organization | [`docs/DESIGN.md`](docs/DESIGN.md) |
+| Frontend | Its own nginx container on :3000, forwarding `/api` to api-service; three screens with loading, error and empty states | `src/frontend/` |
+| Saved sessions and progress | One row per answer in Postgres (scores, words/min, fillers/min, pauses, eye contact, retry parent), keyed by a salted hash of an anonymous browser id; `GET /sessions`, `GET /sessions/{id}`, `GET /progress`. Tables are created on start | `src/api-service/sessions_db.py` |
+| Follow-up exercises | Practice rounds with persistent learner memory and a follow-up on the weakest answer (content); delivery goals checked against your own first attempt | [`docs/LLM_RAG_MS4.md`](docs/LLM_RAG_MS4.md) |
+| Privacy fix from MS3 Q&A | Consent returns a withdrawal code, so consent can be withdrawn without the page | `src/api-service/README.md` |
+| CI | GitHub Actions on every push and PR: ruff + ESLint, per-service pytest with coverage (fails under 50%), every image builds, compose system tests in mock mode | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`docs/DESIGN_CI_and_sequence.md`](docs/DESIGN_CI_and_sequence.md) |
+| Automated tests | Unit tests per service, integration tests over HTTP against the running containers (incl. Postgres), system tests of whole user flows | [`docs/TESTING.md`](docs/TESTING.md) |
+| Demo | Screenshots / recording of the frontend calling the API end to end | `docs/evidence/ms4/` |
+
 ## Milestone 3: what changed since MS2
 
 | MS3 objective | What we built | Where |
@@ -200,6 +233,8 @@ Browser ──► api-service :8000  (serves the page, the only service the brow
 | `interview-rag` | `src/interview-rag` | Picks questions from the bank (retrieval + rerank), grades answers | 8090 |
 | `interview-rag-loader` | `src/interview-rag` | One-off job: loads the question bank into ChromaDB, then exits | — |
 | `chromadb` | image `chromadb/chroma:1.5.9` | Vector database | 8001 |
+| `postgres` | image `postgres:16-alpine` | Saved sessions and progress (api-service) | 5432 |
+| `frontend` | `src/frontend` | nginx: the web page, `/api` → api-service | 3000 |
 
 The JSON each service returns is fixed in `templates/` (schemas and examples). Each service has its own
 `Dockerfile`, `pyproject.toml` + `uv.lock`, `README.md` and `tests/`.
@@ -324,7 +359,8 @@ cd src/visual        && uv run test.py <short_clip.mp4> --model models/face_land
 ## Repository layout
 
 ```text
-src/api-service/     front desk + web page (static/index.html)
+src/frontend/        the web page, served by nginx on :3000 (/api → api-service)
+src/api-service/     gateway API; sessions_db.py = saved sessions (Postgres)
 src/audio/           speech service (+ eval/ experiments)
 src/visual/          face/gaze service
 src/interview-rag/   question selection + answer grading
@@ -334,6 +370,8 @@ scripts/             data-manifest tooling
 docs/evidence/       sample run: inputs, outputs, logs, running containers
 docs/mockup/         screenshots of the app
 infra/               GCP setup and Cloud Run deploy scripts (Milestone 3)
+docs/DESIGN.md       application design document (Milestone 4)
+docs/TESTING.md      test tools, types and how to run them
 docs/FAILURE_MODES.md  what happens when each part fails
 docs/gaze_training_data.md  consented in-app calibration task that collects gaze training data
 docker-compose.yml   the whole app
