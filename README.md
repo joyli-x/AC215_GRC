@@ -31,6 +31,8 @@ not deployed behind it. The team's existing mock `api-service` deployment is pre
 
 ### LLM/RAG changes since MS2:
 
+- Added opt-in practice rounds and durable learner memory: grade all four answers, retrieve a sourced similar question for the lowest-scoring answer, and compare the follow-up's target dimension. Backend APIs and frontend handoff: [`docs/LLM_RAG_MS4.md`](docs/LLM_RAG_MS4.md). Existing UI remains on the anonymous flow until the frontend owner connects these endpoints. Testing and course requirements: [`docs/TESTING.md`](docs/TESTING.md).
+
 - Added optional Microsoft, Amazon and Google practice, with 15 questions per company manually mapped to competencies described in official hiring guidance. The default four-question set combines two company questions with two role/résumé-matched questions, excludes previously asked questions and reports insufficient coverage.
 - Added company-aware Gemini feedback, score validation, transcript quote verification, error handling and structured logs.
 - Added Cloud Run deployment scripts and a Vertex AI Pipeline for question-bank preprocessing, embeddings and live Gemini evaluation; verified real question selection and grading in the cloud.

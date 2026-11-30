@@ -93,10 +93,10 @@ jobs:
         run: |
           # the service's own code; one-off scripts and notebooks-style tools are not counted
           case "${{ matrix.service }}" in
-            api-service)   COV="--cov=main" ;;
+            api-service)   COV="--cov=main --cov=practice --cov=learner_store --cov=learner_memory" ;;
             audio)         COV="--cov=app" ;;
             visual)        COV="--cov=api --cov=pipeline --cov=config --cov=shadow --cov=mock" ;;
-            interview-rag) COV="--cov=main --cov=selection --cov=vector_store --cov=observability --cov=mock" ;;
+            interview-rag) COV="--cov=main --cov=selection --cov=vector_store --cov=observability --cov=mock --cov=personalization" ;;
             training)      COV="--cov=train --cov=gate --cov=ingest_sessions --cov=gaze_tasks --cov=make_gaze_table" ;;
           esac
           printf '[run]\nomit =\n    .venv/*\n    tests/*\n    test*.py\n    */test_*.py\n' > .coveragerc
@@ -170,13 +170,17 @@ jobs:
         run: |
           cd tests
           uv run --with pytest --with httpx --with pytest-cov pytest integration -m integration -v
-      - name: System tests (Playwright drives the real UI)
+      - name: Backend system tests (four answers, follow-up and durable memory)
+        run: |
+          cd tests
+          uv run --with pytest --with httpx pytest system/test_practice_flow.py -m system -v
+      - name: Browser system tests (when the frontend flow tests are available)
         run: |
           # exact command comes from docs/TESTING.md (Elizabeth)
           cd tests
-          if [ ! -d system ]; then echo "::warning::tests/system not added yet"; exit 0; fi
+          if [ ! -f system/test_user_flows.py ]; then echo "::warning::frontend tests/system/test_user_flows.py not added yet"; exit 0; fi
           uv run --with pytest --with pytest-playwright --with httpx playwright install --with-deps chromium
-          uv run --with pytest --with pytest-playwright --with httpx pytest system -m system -v
+          uv run --with pytest --with pytest-playwright --with httpx pytest system/test_user_flows.py -m system -v
       - name: Dump container logs on failure
         if: failure()
         run: |

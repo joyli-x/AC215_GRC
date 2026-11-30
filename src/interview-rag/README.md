@@ -77,6 +77,7 @@ in the response. `X-Session-ID` optionally links answer evaluation with the gate
 | `GET /v1/question-bank/stats` | Bank metadata and counts by role |
 | `POST /v1/questions/select` | JD + resume → candidate_profile, questions, coverage_summary, company_mode, bank_version, models, request_id |
 | `POST /v1/answers/evaluate` | Question + answer → evaluation, rubric, company_context, model, bank_version, request_id |
+| `POST /v1/questions/similar` | Canonical question ID + target_dimension + profile/exclusions → sourced distinct related question + exercise instruction |
 | `POST /v1/rag/query` | Deprecated, HTTP 410 |
 
 Selection request (omit company fields to preserve the default):
@@ -92,7 +93,7 @@ Selection request (omit company fields to preserve the default):
 }
 ```
 
-`num_questions`: integer 1–6, default 4. `exclude_question_ids`: up to 100 strings.
+`num_questions`: integer 1–6, default 4. `exclude_question_ids`: up to 2,000 strings.
 `company_specific`: boolean, default false; a supported company is required when true.
 When false, `company` is ignored, including any company name mentioned in the JD.
 A question includes its canonical text, ID, source URL, competencies, selection reason,
@@ -154,6 +155,19 @@ bank version. Later dataset edits must bump the version rather than overwrite v2
 The older source scraper `build_question_bank.py` rebuilds v1; company preparation is
 a separate step, so it cannot silently erase the catalog. ChromaDB stores company and
 role flags; tests compare actual v2 retrieval with the in-memory implementation.
+
+## Practice rounds and coaching memory (MS4 backend)
+
+The gateway owns durable learner documents and server-side scores; this RAG service
+remains stateless. Selection/evaluation accept optional `memory_context` containing
+known rubric names in `recurring_weaknesses` and `consistent_strengths`. Free-form
+historical instructions are excluded. Grading uses the current answer alone; history
+personalizes coaching. Similar-question retrieval reuses the original bank vector,
+preserves role/exclusion rules and sources, and targets the weak dimension without
+generating new question text. ChromaDB and local retrieval are tested for parity.
+
+Contracts, ranking, storage and frontend handoff: [LLM_RAG_MS4.md](../../docs/LLM_RAG_MS4.md).
+Validation commands and limitations: [TESTING.md](../../docs/TESTING.md).
 
 ## Deployment, pipeline and monitoring
 

@@ -1,5 +1,11 @@
 # Module data contracts
 
+**Runtime LLM contract:** `03_evaluation.json`, `04_profile.json` and `05_session.json`
+are historical design examples, not the current runtime LLM/memory schema. The live
+RAG response uses `evaluation.scores` with seven dimensions (including `structure`).
+Current contracts are in [interview-rag/README.md](../src/interview-rag/README.md) and
+[LLM_RAG_MS4.md](../docs/LLM_RAG_MS4.md). RAG's CI mock now returns that runtime shape.
+
 Each service writes one JSON file per session in a fixed shape, so the others can build and test
 against it before the real module exists. The `.json` files here are examples; a
 `.schema.json` file is the enforced contract.

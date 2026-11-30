@@ -23,6 +23,12 @@ Behind it, it calls three services over the compose network:
 
 ## Endpoints
 
+Tracked practice and learner memory are documented in [LLM/RAG MS4](../../docs/LLM_RAG_MS4.md):
+`PUT/GET/DELETE /learner/memory`, `POST /practice-rounds`, `GET /practice-rounds/{id}`, text answer submission,
+and lowest-score follow-up selection. For tracked video, add `practice_id`,
+`question_id` and a stable `attempt_id` to `/analyze`; retain the HttpOnly learner
+cookie. The existing anonymous endpoints below remain compatible.
+
 | Request | What it does |
 |---|---|
 | `GET /` | the web page (`static/index.html`, based on Elaine's visual page) |
@@ -99,6 +105,9 @@ The first start of `audio` downloads the Whisper models (cached in the `whisper_
 Uploads and results appear in `./sessions/` on your machine (git-ignored).
 
 ## Tests
+
+Full strategy, coverage commands and the Docker-free backend HTTP harness:
+[TESTING.md](../../docs/TESTING.md).
 
 ```bash
 cd src/api-service

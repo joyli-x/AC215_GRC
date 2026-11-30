@@ -33,6 +33,9 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from google.api_core.exceptions import GoogleAPICallError
+
+import practice
 
 AUDIO_URL = os.environ.get("AUDIO_URL", "http://localhost:8001")
 VISUAL_URL = os.environ.get("VISUAL_URL", "http://localhost:8002")
@@ -204,9 +207,11 @@ async def auth_headers(url: str, session_id: str = "") -> dict:
 
 
 class ServiceError(Exception):
-    def __init__(self, service: str, detail: str):
+    def __init__(self, service: str, detail: str, status_code: int | None = None, payload=None):
         super().__init__(f"{service} service failed: {detail}")
         self.service = service
+        self.status_code = status_code
+        self.payload = payload
 
 
 async def post_json(service: str, url: str, payload: dict) -> dict:
@@ -216,8 +221,18 @@ async def post_json(service: str, url: str, payload: dict) -> dict:
     except Exception as e:  # httpx errors, or no identity token available
         raise ServiceError(service, f"unreachable ({type(e).__name__})") from e
     if r.status_code != 200:
-        raise ServiceError(service, f"HTTP {r.status_code}: {r.text[:300]}")
-    return r.json()
+        try:
+            body = r.json()
+        except ValueError:
+            body = None
+        raise ServiceError(service, f"HTTP {r.status_code}", r.status_code, body)
+    try:
+        body = r.json()
+        if not isinstance(body, dict):
+            raise ValueError("Expected object")
+        return body
+    except ValueError as exc:
+        raise ServiceError(service, "Invalid JSON response") from exc
 
 
 async def call(service: str, session_id: str, url: str, payload: dict) -> dict:
@@ -348,24 +363,49 @@ def grading_precondition(has_question, audio) -> dict | None:
 
 @app.post("/analyze")
 async def analyze(
+    request: Request,
     video: UploadFile = File(...),
     session_id: str = Form(""),
     question_id: str = Form(""),
     question_text: str = Form(""),
     company_specific: bool = Form(False),
     company: str = Form(""),
+    practice_id: str = Form(""),
+    attempt_id: str = Form(""),
 ):
     """Analyze one recorded answer: audio + visual in parallel, then the RAG evaluator."""
     total = time.monotonic()
     session_id = session_id.strip() or new_session_id()
     if not SESSION_ID.match(session_id):
         raise HTTPException(422, "Session ID can only use letters, digits, - and _ (max 64).")
+    if not practice_id and re.fullmatch(r"p[a-f0-9]{24}_[A-Za-z0-9_-]{1,32}", session_id):
+        raise HTTPException(422, "This session namespace is reserved for authenticated practice rounds")
     ext = Path(video.filename or "").suffix.lower()
     if ext not in VIDEO_EXTS:
         raise HTTPException(422, f"Unsupported file type '{ext}'.")
     question = question_text.strip() or None
+    prepared = None
+    if practice_id:
+        # Hash the upload without loading the whole video into memory; stable attempt IDs make retries safe.
+        digest = hashlib.sha256()
+        while chunk := video.file.read(1024 * 1024):
+            digest.update(chunk)
+        video.file.seek(0)
+        prepared = practice.prepare_answer(sys.modules[__name__], request, practice_id, question_id,
+                                           attempt_id or uuid.uuid4().hex, digest.hexdigest())
+        session_id = prepared["session_id"]
+        question = prepared["question"]["question_text"]
+        company = prepared["question"].get("company_context", {}).get("company", "")
+        company_specific = bool(company)
+        if prepared["existing"]:
+            cached = store_read_json(session_id, "result.json")
+            if cached:
+                return cached
+            raise HTTPException(409, "Answer was already graded through the text API; use a new attempt_id")
 
     if MOCK:
+        if prepared:
+            raise HTTPException(503, "Tracked practice requires the real gateway; mock only the downstream services")
         result = sample_result()
         result.update({"session_id": session_id, "mock": True,
                        "question": {"question_id": question_id or None, "question_text": question}})
@@ -410,6 +450,8 @@ async def analyze(
     grading = grading_precondition(question or question_id, audio)
     if grading is None:
         ask = {"answer_text": audio["transcript"], "delivery_signals": signals, "session_id": session_id}
+        if prepared:
+            ask["memory_context"] = prepared["memory_context"]
         if company_specific:
             ask.update(company_specific=True, company=company)
         # A bank id lets RAG use the question's competencies; free text works too.
@@ -436,6 +478,19 @@ async def analyze(
         "evaluation": evaluation,
         "grading": grading,
     }
+    if prepared and evaluation is not None:
+        try:
+            result["practice"] = practice.record_answer(sys.modules[__name__], prepared, evaluation, audio["transcript"])
+            # Concurrent retries use the first committed model result consistently.
+            result["evaluation"] = result["practice"]["evaluation"]
+        except HTTPException as exc:
+            result["practice"] = {"practice_id": practice_id, "memory_updated": False, "error": exc.detail}
+        except (OSError, GoogleAPICallError) as exc:
+            log_stage(session_id, "memory", total, "error", type(exc).__name__)
+            result["practice"] = {"practice_id": practice_id, "memory_updated": False,
+                                  "error": "Memory storage unavailable; retry with the same attempt_id"}
+    elif prepared:
+        result["practice"] = {"practice_id": practice_id, "memory_updated": False}
     save_result(session_id, result)
     log_stage(session_id, "total", total)
     return result
@@ -572,3 +627,6 @@ async def consent_withdraw(request: Request):
     print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent_withdraw",
                       "user": h[:12], "sessions": len(withdrawn), "status": "ok"}), flush=True)
     return {"user": h[:12], "withdrawn_sessions": len(withdrawn)}
+
+
+practice.install(app, sys.modules[__name__])
