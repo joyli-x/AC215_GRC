@@ -146,7 +146,7 @@ export const OPS = {
 };
 // Where a goal metric lives in a result: tracked measures, a rubric dimension, or the content score.
 export function metricOf(goal, area) {
-  const raw = String(goal.metric || "");
+  const raw = String(goal.metric || "").replace(/^content\./, "");   // practice rounds send content.scores.<dim>
   const key = METRIC_ALIASES[raw] || raw;
   if (METRIC_LABELS[key]) return { key, label: METRIC_LABELS[key][0], f: METRIC_LABELS[key][1] };
   const dim = raw.replace(/^scores?[.:]/, "") === "score" || raw === "score" ? area : raw.replace(/^scores?[.:]/, "");

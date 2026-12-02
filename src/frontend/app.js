@@ -1,11 +1,12 @@
-// InterviewLens page: Practice → Results (with exercises) → Progress.
+// InterviewLens page: Home → Record → Results (with next steps) → Follow-up (retry) → Progress.
 // Talks only to api-service, through nginx at /api (see nginx.conf and docs/DESIGN.md §6).
 import {
   num, mean, median, fmt, pct, pretty,
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
-  verdict,
+  verdict, metricOf,
 } from "./logic.js";
+import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
 
 const $ = (id) => document.getElementById(id);
 const API = (document.querySelector('meta[name="api-base"]')?.content ?? "/api").replace(/\/$/, "");
@@ -14,11 +15,13 @@ const EXT = [".mp4", ".mov", ".webm", ".mkv", ".avi"];
 const MAX_MB = 500;
 const MAX_REC_S = 180;
 
-let file = null, fileSource = "", xhr = null;
+let file = null, fileSource = "", xhr = null, attemptId = "";
 let question = null;           // {question_id, question_text, company_context?} or null: what /analyze sends
 let picked = null;             // the question chosen on the Practice page (a retry borrows `question`)
 let retry = null;              // {parent, question, exercise, when} while preparing a retry
 let lastResult = null, resultGoal = null, resultExercise = null;
+let current = "practice", previous = "practice";   // for the Back buttons on Progress and Settings
+let resultsFrom = "practice";                       // where Results' Back button goes
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -63,19 +66,30 @@ function detailText(body, status) {
 
 /* ---------- views ---------- */
 function show(name) {
-  if (name === "practice" && retry) setRetry(null);          // a retry lives on its own page
-  if (name === "practice" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
+  if (["practice", "record", "drills"].includes(name) && retry) setRetry(null);   // a retry lives on its own page
+  if (name === "record" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
+  if (name === "practice") showContinue();
+  if (name !== current && name !== "processing") { previous = current; current = name; }
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
-  const tab = name === "processing" ? (retry ? "results" : "practice") : name === "retry" ? "results" : name;
+  const retryTab = retry && retry.drill ? "drills" : "results";
+  const tab = name === "processing" ? (retry ? retryTab : "practice") : name === "retry" ? retryTab
+    : name === "record" ? "practice" : name;
   for (const b of document.querySelectorAll("nav button")) {
     if (b.dataset.view === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
-  if (!["practice", "retry", "processing"].includes(name) && !isRecording()) cameraOff();
+  if (!["record", "retry", "processing"].includes(name) && !isRecording()) cameraOff();
   if (name === "progress") loadProgress();
+  if (name === "drills") renderDrills();
   if (name === "settings") showCode();
   window.scrollTo({ top: 0 });
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+// Back on Progress and Settings: wherever you were before (never a half-finished upload).
+const backTo = () => previous === "retry" ? (lastResult ? "results" : "practice")
+  : ["processing", current].includes(previous) ? "practice" : previous;
+$("progress-back").addEventListener("click", () => show(backTo()));
+$("settings-back").addEventListener("click", () => show(backTo()));
+$("drills-back").addEventListener("click", () => show(backTo()));
 
 /* ---------- API health pill ---------- */
 async function pollHealth() {
@@ -110,53 +124,280 @@ $("company-mode").addEventListener("change", () => { $("company").disabled = !$(
   }
 })();
 
+// The three ways to start: each card opens in place; opening one closes the other.
+function openOption(id, open) {
+  const t = $(id + "-toggle"), body = $(id + "-body");
+  t.setAttribute("aria-expanded", String(open));
+  body.hidden = !open;
+  $(id).classList.toggle("open", open);
+}
+["opt-jd", "opt-own"].forEach((id) => $(id + "-toggle").addEventListener("click", () => {
+  const open = $(id + "-toggle").getAttribute("aria-expanded") !== "true";
+  ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === id && open));
+  if (open) $(id === "opt-jd" ? "jd" : "own-q").focus();
+}));
+
+let chosen = false;              // a question (or "no question") has been picked on Home
 function pickQuestion(q, { keepRetry = false, skipped = false } = {}) {
   if (!keepRetry) setRetry(null);
-  question = q; picked = q;
-  $("q-chosen").hidden = false;
-  $("q-chosen-label").textContent = q ? (q.company_context ? q.company_context.name + " practice question" : "Your question") : "No question";
+  question = q; picked = q; chosen = true;
+  $("q-chosen-label").textContent = !q ? "No question"
+    : q.practice_id ? (q.round_index >= 0 ? "Practice round · question " + (q.round_index + 1) + " of " + roundTotal() : "Practice round · follow-up")
+    : q.company_context ? q.company_context.name + " practice question" : "Your question";
   $("q-chosen-text").textContent = q ? q.question_text : (skipped ? "You'll get speech and eye-contact feedback, but the content isn't graded without a question." : "");
-  $("q-form").hidden = true;
-  $("q-toggle").hidden = false;
-  if (!$("view-practice").hidden) $("answer-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (file) $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
+  show("record");
 }
-$("q-toggle").addEventListener("click", () => { $("q-form").hidden = false; $("q-toggle").hidden = true; });
+// Home shows a "continue" strip when a question is already chosen.
+function showContinue() {
+  $("q-continue").hidden = !chosen;
+  $("q-continue-text").textContent = picked ? picked.question_text : "No question: speech and eye-contact feedback only.";
+}
+$("q-continue-go").addEventListener("click", () => show("record"));
 $("q-skip").addEventListener("click", () => pickQuestion(null, { skipped: true }));
+$("record-back").addEventListener("click", () => { if (!isRecording()) show("practice"); });
+$("q-change").addEventListener("click", () => { if (!isRecording()) show("practice"); });
 $("own-q-go").addEventListener("click", () => {
   const text = $("own-q").value.trim();
   if (!text) { $("own-q").focus(); return; }
   pickQuestion({ question_id: "", question_text: text });
 });
 
+// Draws the question list under the card (used when a round can't be started).
+function drawQuestionList(qs, notice) {
+  const list = $("q-list"); list.replaceChildren();
+  if (notice) list.append(el("div", "notice info", notice));
+  if (!qs.length) list.append(el("div", "placeholder", "No questions matched this role. Try a longer job description, or type your own question instead."));
+  qs.forEach((q) => {
+    const item = el("div", "qitem");
+    item.append(el("p", "", q.question_text));
+    if (q.company_context) item.append(el("span", "small", q.company_context.name + " practice · " + q.company_context.competency));
+    if (q.selection_reason) item.append(el("span", "small muted", q.selection_reason));
+    if (q.source_url && /^https:\/\//.test(q.source_url)) {
+      const a = el("a", "small muted", "Question source"); a.href = q.source_url; a.target = "_blank"; a.rel = "noopener noreferrer"; item.append(a);
+    }
+    const b = el("button", "btn", "Answer this"); b.type = "button";
+    b.addEventListener("click", () => pickQuestion(q));
+    item.append(b); list.append(item);
+  });
+}
+
 $("q-go").addEventListener("click", async () => {
   const err = $("q-err"); err.hidden = true;
   const jd = $("jd").value.trim(), cv = $("cv").value.trim();
-  if (!jd || !cv) { err.textContent = "Paste both the job description and the résumé, or type your own question below."; err.hidden = false; return; }
+  if (!jd || !cv) { err.textContent = "Paste both the job description and the résumé, or type your own question instead."; err.hidden = false; return; }
   $("q-go").disabled = true; $("q-status").hidden = false;
-  const list = $("q-list"); list.replaceChildren();
+  $("q-list").replaceChildren();
+  const prefs = { company_specific: $("company-mode").checked, ...($("company-mode").checked ? { company: $("company").value } : {}) };
   try {
+    // 1. a tracked practice round (learner memory, follow-up on the weakest answer)
+    try {
+      const j = await startRound({ job_description: jd, resume_text: cv, num_questions: 4, ...prefs });
+      setRound({ practice_id: j.practice_id, questions: j.questions || [], answered: {}, progress: j.progress, followup: null });
+      openOption("opt-jd", false);
+      $("round-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    } catch (e) {
+      if (e.status === 422) throw e;               // a problem with the inputs: say so, don't fall back
+    }
+    // 2. rounds unavailable (RAG down, mock mode, older api-service): untracked questions
     const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
-        company_specific: $("company-mode").checked, company: $("company").value }) });
-    const qs = j.questions || [];
-    if (!qs.length) list.append(el("div", "placeholder", "No questions matched this role. Try a longer job description, or type your own question below."));
-    qs.forEach((q) => {
-      const item = el("div", "qitem");
-      item.append(el("p", "", q.question_text));
-      if (q.company_context) item.append(el("span", "small", q.company_context.name + " practice · " + q.company_context.competency));
-      if (q.selection_reason) item.append(el("span", "small muted", q.selection_reason));
-      if (q.source_url && /^https:\/\//.test(q.source_url)) {
-        const a = el("a", "small muted", "Question source"); a.href = q.source_url; a.target = "_blank"; a.rel = "noopener noreferrer"; item.append(a);
-      }
-      const b = el("button", "btn", "Answer this"); b.type = "button";
-      b.addEventListener("click", () => pickQuestion(q));
-      item.append(b); list.append(item);
-    });
-    if (j.mock) list.prepend(el("div", "notice info", "Mock mode: the API returns a fixed example question."));
+      body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4, company_specific: prefs.company_specific, company: $("company").value }) });
+    drawQuestionList(j.questions || [], (j.mock ? "Mock mode: the API returns a fixed example question. " : "") +
+      "Practice rounds are unavailable right now, so these answers won't count toward a round.");
   } catch (e) {
-    err.textContent = e.status === 502 ? "The question bank is unavailable right now. Type your own question below, or skip." : e.message;
+    err.textContent = e.status === 502 ? "The question bank is unavailable right now. Type your own question instead, or skip." : e.message;
     err.hidden = false;
   } finally { $("q-go").disabled = false; $("q-status").hidden = true; }
+});
+
+/* ---------- practice rounds (docs/LLM_RAG_MS4.md): POST /practice-rounds, tracked /analyze, follow-up ----------
+   The server keeps the round and the learner's memory behind an HttpOnly cookie. This browser remembers
+   which round is active and which of its questions were answered (localStorage grc_round). */
+let round = null;                 // {practice_id, questions, answered: {question_id: {session_id, mean}}, progress, followup}
+let memory = null;                // GET /learner/memory, or null when there is none
+
+async function startRound(body) {
+  const post = (extra) => request("/practice-rounds", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...body, ...extra }) });
+  try { return await post(memory ? { revision: memory.revision } : {}); }
+  catch (e) {
+    if (e.status !== 409) throw e;
+    await loadMemory();            // stale revision: read the latest one and try once more
+    return post(memory ? { revision: memory.revision } : {});
+  }
+}
+function saveRound() {
+  if (round) store.set("grc_round", JSON.stringify({ practice_id: round.practice_id, answered: round.answered }));
+  else { try { localStorage.removeItem("grc_round"); } catch { /* no storage */ } }
+}
+function setRound(r) { round = r; saveRound(); renderRound(); }
+const roundTotal = () => (round ? round.questions.length : 0);
+const roundAnswered = () => (round ? round.questions.filter((q) => round.answered[q.question_id]).length : 0);
+const roundQuestion = (q, i) => ({ ...q, practice_id: round.practice_id, round_index: i });
+const nextRoundQuestion = () => {
+  if (!round) return null;
+  const i = round.questions.findIndex((q) => !round.answered[q.question_id]);
+  return i < 0 ? null : roundQuestion(round.questions[i], i);
+};
+
+function renderRound() {
+  const panel = $("round-panel");
+  panel.hidden = !round;
+  if (!round) { $("re-round").hidden = true; return; }
+  const n = roundAnswered(), total = roundTotal();
+  $("round-count").textContent = n + " of " + total + " answered";
+  $("round-bar").style.width = (total ? 100 * n / total : 0) + "%";
+  const list = $("round-list"); list.replaceChildren();
+  round.questions.forEach((q, i) => {
+    const done = round.answered[q.question_id];
+    const li = el("li", done ? "done" : "");
+    const text = el("div", "stack"); text.style.gap = "2px";
+    text.append(el("span", "", q.question_text));
+    if (q.company_context) text.append(el("span", "small muted", q.company_context.name + " practice · " + q.company_context.competency));
+    li.append(el("span", "mark-dot", done ? "✓" : String(i + 1)), text);
+    if (done) li.append(el("span", "chip soft small", done.mean !== null && done.mean !== undefined ? fmt(done.mean, 1) + " / 5" : "answered"));
+    else {
+      const b = el("button", "btn" + (nextRoundQuestion() && nextRoundQuestion().question_id === q.question_id ? " primary" : ""), "Answer"); b.type = "button";
+      b.addEventListener("click", () => pickQuestion(roundQuestion(q, i)));
+      li.append(b);
+    }
+    list.append(li);
+  });
+  renderRoundFollowup();
+  $("round-note").hidden = n === total;
+}
+
+// After every original question: POST /practice-rounds/{id}/followup picks a related question for the weakest answer.
+function renderRoundFollowup() {
+  const box = $("round-followup"); box.replaceChildren();
+  const complete = round && roundAnswered() === roundTotal() && roundTotal() > 0;
+  box.hidden = !complete;
+  if (!complete) return;
+  const f = round.followup;
+  if (!f) {
+    box.append(el("strong", "", "Round complete. Ready for your follow-up?"),
+      el("span", "small muted", "We'll pick a new question that targets the weakest area of your weakest answer."));
+    const b = el("button", "btn primary", "Get my follow-up question"); b.type = "button"; b.id = "round-get-followup";
+    b.addEventListener("click", () => loadRoundFollowup(b));
+    box.append(b);
+    return;
+  }
+  const done = round.answered[f.question.question_id];
+  box.append(el("span", "eyebrow", "Follow-up · " + pretty(f.exercise.area)));
+  box.append(el("p", "drill-prompt", "“" + f.question.question_text + "”"));
+  if (f.instruction) box.append(el("span", "small", f.instruction));
+  box.append(el("span", "small muted mono", "Goal: " + goalText(f.exercise.goal, f.exercise.area) + " (was " + f.exercise.baseline + " / 5)"));
+  if (done) box.append(el("span", "chip soft small", "✓ follow-up answered" + (done.mean !== null && done.mean !== undefined ? " · " + fmt(done.mean, 1) + " / 5" : "")));
+  else {
+    const b = el("button", "btn primary", "Answer the follow-up"); b.type = "button"; b.id = "round-answer-followup";
+    b.addEventListener("click", startRoundFollowup);
+    box.append(b);
+  }
+}
+async function loadRoundFollowup(btn) {
+  btn.disabled = true; btn.textContent = "Picking a question…";
+  try {
+    round.followup = await request("/practice-rounds/" + encodeURIComponent(round.practice_id) + "/followup", { method: "POST" });
+    renderRound();
+    showRoundStatus();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Get my follow-up question";
+    const msg = e.status === 409 ? "Some answers in this round weren't graded yet. Answer them again, then try this." : e.message;
+    btn.after(el("div", "error small", msg));
+  }
+}
+// The follow-up runs on the follow-up page: a new question, with the round's goal for the weakest area.
+function startRoundFollowup() {
+  const f = round && round.followup;
+  if (!f) return;
+  const q = { ...f.question, practice_id: round.practice_id, round_index: -1 };
+  const x = fromFollowup({ ...f.exercise }, {});
+  Object.assign(x, { kind: "Practice round follow-up", title: "Strengthen " + pretty(f.exercise.area) + " on a new question",
+    text: f.instruction || f.exercise.instruction || "", question: q, followup: null, optional: false, round: true });
+  resetAnswer();
+  question = q;
+  setRetry({ parent: "", exercise: x, result: null, question: q, attempt: 1, when: "", round: true });
+  show("retry");
+}
+// Results: where the round stands, and the next step.
+function showRoundStatus(r) {
+  const box = $("re-round");
+  const inRound = round && (!r || (r.practice && r.practice.practice_id === round.practice_id));
+  box.hidden = !inRound;
+  if (!inRound) return;
+  const n = roundAnswered(), total = roundTotal(), next = nextRoundQuestion();
+  $("re-round-count").textContent = n + " of " + total;
+  $("re-round-bar").style.width = (total ? 100 * n / total : 0) + "%";
+  const f = round.followup, fDone = f && round.answered[f.question.question_id];
+  $("re-round-text").textContent = next ? "Next: “" + next.question_text + "”"
+    : fDone ? "Round finished, follow-up included. Start a new round from Home whenever you like."
+    : f ? "Your follow-up is ready: “" + f.question.question_text + "”" : "All questions answered. Get your follow-up question.";
+  $("re-round-next").textContent = next ? "Next question →" : fDone ? "Back to home" : f ? "Answer the follow-up →" : "Get my follow-up question →";
+}
+$("re-round-next").addEventListener("click", () => {
+  const next = nextRoundQuestion();
+  if (next) return pickQuestion(next);
+  if (round && round.followup && !round.answered[round.followup.question.question_id]) return startRoundFollowup();
+  show("practice");
+  if (round && !round.followup) $("round-panel").scrollIntoView({ block: "start" });
+});
+$("round-new").addEventListener("click", () => {
+  setRound(null);
+  ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === "opt-jd"));
+  $("q-list").replaceChildren();
+});
+// A tracked answer came back: mark it in the round.
+function recordRoundAnswer(r) {
+  const p = r.practice;
+  if (!p || !round || p.practice_id !== round.practice_id || !p.memory_updated) return;
+  const qid = r.question && r.question.question_id;
+  const sc = (graded(r) || {}).scores || {};
+  const vals = Object.values(sc).map(num).filter((x) => x !== null);
+  if (qid) round.answered[qid] = { session_id: r.session_id, mean: vals.length ? mean(vals) : null };
+  saveRound(); renderRound();
+}
+
+// Returning learners: their saved résumé/JD (GET /learner/memory, 401/404 = none) and active round.
+async function loadMemory() {
+  try { memory = await request("/learner/memory"); }
+  catch { memory = null; }
+  const p = (memory && memory.profile) || {};
+  if (p.job_description && p.resume_text && !$("jd").value && !$("cv").value) {
+    $("jd").value = p.job_description; $("cv").value = p.resume_text; $("q-saved").hidden = false;
+  }
+  renderMemory();
+  return memory;
+}
+async function restoreRound() {
+  let saved = null;
+  try { saved = JSON.parse(store.get("grc_round") || "null"); } catch { saved = null; }
+  if (!saved || !saved.practice_id) return;
+  try {
+    const j = await request("/practice-rounds/" + encodeURIComponent(saved.practice_id));
+    round = { practice_id: saved.practice_id, questions: j.questions || [], answered: saved.answered || {},
+      progress: j.progress, followup: j.followup || null };
+    renderRound();
+  } catch (e) { if (e.status === 401 || e.status === 404) setRound(null); }
+}
+function renderMemory() {
+  const cm = memory && memory.coaching_memory;
+  $("mem-delete").hidden = !memory;
+  if (!memory) { $("mem-status").textContent = "Nothing saved. Memory starts when you start a practice round."; return; }
+  const weak = ((cm && cm.recurring_weaknesses) || []).map((w) => pretty(w.dimension));
+  $("mem-status").textContent = "Saved: your résumé and job description" +
+    (cm ? ", " + cm.attempt_count + " graded round answer" + (cm.attempt_count === 1 ? "" : "s") : "") +
+    (weak.length ? ". Recurring weak areas: " + weak.join(", ") + "." : ".");
+}
+$("mem-delete").addEventListener("click", async () => {
+  if (!window.confirm("Delete your saved résumé, job description, practice rounds and coaching history? This can't be undone.")) return;
+  const s = $("mem-delete-status"); s.textContent = "Deleting…";
+  try {
+    await request("/learner/memory", { method: "DELETE" });
+    memory = null; setRound(null); renderMemory();
+    drillPool = []; try { localStorage.removeItem("grc_drill_pool"); } catch { /* no storage */ }   // it came from the résumé
+    s.textContent = "Deleted.";
+  } catch (e) { s.textContent = "Couldn't delete: " + e.message; }
 });
 
 /* ---------- retries ---------- */
@@ -164,6 +405,7 @@ function setRetry(r) {
   if (!r && retry) question = picked;      // back to the Practice page's own question
   retry = r;
   $("rec-goal").hidden = true; $("rec-limit").textContent = "";
+  $("retry-alt").open = false; $("retry-alt-status").textContent = ""; $("retry-own").value = "";
   if (!r) return;
   const x = r.exercise || {};
   $("retry-kind").textContent = x.kind ? x.kind + " exercise" : "Retry";
@@ -171,7 +413,10 @@ function setRetry(r) {
   $("retry-goal").textContent = x.goalText ? "Goal: " + x.goalText : "We'll compare this attempt with your first one.";
   $("retry-when").textContent = r.when ? "We'll compare it with your answer from " + r.when + "." : "";
   $("retry-attempt").textContent = "attempt " + (r.attempt || 2);
-  $("retry-q-label").textContent = x.followup ? "The interviewer's follow-up" : r.question ? "Same question as last time" : "No question";
+  $("retry-attempt").hidden = !!(r.drill || r.round);
+  $("retry-back").textContent = r.drill ? "← Back to drills" : r.round ? "← Back to home" : "← Back to results";
+  $("retry-alt").hidden = !!r.round;                    // the round's follow-up question is fixed
+  $("retry-q-label").textContent = r.drill ? "Drill prompt" : r.round ? "Practice round · follow-up" : x.followup ? "The interviewer's follow-up" : r.question ? "Same question as last time" : "No question";
   $("retry-q").textContent = r.question ? r.question.question_text : "Content isn't graded without a question; speech and eye contact are.";
   renderLastTime(r.result, x);
   const tips = x.tips || [];
@@ -179,7 +424,7 @@ function setRetry(r) {
   $("retry-star").hidden = !x.star;
   $("retry-star").replaceChildren(...(x.star ? STAR.map((s) => el("li", "", s)) : []));
   $("retry-tips").replaceChildren(...(x.star && tips === STAR ? [] : tips.map((t) => el("li", "", t))));
-  $("retry-help-h").textContent = x.star ? "Shape your answer" : "How to do it";
+  $("retry-help-h").textContent = x.star ? "Tips: shape your answer" : "Tips";
   // a short reminder on the camera preview while recording
   if (x.goalText) { $("rec-goal").textContent = "Goal: " + x.goalText.replace(/ \(now .*\)$/, ""); }
 }
@@ -189,8 +434,62 @@ function recLimit() {
   if (!g || !retry.exercise.metric || retry.exercise.metric.key !== "duration_s") return null;
   return Array.isArray(g.target) ? g.target[1] : num(g.target);
 }
-$("retry-cancel").addEventListener("click", () => { resetAnswer(); show("practice"); $("q-form").hidden = false; $("q-toggle").hidden = true; });
-$("retry-back").addEventListener("click", () => { resetAnswer(); setRetry(null); show(lastResult ? "results" : "practice"); });
+$("retry-back").addEventListener("click", () => {
+  if (isRecording()) return;
+  const drill = retry && retry.drill, inRound = retry && retry.round;
+  resetAnswer(); setRetry(null);
+  show(drill ? "drills" : inRound ? "practice" : lastResult ? "results" : "practice");
+});
+
+/* "Answer a different question": same exercise and goal, a new question (written or suggested). */
+function useRetryQuestion(q, label) {
+  if (!retry) return;
+  retry.question = q; question = q;
+  if (retry.exercise) retry.exercise = { ...retry.exercise, followup: null };
+  $("retry-q-label").textContent = label;
+  $("retry-q").textContent = q.question_text;
+  $("retry-alt").open = false;
+  $("retry-alt-status").textContent = "";
+  if (file) $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
+}
+$("retry-own-go").addEventListener("click", () => {
+  const text = $("retry-own").value.trim();
+  if (!text) { $("retry-own").focus(); return; }
+  useRetryQuestion({ question_id: "", question_text: text }, "Your question");
+});
+$("retry-regen").addEventListener("click", async () => {
+  if (!retry) return;
+  const status = $("retry-alt-status"), btn = $("retry-regen");
+  const now = retry.question ? retry.question.question_text : "";
+  const seen = new Set([now, ...(retry.suggested || [])]);
+  if (retry.drill) {                     // a drill has its own prompts: take the next one
+    const d = drillById(retry.drill);
+    retry.promptIndex = (retry.promptIndex || 0) + 1;
+    return useRetryQuestion(drillExercise(d, retry.promptIndex, null, drillPool).question, "Drill prompt");
+  }
+  const jd = $("jd").value.trim(), cv = $("cv").value.trim();
+  btn.disabled = true;
+  try {
+    if (jd && cv) {                      // the role from Home: ask the bank again, skip what we've shown
+      status.textContent = "Finding a question… about a minute";
+      try {
+        const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
+            company_specific: $("company-mode").checked, company: $("company").value }) });
+        const q = (j.questions || []).find((x) => x.question_text && !seen.has(x.question_text));
+        if (q) { retry.suggested = [...seen, q.question_text]; return useRetryQuestion(q, "A new question for your role"); }
+      } catch { /* fall through to the follow-up */ }
+    }
+    const g = retry.result ? graded(retry.result) : null;
+    const follow = g && g.recommended_follow_up;
+    if (follow && !seen.has(follow)) {   // what an interviewer would ask next about this answer
+      retry.suggested = [...seen, follow];
+      return useRetryQuestion({ question_id: "", question_text: follow }, "The interviewer's follow-up");
+    }
+    status.textContent = jd && cv ? "No other questions matched. Write your own above."
+      : "To get suggestions, paste a job description and résumé on Home, or write your own above.";
+  } finally { btn.disabled = false; if (status.textContent.startsWith("Finding")) status.textContent = ""; }
+});
 
 // "Last time": the evidence for this exercise, or a summary of the previous answer for a plain retry.
 function renderLastTime(result, x) {
@@ -251,6 +550,7 @@ async function cameraOn() {
   $("preview").srcObject = stream;
   $("preview").hidden = false; $("playback").hidden = true; $("cam-empty").hidden = true;
   $("rec-start").disabled = false;
+  applyHide();
   return true;
 }
 function cameraOff() {
@@ -259,8 +559,25 @@ function cameraOff() {
   $("preview").srcObject = null;
   $("rec-start").disabled = true;
   if (!file || fileSource !== "recorded") $("cam-empty").hidden = false;
+  applyHide();
 }
 $("cam-on").addEventListener("click", cameraOn);
+
+// "Hide video": the camera keeps recording; only the live preview is covered (remembered per browser).
+let hidePreview = store.get("grc_hide_video") === "1";
+function applyHide() {
+  const live = !!stream;
+  $("cam-hide").hidden = !live;
+  $("cam-hide").textContent = hidePreview ? "Show video" : "Hide video";
+  $("cam-hide").setAttribute("aria-pressed", String(hidePreview));
+  $("cam-hidden-note").hidden = !(live && hidePreview);
+  $("preview").closest(".stage-wrap").classList.toggle("no-preview", live && hidePreview);
+}
+$("cam-hide").addEventListener("click", () => {
+  hidePreview = !hidePreview;
+  store.set("grc_hide_video", hidePreview ? "1" : "0");
+  applyHide();
+});
 
 function startRec() {
   if (!stream) return;
@@ -339,6 +656,7 @@ function setFile(f, source = "upload", seconds = null) {
   if (f.size > MAX_MB * 1024 * 1024) return showError("That file is larger than " + MAX_MB + " MB.");
   if (!f.size) return showError("That recording is empty. Check your camera and try again.");
   file = f; fileSource = source;
+  attemptId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, "").slice(0, 32);
   const mb = (f.size / 1048576).toFixed(1) + " MB";
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
   $("go").disabled = false;
@@ -377,6 +695,10 @@ function analyze() {
   if (sid) fd.append("session_id", sid);
   if (question) { fd.append("question_id", question.question_id || ""); fd.append("question_text", question.question_text || ""); }
   if (question && question.company_context) { fd.append("company_specific", "true"); fd.append("company", question.company_context.company); }
+  if (question && question.practice_id) {               // a practice-round answer: tracked in learner memory
+    fd.append("practice_id", question.practice_id);
+    fd.append("attempt_id", attemptId);                  // the same id on "try again", so the server doesn't count it twice
+  }
   fd.append("client_id", clientId());                                  // saves the answer to this browser's history
   if (retry && retry.parent) fd.append("parent_session_id", retry.parent);
 
@@ -412,10 +734,10 @@ function analyze() {
     fail(msg, status >= 500 || status === 0);
   };
   xhr.onerror = () => { done(); fail("Couldn't reach the server. Check that the app is running, then try again.", true); };
-  xhr.onabort = () => { done(); show(retry ? "retry" : "practice"); };
+  xhr.onabort = () => { done(); show(retry ? "retry" : "record"); };
   xhr.send(fd);
 }
-function fail(msg, canRetry) { show(retry ? "retry" : "practice"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
+function fail(msg, canRetry) { show(retry ? "retry" : "record"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
 $("go").addEventListener("click", analyze);
 $("cancel").addEventListener("click", () => { if (xhr) xhr.abort(); });
 
@@ -423,9 +745,15 @@ function onResult(r) {
   r._created_at = new Date().toISOString();
   resultExercise = retry && retry.exercise && retry.exercise.goal ? retry.exercise : null;
   resultGoal = resultExercise ? resultExercise.goal : null;
+  if (retry && retry.drill && resultGoal) {
+    resultExercise = { ...resultExercise, promptIndex: retry.promptIndex || 0 };
+    saveDrillResult(retry.drill, goalCheck(resultGoal, r)[0]);
+  }
+  recordRoundAnswer(r);
+  const from = retry && retry.drill ? "drills" : "practice";
   setRetry(null);
   resetAnswer();
-  openResult(r, null);
+  openResult(r, null, from);
 }
 
 $("sample").addEventListener("click", async () => {
@@ -488,6 +816,7 @@ async function runCalibration() {
   const rec = new MediaRecorder(camStream, mime ? { mimeType: mime } : undefined);
   const parts = []; rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
   cal = { sid, steps: [], t0: null, cancelled: false };
+  $("cal-dialog").close();                          // a modal dialog would sit above the task overlay
   const overlay = $("cal"); overlay.hidden = false; calBlank();
   try { await overlay.requestFullscreen(); } catch { /* fullscreen is optional */ }
   $("cal-start").disabled = true;
@@ -512,6 +841,7 @@ async function runCalibration() {
   camStream.getTracks().forEach((tr) => tr.stop());
   if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch { /* ignore */ } }
   overlay.hidden = true; $("cal-start").disabled = false;
+  openCalibration();                                // back to the popup for the result and the code
   if (cal.cancelled) { status.textContent = "Calibration cancelled, nothing uploaded."; return; }
   // 3. upload the clip + the step times
   const task = { schema_version: 1, session_id: sid, completed: true, app_version: APP_VERSION,
@@ -528,17 +858,29 @@ async function runCalibration() {
   } catch (e) { status.textContent = "Upload failed: " + e.message; }
 }
 $("cal-start").addEventListener("click", runCalibration);
+function openCalibration() {
+  const d = $("cal-dialog");
+  if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
+}
+$("cal-open").addEventListener("click", () => { if (!isRecording()) { $("cal-status").textContent = ""; openCalibration(); } });
+$("st-recal").addEventListener("click", () => { $("cal-status").textContent = ""; openCalibration(); });
+$("cal-dialog").addEventListener("close", () => {
+  $("st-cal-status").textContent = $("cal-status").textContent;
+});
 $("cal-cancel").addEventListener("click", () => { if (cal) cal.cancelled = true; });
 
 /* ================= Results ================= */
 // Opens a result on the Results screen. `saved` is the GET /sessions/{id} body when reopening.
-function openResult(r, saved) {
+function openResult(r, saved, from = "practice") {
   if (saved && saved.session) r._created_at = saved.session.created_at;
+  resultsFrom = from;
+  $("results-back").textContent = "← Back to " + ({ progress: "progress", drills: "drills" }[from] || "home");
   lastResult = r;
   $("nav-results").disabled = false;
   renderResults(r);
   show("results");
   loadComparison(r, saved);
+  showRoundStatus(r);
 }
 
 function renderResults(r) {
@@ -565,6 +907,16 @@ function renderResults(r) {
   }
   if (r.history && r.history.saved === false && r.history.reason === "history_unavailable") {
     note("This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.", true);
+  }
+  const pr = r.practice;
+  if (pr && pr.memory_updated === false) {
+    const why = typeof pr.error === "string" ? pr.error : pr.error && pr.error.reason ? pr.error.reason : "";
+    note("This answer didn't count toward your practice round" + (why ? " (" + why + ")" : r.grading && r.grading.status !== "done" ? " because it wasn't graded" : "") +
+      ". Record it again to count it.");
+  }
+  if (pr && pr.comparison) {
+    const c = pr.comparison;
+    note(pretty(c.target_dimension) + ": " + c.baseline + " → " + c.current + " / 5 compared with your weakest round answer. " + (c.notice || ""), true);
   }
 
   renderContent(r);
@@ -666,6 +1018,8 @@ async function loadFollowups(r) {
 
 function renderExercises(r) { loadFollowups(r); }
 
+// Compact cards for the "Next steps recommended" column. The evidence ("why this one", the meter,
+// tips) is shown on the follow-up page itself, next to the recording.
 function drawExercises(r, xs) {
   const box = $("re-exercises"); box.replaceChildren();
   if (!xs.length) {
@@ -676,29 +1030,24 @@ function drawExercises(r, xs) {
   xs.forEach((x, i) => {
     const featured = i === 0 && !x.optional;
     if (!x.optional) n++;
-    const c = el("article", "exercise" + (featured ? " featured" : "") + (x.optional ? " optional" : ""));
-    const main = el("div", "ex-main"), side = el("div", "ex-side");
+    const c = el("article", "exercise compact" + (featured ? " featured" : "") + (x.optional ? " optional" : ""));
     const head = el("div", "ex-head");
     if (!x.optional) head.append(el("span", "ex-num", String(n)));
     head.append(el("span", "kind", x.kind + (x.optional ? " · optional" : "") + (featured ? " · start here" : "")));
-    main.append(head, el("h3", "", x.title));
-    if (x.followup) main.append(el("blockquote", "ask", "“" + x.followup.question_text + "”"));
-    if (x.text) main.append(el("p", "small", x.text));
-    const why = x.optional ? null : whyBlock(r, x);
-    if (why) main.append(why);
-    if (x.goalText) side.append(el("div", "goal", "Goal: " + x.goalText));
-    const meter = x.goal ? goalMeter(x) : null;
-    if (meter) side.append(meter);
-    if (featured && x.tips.length) {
-      const tips = el("div", "tips");
-      tips.append(el("span", "tips-h", "How to do it"));
-      const ul = el("ul", "plain small"); x.tips.forEach((t) => ul.append(el("li", "", t)));
-      tips.append(ul); side.append(tips);
-    }
-    const b = el("button", "btn" + (featured ? " primary" : ""), x.cta); b.type = "button";
+    c.append(head, el("h3", "", x.title));
+    if (x.followup) c.append(el("blockquote", "ask", "“" + x.followup.question_text + "”"));
+    if (x.text) c.append(el("p", "small muted", x.text));
+    if (x.goalText) c.append(el("div", "goal", "Goal: " + x.goalText));
+    const b = el("button", "btn" + (featured ? " primary" : ""), "✓ " + x.cta); b.type = "button";
     b.addEventListener("click", () => startRetry(r, x));
-    side.append(b);
-    c.append(main, side); box.append(c);
+    c.append(b);
+    const d = !x.optional && x.metric ? drillForMetric(x.metric.key) : null;
+    if (d) {
+      const link = el("button", "btn link ex-drill", "Or practice it as a drill: " + d.short + " →"); link.type = "button";
+      link.addEventListener("click", () => { drillSel = { track: d.track, id: d.id, prompt: 0 }; show("drills"); });
+      c.append(link);
+    }
+    box.append(c);
   });
 }
 
@@ -862,7 +1211,9 @@ function goalHero(line, r) {
   const x = resultExercise, state = line.met === true ? "met" : line.met === false ? "missed" : "na";
   hero.className = "goal-hero " + state;
   $("goal-badge").textContent = state === "met" ? "✓" : state === "missed" ? "↻" : "?";
-  $("goal-kind").textContent = x.kind + " exercise · " + x.title;
+  $("goal-kind").textContent = x.drill ? x.kind + " · " + x.title : x.kind + " exercise · " + x.title;
+  const after = x.drill ? nextDrill(x.drill) : null;
+  $("goal-next").textContent = x.drill ? (after ? "Next drill: " + after.short + " →" : "Back to drills") : "See your next exercise";
   $("goal-head").textContent = state === "met" ? "Goal met. Nice work." : state === "missed" ? "Not yet." : "We couldn't measure this one.";
   const before = num(x.goal.baseline), now = line.now;
   let sub = state === "met" ? "Lock it in: do it once more on a new question, or move to your next exercise." : "";
@@ -878,11 +1229,20 @@ function goalHero(line, r) {
 }
 $("goal-again").addEventListener("click", () => {
   if (!lastResult || !resultExercise) return;
+  if (resultExercise.drill) return startDrill(drillById(resultExercise.drill), resultExercise.promptIndex || 0);
+  if (resultExercise.round && round && round.followup) return startRoundFollowup();
   const now = goalCheck(resultExercise.goal, lastResult)[0];
   const item = { ...resultExercise.item, baseline: now && now.now !== null ? now.now : resultExercise.goal.baseline };
   startRetry(lastResult, fromFollowup(item, lastResult));
 });
-$("goal-next").addEventListener("click", () => $("re-exercises").scrollIntoView({ behavior: "smooth", block: "center" }));
+$("goal-next").addEventListener("click", () => {
+  if (resultExercise && resultExercise.drill) {
+    const after = nextDrill(resultExercise.drill);
+    if (after) drillSel = { track: after.track, id: after.id, prompt: 0 };
+    return show("drills");
+  }
+  $("re-exercises").scrollIntoView({ behavior: "smooth", block: "center" });
+});
 
 async function loadComparison(r, saved) {
   const box = $("re-compare");
@@ -897,6 +1257,7 @@ async function loadComparison(r, saved) {
   goalHero(lines[0], r);
   if (lines.length) box.hidden = false;
   $("cmp-rows").replaceChildren();
+  $("cmp-h").hidden = true; $("cmp-table").hidden = true;      // only for retries with a first attempt
   const isRetry = (r.history && r.history.parent_session_id) || (saved && saved.session && saved.session.parent_session_id);
   if (!isRetry || r.sample) return;
   let attempts = saved && saved.attempts;
@@ -916,11 +1277,13 @@ async function loadComparison(r, saved) {
     tr.append(el("td", v.cls, v.text));
     $("cmp-rows").append(tr);
   });
+  $("cmp-h").hidden = false; $("cmp-table").hidden = false;
   box.hidden = false;
 }
 
 $("re-retry").addEventListener("click", () => { if (lastResult) startRetry(lastResult, { title: "Retry this question", goal: null }); });
 $("re-progress").addEventListener("click", () => show("progress"));
+$("results-back").addEventListener("click", () => show(resultsFrom));
 $("dl").addEventListener("click", () => {
   if (!lastResult) return;
   const { _created_at: _ignored, ...plain } = lastResult;
@@ -929,6 +1292,137 @@ $("dl").addEventListener("click", () => {
   a.href = url; a.download = (lastResult.session_id || "result") + ".json";
   document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 });
+
+/* ================= Targeted drills (drills.js) ================= */
+// Progress per drill lives in this browser only: {id: {met, last, at}}. The answers themselves are
+// saved to the history like any other answer.
+let drillSel = null;               // {track, id, prompt}
+function drillProgress() {
+  try { return JSON.parse(store.get("grc_drills") || "{}") || {}; } catch { return {}; }
+}
+function saveDrillResult(id, line) {
+  if (!line) return;
+  const all = drillProgress(), prev = all[id] || {};
+  all[id] = { met: prev.met === true || line.met === true, tried: true, last: line.now ?? prev.last ?? null, at: new Date().toISOString() };
+  store.set("grc_drills", JSON.stringify(all));
+}
+// Drills that fit the latest answer's weak spots.
+function suggestedDrills() {
+  if (!lastResult) return [];
+  const ids = new Set();
+  localFollowups(lastResult).forEach((x) => {
+    const d = x.goal ? drillForMetric(metricOf(x.goal, x.area).key) : null;
+    if (d) ids.add(d.id);
+  });
+  return [...ids].map(drillById);
+}
+function startDrill(drill, promptIndex = 0) {
+  if (!drill) return;
+  const last = (drillProgress()[drill.id] || {}).last;
+  const x = drillExercise(drill, promptIndex, last, drillPool);
+  resetAnswer();
+  question = x.question;
+  setRetry({ parent: "", exercise: x, result: null, question: x.question, attempt: 1, when: "", drill: drill.id, promptIndex });
+  show("retry");
+}
+function renderDrills() {
+  const progress = drillProgress(), sugg = suggestedDrills();
+  if (!drillSel) {
+    const d = sugg[0] || TRACKS[0].drills[0];
+    drillSel = { track: d.track || TRACKS.find((t) => t.drills.includes(d)).id, id: d.id, prompt: 0 };
+  }
+  const track = TRACKS.find((t) => t.id === drillSel.track) || TRACKS[0];
+  const d = drillById(drillSel.id) || drillById(track.drills[0].id);
+  const x = drillExercise(d, drillSel.prompt, (progress[d.id] || {}).last, drillPool);
+  const p = progress[d.id];
+
+  $("dr-crumb").textContent = d.trackName;
+  $("dr-badge").textContent = "Drill " + d.n + " of " + d.of;
+  $("dr-status").hidden = !p;
+  $("dr-status").textContent = p ? (p.met ? "✓ goal met" : "tried, goal not met yet") : "";
+  $("dr-title").textContent = d.title;
+  $("dr-summary").textContent = d.summary;
+  $("dr-weak").textContent = d.weak.text.startsWith("“") ? d.weak.text : "“" + d.weak.text + "”";
+  $("dr-weak-why").textContent = "Why: " + d.weak.why;
+  $("dr-strong").textContent = "“" + d.strong.text + "”";
+  $("dr-strong-why").textContent = "Why: " + d.strong.why;
+  $("dr-prompt").textContent = "“" + x.question.question_text + "”";
+  $("dr-goal").textContent = "Goal: " + x.goalText;
+  renderBankRow(x);
+
+  const tabs = $("dr-tracks"); tabs.replaceChildren();
+  TRACKS.forEach((t) => {
+    const b = el("button", "", t.name); b.type = "button";
+    b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(t.id === track.id));
+    b.addEventListener("click", () => { drillSel = { track: t.id, id: t.drills[0].id, prompt: 0 }; renderDrills(); });
+    tabs.append(b);
+  });
+  $("dr-track-blurb").textContent = track.blurb;
+  const list = $("dr-list"); list.replaceChildren();
+  track.drills.forEach((t, i) => {
+    const st = progress[t.id], li = el("li", st ? (st.met ? "met" : "tried") : "");
+    const b = el("button"); b.type = "button";
+    if (t.id === d.id) b.setAttribute("aria-current", "true");
+    b.append(el("span", "mark-dot", st ? (st.met ? "✓" : "○") : ""), el("span", "", (i + 1) + ". " + t.short));
+    if (sugg.some((s) => s.id === t.id)) b.append(el("span", "sugg", "suggested"));
+    b.addEventListener("click", () => { drillSel = { track: track.id, id: t.id, prompt: 0 }; renderDrills(); });
+    li.append(b); list.append(li);
+  });
+  const others = sugg.filter((s) => s.track !== track.id);
+  $("dr-suggest").hidden = !others.length;
+  $("dr-suggest-list").replaceChildren(...others.map((s) => {
+    const b = el("button", "btn link small", s.trackName + ": " + s.short + " →"); b.type = "button";
+    b.style.alignSelf = "flex-start";
+    b.addEventListener("click", () => { drillSel = { track: s.track, id: s.id, prompt: 0 }; renderDrills(); });
+    return b;
+  }));
+}
+/* Drill prompts from the question bank. POST /questions needs a job description and résumé (the ones on
+   Home, or saved in learner memory); its questions become a pool that every drill picks from by competency.
+   The pool is kept in localStorage grc_drill_pool so it isn't fetched again on every visit. */
+let drillPool = (() => { try { return (JSON.parse(store.get("grc_drill_pool") || "null") || {}).questions || []; } catch { return []; } })();
+function roleInputs() {
+  const p = (memory && memory.profile) || {};
+  const jd = $("jd").value.trim() || p.job_description || "", cv = $("cv").value.trim() || p.resume_text || "";
+  return jd && cv ? { jd, cv } : null;
+}
+function renderBankRow(x) {
+  const src = $("dr-source"), link = $("dr-source-link");
+  src.className = "small" + (x.fromBank ? " from-bank" : "");
+  src.textContent = x.fromBank ? "✓ From the question bank, picked for your role" : drillPool.length
+    ? "A practice prompt we wrote (the bank questions are earlier in ↻ Another prompt)"
+    : "A practice prompt we wrote. Get real interview questions for your role from the bank instead:";
+  link.hidden = !(x.fromBank && x.question.source_url && /^https:\/\//.test(x.question.source_url));
+  if (!link.hidden) link.href = x.question.source_url;
+  $("dr-bank").hidden = false;
+  $("dr-bank").textContent = drillPool.length ? "↻ New questions from the bank" : "Get questions for your role from the bank";
+}
+$("dr-bank").addEventListener("click", async () => {
+  const err = $("dr-bank-err"); err.hidden = true;
+  const role = roleInputs();
+  if (!role) {
+    err.textContent = "The bank picks questions from your job description and résumé. Paste them on Home (Match a question to a job) first.";
+    err.hidden = false; return;
+  }
+  $("dr-bank").disabled = true; $("dr-bank-status").hidden = false;
+  try {
+    const exclude = [...(round ? round.questions.map((q) => q.question_id) : []), ...drillPool.map((q) => q.question_id)];
+    const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job_description: role.jd, resume_text: role.cv, num_questions: 6, exclude_question_ids: exclude }) });
+    const qs = (j.questions || []).filter((q) => q.question_text).map((q) => ({ question_id: q.question_id || "",
+      question_text: q.question_text, competencies: q.competencies || [], question_type: q.question_type || "", source_url: q.source_url || "" }));
+    if (!qs.length) throw new Error("The bank didn't return any questions for this role.");
+    drillPool = qs;
+    store.set("grc_drill_pool", JSON.stringify({ questions: qs, at: new Date().toISOString() }));
+    if (drillSel) drillSel.prompt = 0;
+    renderDrills();
+  } catch (e) {
+    err.textContent = e.status === 502 ? "The question bank is unavailable right now; the written prompts still work." : e.message;
+    err.hidden = false;
+  } finally { $("dr-bank").disabled = false; $("dr-bank-status").hidden = true; }
+});
+$("dr-shuffle").addEventListener("click", () => { if (drillSel) { drillSel.prompt += 1; renderDrills(); } });
+$("dr-start").addEventListener("click", () => { if (drillSel) startDrill(drillById(drillSel.id), drillSel.prompt); });
 
 /* ================= Progress: GET /progress + GET /sessions ================= */
 const METRICS = {
@@ -1039,7 +1533,7 @@ async function reopen(sid, btn) {
     const j = await request("/sessions/" + encodeURIComponent(sid));
     if (!j.result) throw new Error("The full result for this answer is no longer stored; only its scores are in your history.");
     resultGoal = null; resultExercise = null;
-    openResult(j.result, j);
+    openResult(j.result, j, "progress");
   } catch (e) {
     $("pg-err").textContent = e.message; $("pg-err").hidden = false;
   } finally { btn.disabled = false; btn.textContent = "Open"; }
@@ -1074,4 +1568,6 @@ $("withdraw-code").addEventListener("click", () => {
 /* ---------- start ---------- */
 selectTab("record");
 showCode();
+loadMemory();
+restoreRound();
 show("practice");

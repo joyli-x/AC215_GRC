@@ -39,6 +39,13 @@ def clip(tmp_path) -> Path:
     return p
 
 
+@pytest.fixture(scope="session")
+def browser_type_launch_args(browser_type_launch_args):
+    # Chromium's built-in fake camera and microphone, so recording in the browser can be tested.
+    return {**browser_type_launch_args,
+            "args": ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]}
+
+
 @pytest.fixture
 def app(page: Page) -> Page:
     page.set_default_timeout(30_000)
@@ -53,6 +60,7 @@ def shot(page: Page, name: str):
 
 
 def choose_first_question(page: Page):
+    page.click("#opt-jd-toggle")                     # Home: the "match a question to a job" card opens
     page.fill("#jd", JD)
     page.fill("#cv", CV)
     page.click("#q-go")
@@ -60,6 +68,7 @@ def choose_first_question(page: Page):
     expect(first).to_be_visible(timeout=60_000)
     text = first.locator("p").first.inner_text()
     first.get_by_role("button", name="Answer this").click()
+    expect(page.locator("#view-record")).to_be_visible()
     expect(page.locator("#q-chosen-text")).to_have_text(text)
     return text
 
@@ -78,6 +87,8 @@ def test_health_pill_shows_api_reachable(app: Page):
 
 
 def test_analyze_stays_disabled_until_an_answer_is_chosen(app: Page, tmp_path):
+    app.click("#q-skip")
+    expect(app.locator("#view-record")).to_be_visible()
     expect(app.locator("#go")).to_be_disabled()
     bad = tmp_path / "notes.txt"
     bad.write_text("not a video")
@@ -140,7 +151,7 @@ def test_exercise_starts_a_retry_with_a_goal(app: Page, clip: Path):
         pytest.skip("this mocked answer had no weak area to practice")
     goal = cards.first.locator(".goal")
     has_goal = goal.count() > 0
-    cards.first.get_by_role("button").click()
+    cards.first.locator(".btn:not(.ex-drill)").click()
     expect(app.locator("#view-retry")).to_be_visible()
     if has_goal:
         expect(app.locator("#retry-goal")).to_contain_text("Goal:")
@@ -179,7 +190,7 @@ def test_followups_from_the_api_drive_the_exercises_and_goal_check(app: Page, cl
     expect(cards.nth(1)).to_contain_text("Strengthen specificity")
     assert calls and calls[0], "the followups call must send the browser id"
 
-    cards.nth(0).get_by_role("button").click()
+    cards.nth(0).locator(".btn:not(.ex-drill)").click()
     expect(app.locator("#view-retry")).to_be_visible()
     expect(app.locator("#retry-title")).to_have_text("Cut the filler words")
     expect(app.locator("#retry-goal")).to_contain_text("fillers under 3")
@@ -209,6 +220,8 @@ def test_leaving_the_retry_page_drops_the_retry(app: Page, clip: Path):
     app.click("#retry-back")
     expect(app.locator("#view-results")).to_be_visible()
     app.click("nav button[data-view=practice]")
+    expect(app.locator("#q-continue-text")).to_have_text(question)   # Home offers to continue
+    app.click("#q-continue-go")
     expect(app.locator("#q-chosen-text")).to_have_text(question)
     upload_and_analyze(app, clip)
     expect(app.locator("#re-compare")).to_be_hidden()
@@ -323,3 +336,313 @@ def test_delete_history(app: Page, clip: Path):
     expect(app.locator("#forget-status")).to_contain_text("Deleted 1 saved answer")
     app.click("nav button[data-view=progress]")
     expect(app.locator("#pg-empty")).to_be_visible()
+
+
+def test_home_cards_open_one_at_a_time(app: Page):
+    expect(app.locator("#opt-jd-body")).to_be_hidden()
+    app.click("#opt-jd-toggle")
+    expect(app.locator("#opt-jd-body")).to_be_visible()
+    expect(app.locator("#opt-jd-toggle")).to_have_attribute("aria-expanded", "true")
+    app.click("#opt-own-toggle")
+    expect(app.locator("#opt-own-body")).to_be_visible()
+    expect(app.locator("#opt-jd-body")).to_be_hidden()
+    app.fill("#own-q", "Tell me about a deadline you missed.")
+    app.click("#own-q-go")
+    expect(app.locator("#view-record")).to_be_visible()
+    expect(app.locator("#q-chosen-text")).to_have_text("Tell me about a deadline you missed.")
+    shot(app, "0_record_page")
+
+
+def test_back_buttons(app: Page, clip: Path):
+    """Record → Home, Results → Home, Progress/Settings → where you were, reopened Results → Progress."""
+    app.click("#q-skip")
+    app.click("#record-back")
+    expect(app.locator("#view-practice")).to_be_visible()
+    expect(app.locator("#q-continue")).to_be_visible()
+    app.click("#q-continue-go")
+    upload_and_analyze(app, clip)
+    app.click("nav button[data-view=settings]")
+    app.click("#settings-back")
+    expect(app.locator("#view-results")).to_be_visible()
+    app.click("#re-progress")
+    app.click("#progress-back")
+    expect(app.locator("#view-results")).to_be_visible()
+    expect(app.locator("#results-back")).to_have_text("← Back to home")
+    app.click("#results-back")
+    expect(app.locator("#view-practice")).to_be_visible()
+    app.click("nav button[data-view=progress]")
+    app.locator("#hist-rows tr").first.get_by_role("button").click()
+    expect(app.locator("#results-back")).to_have_text("← Back to progress")
+    app.click("#results-back")
+    expect(app.locator("#view-progress")).to_be_visible()
+
+
+def test_retry_with_a_different_question(app: Page, clip: Path):
+    """The follow-up page keeps the exercise but lets you write a new question; still saved as a retry."""
+    choose_first_question(app)
+    upload_and_analyze(app, clip)
+    app.click("#re-retry")
+    app.click("#retry-alt summary")
+    app.fill("#retry-own", "What would you do differently next time?")
+    app.click("#retry-own-go")
+    expect(app.locator("#retry-q")).to_have_text("What would you do differently next time?")
+    expect(app.locator("#retry-q-label")).to_have_text("Your question")
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-attempt")).to_have_text("attempt 2")
+
+
+def test_suggest_a_new_question_on_the_retry_page(app: Page, clip: Path):
+    choose_first_question(app)
+    upload_and_analyze(app, clip)
+    app.click("#re-retry")
+    before = app.locator("#retry-q").inner_text()
+    app.click("#retry-alt summary")
+    app.click("#retry-regen")
+    # either a new question (from the bank or the interviewer's follow-up) or a clear message
+    expect(app.locator("#retry-q").filter(has_not_text=before).or_(
+        app.locator("#retry-alt-status").filter(has_text="Write your own"))).to_be_visible(timeout=60_000)
+
+
+def test_calibrate_popup_opens_from_record_and_settings(app: Page):
+    app.click("#q-skip")
+    app.click("#cal-open")
+    expect(app.locator("#cal-dialog")).to_be_visible()
+    expect(app.locator("#consent")).not_to_be_checked()
+    shot(app, "9_calibrate_popup")
+    app.click("#cal-close")
+    expect(app.locator("#cal-dialog")).to_be_hidden()
+    app.click("nav button[data-view=settings]")
+    app.click("#st-recal")
+    expect(app.locator("#cal-dialog")).to_be_visible()
+
+
+def test_record_in_browser_with_the_video_hidden(app: Page):
+    """Webcam recording works with the preview hidden; the choice is remembered."""
+    app.click("#q-skip")
+    app.click("#cam-on")
+    expect(app.locator("#cam-hide")).to_be_visible()
+    app.click("#cam-hide")
+    expect(app.locator("#cam-hidden-note")).to_be_visible()
+    expect(app.locator("#cam-hide")).to_have_text("Show video")
+    expect(app.locator("#preview")).to_be_hidden()          # covered, but the stream keeps running
+    app.click("#rec-start")
+    expect(app.locator("#rec-badge")).to_be_visible()
+    app.wait_for_timeout(2500)
+    app.click("#rec-stop")
+    expect(app.locator("#playback")).to_be_visible()
+    expect(app.locator("#file-hint")).to_contain_text("Recorded answer")
+    expect(app.locator("#go")).to_be_enabled()
+    app.click("#go")
+    expect(app.locator("#view-results")).to_be_visible(timeout=ANALYZE_TIMEOUT)
+    assert app.evaluate("localStorage.getItem('grc_hide_video')") == "1"
+
+
+def test_targeted_drill_from_the_nav(app: Page, clip: Path):
+    app.click("nav button[data-view=drills]")
+    expect(app.locator("#view-drills")).to_be_visible()
+    expect(app.locator("#dr-title")).not_to_be_empty()
+    expect(app.locator("#dr-weak")).not_to_be_empty()
+    expect(app.locator("#dr-strong")).not_to_be_empty()
+    shot(app, "10_drills")
+    # pick the second drill, try another prompt
+    app.locator("#dr-list button").nth(1).click()
+    expect(app.locator("#dr-badge")).to_have_text(re.compile(r"Drill 2 of \d"))
+    title = app.locator("#dr-title").inner_text()
+    first_prompt = app.locator("#dr-prompt").inner_text()
+    app.click("#dr-shuffle")
+    expect(app.locator("#dr-prompt")).not_to_have_text(first_prompt)
+    prompt = app.locator("#dr-prompt").inner_text().strip("“”")
+    # record it on the follow-up page
+    app.click("#dr-start")
+    expect(app.locator("#view-retry")).to_be_visible()
+    expect(app.locator("#retry-title")).to_have_text(title)
+    expect(app.locator("#retry-q")).to_have_text(prompt)
+    expect(app.locator("#retry-back")).to_have_text("← Back to drills")
+    expect(app.locator("#retry-attempt")).to_be_hidden()
+    expect(app.locator("nav button[data-view=drills]")).to_have_attribute("aria-current", "page")
+    upload_and_analyze(app, clip)
+    expect(app.locator("#goal-hero")).to_be_visible()
+    expect(app.locator("#cmp-table")).to_be_hidden()        # no first attempt to compare with
+    expect(app.locator("#results-back")).to_have_text("← Back to drills")
+    app.click("#results-back")
+    expect(app.locator("#dr-status")).to_be_visible()       # tried (or met) is remembered
+    expect(app.locator("#dr-list li").nth(1)).to_have_class(re.compile(r"tried|met"))
+
+
+def test_results_link_to_a_matching_drill(app: Page, clip: Path):
+    app.click("#q-skip")
+    upload_and_analyze(app, clip)
+    link = app.locator("#re-exercises .ex-drill").first
+    expect(link).to_be_visible()
+    name = link.inner_text().split(": ", 1)[1].rstrip(" →")
+    link.click()
+    expect(app.locator("#view-drills")).to_be_visible()
+    expect(app.locator("#dr-list button[aria-current=true]")).to_contain_text(name)
+
+
+# ---------- practice rounds (POST /practice-rounds; mock mode can't run them, so the API is stubbed) ----------
+ROUND_QS = [{"question_id": f"bq{i}", "question_text": f"Round question number {i}?"} for i in range(1, 5)]
+FOLLOWUP = {"practice_id": "rtest", "question": {"question_id": "bq9", "question_text": "Tell me about a time you changed your mind."},
+            "instruction": "Explain what you learned and what you'd do differently.", "source_question_id": "bq2",
+            "source_session_id": "p_x", "exercise": {"kind": "content", "area": "reflection", "instruction": "Reflect.",
+            "goal": {"metric": "content.scores.reflection", "op": ">=", "target": 2}, "baseline": 1}}
+
+
+def _stub_round(page: Page):
+    sample = page.request.get(FRONTEND_URL + "/api/sample").json()
+    sample.pop("sample", None)
+    sent = []
+
+    def rounds(route):
+        if route.request.method != "POST":
+            return route.fallback()
+        body = route.request.post_data_json
+        assert body["job_description"] == JD and body["resume_text"] == CV
+        route.fulfill(json={"practice_id": "rtest", "questions": ROUND_QS, "progress": {"answered": 0, "total": 4},
+                            "memory_revision": 1, "data_persisted": True})
+
+    def analyze(route):
+        form = route.request.post_data_buffer.decode("latin-1")
+        field = lambda name: re.search(rf'name="{name}"\r\n\r\n([^\r]*)', form)
+        qid, pid, aid = (field(n) and field(n).group(1) for n in ("question_id", "practice_id", "attempt_id"))
+        sent.append({"question_id": qid, "practice_id": pid, "attempt_id": aid})
+        body = copy.deepcopy(sample)
+        text = next((q["question_text"] for q in ROUND_QS + [FOLLOWUP["question"]] if q["question_id"] == qid), "")
+        body.update(session_id="p_" + aid, question={"question_id": qid, "question_text": text},
+                    practice={"practice_id": pid, "session_id": "p_" + aid, "memory_updated": True,
+                              "progress": {"answered": min(4, len(sent)), "total": 4}})
+        if qid == "bq9":
+            body["practice"]["comparison"] = {"target_dimension": "reflection", "baseline": 1, "current": 1, "delta": 0,
+                                              "notice": "Different questions."}
+        route.fulfill(json=body)
+
+    page.route("**/api/practice-rounds", rounds)
+    page.route("**/api/practice-rounds/rtest/followup", lambda route: route.fulfill(json=FOLLOWUP))
+    page.route("**/api/analyze", analyze)
+    return sent
+
+
+def test_practice_round_four_answers_then_follow_up(app: Page, clip: Path):
+    sent = _stub_round(app)
+    app.click("#opt-jd-toggle")
+    app.fill("#jd", JD)
+    app.fill("#cv", CV)
+    app.click("#q-go")
+    expect(app.locator("#round-panel")).to_be_visible()
+    expect(app.locator("#round-count")).to_have_text("0 of 4 answered")
+    expect(app.locator("#round-list li")).to_have_count(4)
+    shot(app, "11_round")
+
+    app.locator("#round-list li").first.get_by_role("button").click()
+    expect(app.locator("#q-chosen-label")).to_have_text("Practice round · question 1 of 4")
+    upload_and_analyze(app, clip)
+    assert sent[-1]["practice_id"] == "rtest" and sent[-1]["question_id"] == "bq1" and len(sent[-1]["attempt_id"]) == 32
+    expect(app.locator("#re-round")).to_be_visible()
+    expect(app.locator("#re-round-count")).to_have_text("1 of 4")
+    for i in range(2, 5):                      # the rest, from Results' "Next question"
+        app.click("#re-round-next")
+        expect(app.locator("#q-chosen-label")).to_have_text(f"Practice round · question {i} of 4")
+        upload_and_analyze(app, clip)
+        assert sent[-1]["question_id"] == f"bq{i}"
+    expect(app.locator("#re-round-count")).to_have_text("4 of 4")
+    expect(app.locator("#re-round-next")).to_have_text("Get my follow-up question →")
+
+    app.click("#re-round-next")                # Home: the round is complete
+    expect(app.locator("#round-count")).to_have_text("4 of 4 answered")
+    app.click("#round-get-followup")
+    expect(app.locator("#round-followup")).to_contain_text("Tell me about a time you changed your mind.")
+    app.click("#round-answer-followup")
+    expect(app.locator("#view-retry")).to_be_visible()
+    expect(app.locator("#retry-q-label")).to_have_text("Practice round · follow-up")
+    expect(app.locator("#retry-goal")).to_contain_text("reflection at least 2 / 5")
+    expect(app.locator("#retry-alt")).to_be_hidden()
+    upload_and_analyze(app, clip)
+    assert sent[-1]["question_id"] == "bq9" and sent[-1]["practice_id"] == "rtest"
+    expect(app.locator("#re-notices")).to_contain_text("compared with your weakest round answer")
+    expect(app.locator("#goal-hero")).to_be_visible()
+
+    # the round survives a reload (GET /practice-rounds/{id} restores it)
+    app.route("**/api/practice-rounds/rtest", lambda route: route.fulfill(json={
+        "practice_id": "rtest", "questions": ROUND_QS, "progress": {"answered": 4, "total": 4}, "followup": FOLLOWUP}))
+    app.reload()
+    expect(app.locator("#round-count")).to_have_text("4 of 4 answered")
+    expect(app.locator("#round-followup")).to_contain_text("follow-up answered")
+
+
+def test_round_falls_back_to_untracked_questions(app: Page):
+    """Mock mode has no RAG, so POST /practice-rounds fails and the page uses POST /questions."""
+    choose_first_question(app)
+    expect(app.locator("#round-panel")).to_be_hidden()
+    app.click("#q-change")
+    expect(app.locator("#q-list")).to_contain_text("won't count toward a round")
+
+
+def test_saved_practice_memory_prefills_and_can_be_deleted(app: Page):
+    profile = {"schema_version": 1, "revision": 3, "updated_at": "2026-12-01T00:00:00Z",
+               "profile": {"job_description": JD, "resume_text": CV},
+               "coaching_memory": {"attempt_count": 4, "recurring_weaknesses": [{"dimension": "reflection"}]}}
+    deleted = []
+
+    def memory(route):
+        if route.request.method == "DELETE":
+            deleted.append(True)
+            return route.fulfill(json={"deleted": True})
+        return route.fulfill(json=profile) if not deleted else route.fulfill(status=404, json={"detail": "none"})
+    app.route("**/api/learner/memory", memory)
+    app.reload()
+    app.click("#opt-jd-toggle")
+    expect(app.locator("#jd")).to_have_value(JD)
+    expect(app.locator("#q-saved")).to_be_visible()
+    app.click("nav button[data-view=settings]")
+    expect(app.locator("#mem-status")).to_contain_text("4 graded round answers")
+    expect(app.locator("#mem-status")).to_contain_text("weak areas: reflection")
+    app.once("dialog", lambda d: d.accept())
+    app.click("#mem-delete")
+    expect(app.locator("#mem-delete-status")).to_have_text("Deleted.")
+    expect(app.locator("#mem-delete")).to_be_hidden()
+
+
+def test_drill_prompts_come_from_the_question_bank(app: Page, clip: Path):
+    pool = [{"question_id": "bank_team", "question_text": "Tell me about a disagreement on your team.",
+             "competencies": ["collaboration"], "question_type": "behavioral"},
+            {"question_id": "bank_learn", "question_text": "Describe a time you had to learn something new quickly.",
+             "competencies": ["continuous_learning"], "question_type": "behavioral",
+             "source_url": "https://hr.berkeley.edu/example"}]
+    asked = []
+
+    def questions(route):
+        asked.append(route.request.post_data_json)
+        route.fulfill(json={"questions": pool})
+    app.route("**/api/questions", questions)
+    sent = []
+
+    def analyze(route):
+        form = route.request.post_data_buffer.decode("latin-1")
+        sent.append(re.search(r'name="question_id"\r\n\r\n([^\r]*)', form).group(1))
+        route.fallback()
+    app.route("**/api/analyze", analyze)
+
+    # without a job description and résumé, the bank can't pick questions
+    app.click("nav button[data-view=drills]")
+    expect(app.locator("#dr-source")).to_contain_text("A practice prompt we wrote")
+    app.click("#dr-bank")
+    expect(app.locator("#dr-bank-err")).to_contain_text("job description and résumé")
+
+    app.click("nav button[data-view=practice]")
+    app.click("#opt-jd-toggle")
+    app.fill("#jd", JD)
+    app.fill("#cv", CV)
+    app.click("nav button[data-view=drills]")
+    app.click("#dr-bank")
+    expect(app.locator("#dr-source")).to_contain_text("From the question bank")
+    assert asked[-1]["job_description"] == JD and asked[-1]["num_questions"] == 6
+    # the reflection drill picks the continuous-learning question, with its source link
+    app.locator("#dr-tracks button", has_text="STAR").click()
+    app.locator("#dr-list button", has_text="reflection").click()
+    expect(app.locator("#dr-prompt")).to_have_text("“Describe a time you had to learn something new quickly.”")
+    expect(app.locator("#dr-source-link")).to_have_attribute("href", "https://hr.berkeley.edu/example")
+    shot(app, "12_drill_from_bank")
+    app.click("#dr-start")
+    upload_and_analyze(app, clip)
+    assert sent[-1] == "bank_learn"              # graded against the bank question
+    expect(app.locator("#re-q")).to_have_text("Describe a time you had to learn something new quickly.")

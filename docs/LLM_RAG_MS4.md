@@ -203,8 +203,9 @@ Silent video uses the existing no_speech response and does not advance progress.
 4. Display the returned question/source and exercise, then record its answer.
 5. Read memory for returning users; include revision for edits and offer deletion.
 
-Current HTML keeps using anonymous endpoints. Frontend integration is still required
-before these new features appear in the UI.
+The page (src/frontend) implements steps 1–5: Home starts a round and lists its questions, every round
+answer is tracked, Results shows progress and the next question, the follow-up opens on the Follow-up page,
+and Settings reads and deletes memory. If a round can't be started it falls back to anonymous POST /questions.
 
 ## Course screenshot audit
 

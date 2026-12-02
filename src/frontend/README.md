@@ -5,21 +5,36 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
 
 | File | What it is |
 |---|---|
-| `index.html` | markup for the four screens: Practice, Results, Progress, Settings |
+| `index.html` | markup for the screens: Home, Record, Results, Follow-up (retry), Drills, Progress, Settings, and the calibration popup |
 | `styles.css` | styles |
 | `app.js` | page behavior: views, recording, API calls, rendering (ES module) |
 | `logic.js` | pure logic with no DOM or network: measures, exercises, goal checks |
+| `drills.js` | the targeted-drill library (tracks, model contrasts, prompts, goals) and helpers, pure |
+| `tests/drills.test.js` | unit tests for `drills.js` |
 | `tests/logic.test.js` | unit tests for `logic.js` (Node's built-in test runner) |
 
 ## Screens and the API calls behind them
 
-- **Practice**: `POST /questions` (JD + résumé), `GET /companies`, then record in the browser (MediaRecorder,
+- **Home**: three ways to start, each a card that opens in place: match a question to a job, type a question,
+  or skip (no question). All three lead to Record.
+- **Practice rounds** (docs/LLM_RAG_MS4.md): "Start a practice round" sends the JD + résumé to `POST /practice-rounds`
+  (with `revision` from `GET /learner/memory` when the learner has one; a 409 re-reads it and retries once). Home
+  then shows the round's questions with progress. Each round answer goes to `/analyze` with `practice_id`,
+  `question_id` and an `attempt_id` that stays the same when an upload is retried. Results shows "n of 4" and the
+  next question. After all four, `POST /practice-rounds/{id}/followup` returns a related question for the weakest
+  area; it opens on the Follow-up page with its goal (`content.scores.<dim>`), and the result shows
+  `practice.comparison`. `practice.memory_updated: false` shows a "didn't count toward your round" notice. The active
+  round id and answered questions are kept in localStorage `grc_round` and restored with `GET /practice-rounds/{id}`.
+  A saved résumé/JD pre-fills the card. If rounds are unavailable (RAG down, or mock mode, where the endpoint
+  returns 502), the page falls back to untracked `POST /questions` and says so. `GET /companies` fills the company list.
+- **Record**: the chosen question, then record in the browser (MediaRecorder,
   webcam + mic, stops at 3 min) or upload a file, and `POST /analyze` with `client_id` (the random browser id
   `grc_client_id` from localStorage) so the answer is saved to this browser's history. A retry also sends
-  `parent_session_id`. If the upload fails, the recording is kept and a "Try the upload again" button appears.
-  Optional eye-contact calibration: `POST /sessions/{id}/consent`, then `/calibration`; after consent the page
-  shows the `withdraw_code` and keeps it in Settings.
-- **Results**: content scores, speech, eye contact, and exercises from `POST /sessions/{id}/followups`
+  `parent_session_id`. "Hide video" covers the live preview while the camera keeps recording (remembered in
+  localStorage `grc_hide_video`). If the upload fails, the recording is kept and a "Try the upload again" button appears.
+  The Calibrate button opens a popup (also opened by Re-calibrate in Settings): `POST /sessions/{id}/consent`,
+  then `/calibration`; after consent the popup shows the `withdraw_code` and Settings keeps it.
+- **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended" from `POST /sessions/{id}/followups`
   (items `{kind, area, instruction, goal: {metric, op, target}, baseline}`; a list, `{followups: [...]}` or a
   single item are all accepted). `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
   `duration_s`, `speaking_rate_wpm`, `long_pause_count`, `gaze_on_camera`, `score_mean`) or a rubric dimension
@@ -27,13 +42,30 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   `lt`/`le`/`gt`/`ge`/`eq`) or `between` with `[low, high]`. If the endpoint fails or returns nothing, the page
   picks its own (content: rubric's weakest dimension; delivery: fillers, length, pace, long pauses; eye
   contact: only look-aways of 6 s or more); `#re-exercises[data-source]` says which (`api` or `local`).
-  Starting an exercise is a retry; the retry's result checks the goal against the new answer and shows a
+  Starting an exercise opens the **Follow-up** page: the goal across the top, question and recorder on the left,
+  tips and "last time" on the right. "Answer a different question" keeps the exercise and lets you write a
+  question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's
+  `recommended_follow_up`). It is still a retry; its result checks the goal against the new answer and shows a
   first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`).
   States: "Eye-contact feedback unavailable for this answer" (visual down), "We couldn't see your face"
   (no visible windows, never "0%"), "We didn't hear an answer", grading unavailable, not saved to history.
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
   (past answers; Open → `GET /sessions/{id}`). Empty and "history unavailable" states.
-- **Settings**: `DELETE /sessions`, `POST /consent/withdraw` with `client_id` or a pasted `withdraw_code`.
+- **Drills** (nav): single-skill drills in three tracks (STAR structure, Delivery, Presence). Each has a weak vs
+  strong example, a prompt (↻ for another), and one goal on a measure the pipeline already returns (a rubric
+  dimension, fillers, length, pace, eye contact). Prompts come from the question bank: "Get questions for your
+  role" calls `POST /questions` with the JD + résumé from Home or learner memory (`num_questions: 6`, skipping
+  the active round's questions) and keeps the pool in localStorage `grc_drill_pool`. Each drill takes the pool
+  questions whose `competencies` match its `fits` list first (then other behavioral ones), and sends the bank
+  `question_id`, so the answer is graded against that question. The written prompts in `drills.js` are only a
+  fallback until there is a pool; the page labels which one you're looking at. "Record drill answer" opens the Follow-up page and sends the
+  prompt as the question, so the answer is graded and saved to history like any other (not as a retry). The
+  result shows the goal check; met/tried per drill is kept in localStorage `grc_drills`. Results' exercise
+  cards link to the matching drill, and the syllabus marks drills suggested by your latest answer.
+- **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`), `DELETE /sessions`, `POST /consent/withdraw` with `client_id` or a pasted `withdraw_code`.
+
+Back buttons: Record → Home, Follow-up → Results (or Drills), Drills → the page you came from, Results → Home (or Progress when opened from there),
+Progress and Settings → the page you came from.
 
 History calls send the browser id in the `X-Client-ID` header.
 

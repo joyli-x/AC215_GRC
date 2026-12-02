@@ -133,6 +133,7 @@ test("metricOf resolves aliases, measures and rubric dimensions", () => {
   assert.equal(metricOf({ metric: "specificity" }).key, "score:specificity");
   assert.equal(metricOf({ metric: "scores.structure" }).key, "score:structure");
   assert.equal(metricOf({ metric: "score" }, "relevance").key, "score:relevance");
+  assert.equal(metricOf({ metric: "content.scores.reflection" }).key, "score:reflection");   // practice-round follow-ups
 });
 
 test("goalText reads like a sentence", () => {
