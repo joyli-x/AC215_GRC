@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Where the API lives, seen from this page. nginx (nginx.conf) forwards /api/* to api-service. -->
+<meta name="api-base" content="/api">
+<title>InterviewLens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="22" height="22" rx="4"/><circle cx="14" cy="12" r="4"/><path d="M7 23c1-4 4-6 7-6s6 2 7 6"/></svg>
+    InterviewLens
+  </div>
+  <nav aria-label="Main">
+    <button type="button" data-view="practice" aria-current="page">Practice</button>
+    <button type="button" data-view="results" id="nav-results" disabled>Results</button>
+    <button type="button" data-view="progress">Progress</button>
+    <button type="button" data-view="settings">Settings</button>
+  </nav>
+  <div class="pill" id="pill" role="status"><span class="dot"></span><span id="pill-text">API · checking</span></div>
+</header>
+
+<main>
+
+<!-- ============ Practice ============ -->
+<section id="view-practice" class="stack" aria-labelledby="pr-h">
+  <div class="stack" style="gap:6px">
+    <h1 id="pr-h">Practice an answer</h1>
+    <p class="muted">Pick a question, answer it on camera, and get feedback on what you said, how you said it, and your eye contact.</p>
+  </div>
+
+  <!-- Step 1: question -->
+  <section class="card stack" aria-labelledby="q-h">
+    <div class="row" style="justify-content:space-between">
+      <h2 id="q-h"><span class="step">1</span> Choose a question</h2>
+      <button type="button" class="btn link" id="q-toggle" hidden>Change question</button>
+    </div>
+    <div class="qbox stack" id="q-chosen" style="gap:4px" hidden>
+      <span class="small muted" id="q-chosen-label">Your question</span>
+      <p id="q-chosen-text"></p>
+    </div>
+    <div class="stack" id="q-form">
+      <p class="small muted">Paste a job description and your résumé, and the question bank picks behavioral questions for the role. Or type your own question.</p>
+      <div id="q-err" class="error" role="alert" hidden></div>
+      <div class="cols">
+        <div class="stack" style="gap:6px"><label for="jd">Job description</label><textarea id="jd" placeholder="Paste the job posting"></textarea></div>
+        <div class="stack" style="gap:6px"><label for="cv">Résumé</label><textarea id="cv" placeholder="Paste your résumé as text"></textarea></div>
+      </div>
+      <div class="row" style="gap:16px">
+        <label><input type="checkbox" id="company-mode" disabled> Include company-specific practice</label>
+        <label for="company" class="sr-only">Company</label>
+        <select id="company" disabled aria-describedby="company-note"></select>
+      </div>
+      <p class="small muted" id="company-note">Loading company practice options…</p>
+      <div class="row" style="gap:16px">
+        <button type="button" class="btn primary" id="q-go">Find questions</button>
+        <span class="loading small muted" id="q-status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="q-status-text">Finding questions… about a minute</span></span>
+      </div>
+      <div class="qlist" id="q-list"></div>
+      <div class="row own-q">
+        <label for="own-q" class="small">Or type a question</label>
+        <input id="own-q" type="text" placeholder="e.g. Tell me about a time you disagreed with a teammate" maxlength="500">
+        <button type="button" class="btn" id="own-q-go">Use this question</button>
+      </div>
+      <button type="button" class="btn link" id="q-skip" style="align-self:flex-start">Skip: no question (speech and eye-contact feedback only)</button>
+    </div>
+  </section>
+
+  <!-- Step 2: answer -->
+  <section class="card stack" aria-labelledby="a-h" id="answer-card">
+    <h2 id="a-h"><span class="step">2</span> Record your answer</h2>
+
+    <div class="retry-banner stack" id="retry-banner" style="gap:6px" hidden>
+      <div class="row" style="justify-content:space-between">
+        <strong id="retry-title">Retry</strong>
+        <button type="button" class="btn link" id="retry-cancel" style="min-height:0;padding:0">Not a retry</button>
+      </div>
+      <span class="small" id="retry-goal"></span>
+    </div>
+
+    <div id="err" class="error stack" role="alert" style="gap:10px" hidden>
+      <span id="err-text"></span>
+      <div class="row" id="err-actions" hidden>
+        <button type="button" class="btn" id="err-retry">Try the upload again</button>
+        <span class="small">Your recording is kept until you record or choose another.</span>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="How to answer">
+      <button type="button" role="tab" id="tab-record" aria-selected="true" aria-controls="pane-record">Record here</button>
+      <button type="button" role="tab" id="tab-upload" aria-selected="false" aria-controls="pane-upload">Upload a video</button>
+    </div>
+
+    <div id="pane-record" role="tabpanel" aria-labelledby="tab-record" class="stack">
+      <div class="stage-wrap">
+        <video id="preview" class="video" playsinline muted autoplay aria-label="Camera preview"></video>
+        <video id="playback" class="video" playsinline controls aria-label="Your recording" hidden></video>
+        <div class="video-empty" id="cam-empty">
+          <p>Your camera and microphone are used only while you record. Nothing is uploaded until you press Analyze.</p>
+          <button type="button" class="btn" id="cam-on">Turn on camera</button>
+        </div>
+        <div class="rec-badge mono" id="rec-badge" hidden><span class="rec-dot"></span><span id="rec-time">0:00</span></div>
+      </div>
+      <div class="row" style="gap:12px">
+        <button type="button" class="btn rec" id="rec-start" disabled>● Start recording</button>
+        <button type="button" class="btn" id="rec-stop" hidden>■ Stop</button>
+        <button type="button" class="btn link" id="rec-redo" hidden>Record again</button>
+        <span class="small muted" id="rec-hint">Look at the camera, answer as you would in the interview. Recording stops at 3 minutes.</span>
+      </div>
+    </div>
+
+    <div id="pane-upload" role="tabpanel" aria-labelledby="tab-upload" hidden>
+      <div class="dropzone" id="drop">
+        <svg aria-hidden="true" width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 30V10"/><path d="M13 18l9-9 9 9"/><path d="M8 34h28"/></svg>
+        <div class="row" style="justify-content:center">
+          <span>Drag and drop a video, or</span>
+          <button type="button" class="btn" id="choose">Choose file</button>
+        </div>
+        <input id="file" type="file" accept=".mp4,.mov,.webm,.mkv,.avi,video/*" hidden>
+      </div>
+    </div>
+    <span class="mono small muted" id="file-hint">No answer yet · .mp4 .mov .webm .mkv .avi · up to 500 MB</span>
+
+    <details class="more">
+      <summary>Eye-contact calibration <span class="muted">(optional, about one minute)</span></summary>
+      <div class="stack" style="gap:10px; margin-top:12px">
+        <p class="small muted">The screen tells you where to look (your camera, a short text, the four corners) while your webcam records. This makes the eye-contact feedback match your setup.</p>
+        <label class="consent small">
+          <input type="checkbox" id="consent">
+          <span><strong>Help improve eye-contact feedback (optional).</strong> If you agree, we keep measurements of where your face and eyes were pointing during the one-minute calibration exercise, not the video itself, to train our eye-contact model. They're stored under a random ID, never your name. You can withdraw at any time, from Settings or with the withdrawal code we show you. Your feedback works the same either way.</span>
+        </label>
+        <div class="row" style="gap:16px">
+          <button type="button" class="btn" id="cal-start">Start calibration</button>
+          <span class="small muted" id="cal-status" aria-live="polite"></span>
+        </div>
+        <div class="code-box stack" id="cal-code" style="gap:8px" hidden>
+          <strong class="small">Your withdrawal code</strong>
+          <span class="small">Keep this to withdraw consent later without this browser (another device, cleared storage, or by email to the team). It's also in Settings.</span>
+          <div class="row"><code class="mono code" id="cal-code-text"></code><button type="button" class="btn small-btn" data-copy="cal-code-text">Copy</button></div>
+        </div>
+      </div>
+    </details>
+
+    <details class="more">
+      <summary>Advanced</summary>
+      <div class="stack" style="gap:6px; margin-top:12px">
+        <label for="sid">Session ID <span class="muted" style="font-weight:400">(optional)</span></label>
+        <input id="sid" type="text" placeholder="e.g. abc123" autocomplete="off" maxlength="64">
+        <span class="small muted">Letters, digits, - and _ only. Generated if left empty.</span>
+      </div>
+    </details>
+
+    <div class="row" style="gap:16px; border-top:1.5px solid var(--fill); padding-top:18px">
+      <button type="button" class="btn primary" id="go" disabled>Analyze my answer</button>
+      <button type="button" class="btn link" id="sample">See a sample result</button>
+      <span class="small muted" id="go-hint">Record or choose a video first.</span>
+    </div>
+  </section>
+</section>
+
+<!-- ============ Processing ============ -->
+<section id="view-processing" class="card stack narrow" aria-labelledby="pc-h" hidden>
+  <h1 id="pc-h" style="font-size:28px">Analyzing your answer</h1>
+  <div class="row mono small"><span class="chip" id="pc-file"></span></div>
+  <div class="stack" style="gap:8px">
+    <div class="bar" id="bar" role="progressbar" aria-label="Analysis progress"><i id="bar-i"></i></div>
+    <div class="row" style="justify-content:space-between">
+      <span class="mono small" id="stage" aria-live="polite">Uploading…</span>
+      <span class="mono small muted" id="elapsed"></span>
+    </div>
+  </div>
+  <ul class="steps small" id="pc-steps">
+    <li data-step="upload">Upload your video</li>
+    <li data-step="speech">Transcribe speech · pace, fillers, pauses</li>
+    <li data-step="face">Eye contact and head pose</li>
+    <li data-step="grade">Grade the content against the rubric</li>
+  </ul>
+  <p class="small muted">This usually takes about 30 seconds, longer for long answers. Speech and eye contact run at the same time; the steps above are approximate.</p>
+  <div class="row" style="justify-content:flex-end; border-top:1.5px solid var(--fill); padding-top:18px">
+    <button type="button" class="btn" id="cancel">Cancel</button>
+  </div>
+</section>
+
+<!-- ============ Results ============ -->
+<section id="view-results" class="stack" aria-labelledby="re-h" hidden>
+  <div class="row" style="justify-content:space-between; align-items:flex-end">
+    <div class="stack" style="gap:8px">
+      <h1 id="re-h">Results</h1>
+      <div class="row mono small"><span class="chip" id="re-sid"></span><span class="chip soft" id="re-date" hidden></span><span class="chip soft" id="re-attempt" hidden></span></div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="re-progress">See progress</button>
+      <button type="button" class="btn" id="dl">Download JSON</button>
+      <button type="button" class="btn primary" id="re-retry" style="min-height:44px">Retry this question</button>
+    </div>
+  </div>
+  <div class="banner small" id="re-sample" hidden>Sample data. This is not from your video.</div>
+  <div class="notices stack" id="re-notices" role="status" style="gap:8px"></div>
+  <div class="qbox" id="re-q" hidden></div>
+
+  <!-- before / after for retries -->
+  <section class="card stack" aria-labelledby="cmp-h" id="re-compare" style="gap:14px" hidden>
+    <h2 id="cmp-h">Compared with your first attempt</h2>
+    <div id="re-goal-check" class="stack" style="gap:6px"></div>
+    <div class="scroll"><table class="compact"><thead><tr><th scope="col">Measure</th><th scope="col">First attempt</th><th scope="col">This attempt</th><th scope="col">Change</th></tr></thead><tbody id="cmp-rows"></tbody></table></div>
+  </section>
+
+  <!-- suggested exercises -->
+  <section class="card stack" aria-labelledby="ex-h" style="gap:14px">
+    <div class="stack" style="gap:4px">
+      <h2 id="ex-h">Your next exercise</h2>
+      <p class="small muted">Picked from your weakest areas in this answer. Doing one is a retry: we compare it with this attempt.</p>
+    </div>
+    <div class="exercises" id="re-exercises"></div>
+  </section>
+
+  <section class="card stack" aria-labelledby="c-h" style="gap:14px">
+    <h2 id="c-h">Content</h2>
+    <div id="re-content"></div>
+  </section>
+
+  <section class="card stack" aria-labelledby="sp-h" style="gap:14px">
+    <h2 id="sp-h">Speech</h2>
+    <div id="re-speech-na" class="placeholder" hidden></div>
+    <div class="tiles" id="re-speech" aria-label="Speech summary">
+      <div class="tile"><span class="muted">Length</span><span class="v" id="t-dur">–</span><span class="small muted">seconds</span></div>
+      <div class="tile"><span class="muted">Speaking rate</span><span class="v" id="t-wpm">–</span><span class="small muted" id="t-wpm-note">words per minute · 120–160 is easy to follow</span></div>
+      <div class="tile"><span class="muted">Fillers</span><span class="v" id="t-fill">–</span><span class="small muted" id="t-fill-note">um, uh, like…</span></div>
+      <div class="tile"><span class="muted">Pauses</span><span class="v" id="t-pause">–</span><span class="small muted">long pauses in brackets</span></div>
+    </div>
+    <details class="more">
+      <summary>Transcript</summary>
+      <p id="re-transcript" class="mono small" style="margin-top:12px"></p>
+    </details>
+  </section>
+
+  <section class="card stack" aria-labelledby="fg-h" style="gap:14px">
+    <h2 id="fg-h">Eye contact</h2>
+    <div id="re-face-na" class="placeholder" hidden></div>
+    <div id="re-face" class="stack" style="gap:14px">
+      <div class="row" id="re-flags" style="gap:8px"></div>
+      <div class="tiles" aria-label="Eye contact summary">
+        <div class="tile"><span class="muted">Looking at the camera</span><span class="v" id="t-gaze">–</span><span class="small muted">of the time your face was visible</span></div>
+        <div class="tile"><span class="muted">Face visible</span><span class="v" id="t-face">–</span><span class="small muted">of the 2-second windows</span></div>
+        <div class="tile"><span class="muted">Head pose, median</span><span class="v sm" id="t-pose">–</span></div>
+      </div>
+      <div class="stack" style="gap:8px">
+        <div class="row" style="justify-content:space-between"><span class="small">Timeline</span><span class="mono small muted">one bar per 2 seconds</span></div>
+        <div class="scroll"><div class="timeline" id="timeline"></div></div>
+        <div class="row small muted" style="gap:20px">
+          <span>bar height = looking at the camera</span><span>dashed = face not visible</span><span>dot = video quality issue</span>
+        </div>
+      </div>
+      <details class="more">
+        <summary>Per-window details</summary>
+        <div class="scroll" style="margin-top:12px">
+          <table>
+            <thead><tr><th scope="col">Time</th><th scope="col">Face visible</th><th scope="col">Gaze on camera</th><th scope="col">Yaw / pitch / roll</th><th scope="col">Expression</th><th scope="col">Quality</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <span class="small muted">A dash means "not measurable" (for example, no face in the window). It is never shown as zero.</span>
+      </details>
+    </div>
+  </section>
+</section>
+
+<!-- ============ Progress ============ -->
+<section id="view-progress" class="stack" aria-labelledby="pg-h" hidden>
+  <div class="row" style="justify-content:space-between; align-items:flex-end">
+    <div class="stack" style="gap:6px">
+      <h1 id="pg-h">Progress</h1>
+      <p class="muted" id="pg-sub">How your answers change across sessions in this browser.</p>
+    </div>
+    <button type="button" class="btn primary" id="pg-practice" style="min-height:44px">Practice again</button>
+  </div>
+  <div class="loading muted" id="pg-loading" hidden><span class="spinner" aria-hidden="true"></span>Loading your history…</div>
+  <div class="error" id="pg-err" role="alert" hidden></div>
+  <div class="placeholder stack" id="pg-empty" style="align-items:center; gap:12px" hidden>
+    <p>No saved sessions yet. Answer a question and it shows up here, with trends once you have two or more.</p>
+  </div>
+  <div class="metrics" id="pg-metrics" aria-label="Trends per skill"></div>
+  <section class="card stack" aria-labelledby="hist-h" id="pg-history" style="gap:14px" hidden>
+    <h2 id="hist-h">Past answers</h2>
+    <div class="scroll">
+      <table class="compact">
+        <thead><tr><th scope="col">Date</th><th scope="col">Question</th><th scope="col">Content</th><th scope="col">Pace</th><th scope="col">Fillers/min</th><th scope="col">Eye contact</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+        <tbody id="hist-rows"></tbody>
+      </table>
+    </div>
+  </section>
+</section>
+
+<!-- ============ Settings ============ -->
+<section id="view-settings" class="card stack" aria-labelledby="st-h" hidden>
+  <h1 id="st-h">Settings</h1>
+  <div class="stack" style="gap:8px">
+    <h2>Saved history</h2>
+    <p class="small muted">Your answers' scores and measurements are saved under a random browser ID (never your name) so the Progress page can show trends. Videos are not part of the history.</p>
+    <div class="row" style="gap:16px">
+      <button type="button" class="btn" id="forget">Delete my history</button>
+      <span class="small muted" id="forget-status" aria-live="polite"></span>
+    </div>
+    <p class="small muted mono">browser id: <span id="client-id-short"></span></p>
+  </div>
+  <hr>
+  <div class="stack" style="gap:8px">
+    <h2>Training data consent</h2>
+    <p class="small muted">If you ticked "help improve eye-contact feedback" before a calibration, withdrawing deletes the kept measurements from every calibration done in this browser. Your feedback keeps working.</p>
+    <div class="row" style="gap:16px">
+      <button type="button" class="btn" id="withdraw">Withdraw consent and delete my data</button>
+      <span class="small muted" id="withdraw-status" aria-live="polite"></span>
+    </div>
+    <div class="code-box stack" id="st-code" style="gap:8px" hidden>
+      <strong class="small">Your withdrawal code</strong>
+      <span class="small">Works without this browser. Keep a copy somewhere safe.</span>
+      <div class="row"><code class="mono code" id="st-code-text"></code><button type="button" class="btn small-btn" data-copy="st-code-text">Copy</button></div>
+    </div>
+    <div class="stack" style="gap:6px; margin-top:8px">
+      <label for="code-in" class="small">Withdraw with a code (from another browser or device)</label>
+      <div class="row"><input id="code-in" type="text" class="mono" placeholder="64-character withdrawal code" autocomplete="off" spellcheck="false" style="flex:1 1 320px">
+      <button type="button" class="btn" id="withdraw-code">Withdraw with code</button></div>
+      <span class="small muted" id="withdraw-code-status" aria-live="polite"></span>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- Calibration task overlay -->
+<div id="cal" role="dialog" aria-modal="true" aria-label="Eye-contact calibration" hidden>
+  <div class="cal-arrow" id="cal-arrow" hidden>▲</div>
+  <div class="cal-dot" id="cal-dot" hidden></div>
+  <div class="cal-center">
+    <div class="cal-text" id="cal-text"></div>
+    <div class="cal-script" id="cal-script" hidden>Eye contact in an interview is not about staring. Most people look at the interviewer while they listen, glance away briefly while they think, and come back to the camera when they make their main point. Reading this paragraph is exactly what the app should learn to recognise as "looking at the screen", so take your time and read it at a normal pace until the next prompt appears.</div>
+  </div>
+  <div class="cal-foot">
+    <span id="cal-step"></span>
+    <button type="button" class="btn" id="cal-cancel" style="min-height:36px">Cancel</button>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

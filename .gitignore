@@ -235,3 +235,6 @@ tmp_sessions/
 
 # api-service uploads and results (docker compose)
 sessions/
+
+# Playwright screenshots (uploaded as a CI artifact)
+tests/system/screenshots/

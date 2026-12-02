@@ -14,8 +14,15 @@ Tests distinguish deterministic behavior from live model quality.
   content-score answer, retrieve a different practice question, submit its answer,
   compare the target dimension, reload memory in a new HTTP client, reuse the profile
   in another round, check isolation, then delete memory.
-- Browser system: reserved for frontend-owner tests/system/test_user_flows.py. It is
-  absent in this checkout; CI warns explicitly. Backend system tests always run.
+- Browser system (tests/system/test_user_flows.py, Playwright + Chromium): drives the real
+  page at http://localhost:3000 through nginx → api-service → postgres. Covers: choose a
+  question → upload an answer → results → retry → before/after comparison → Progress (two
+  saved answers, retry marked) → reopen from history; an exercise starts a retry with a goal;
+  the Progress empty state; a failed upload keeps the answer and "Try the upload again" works;
+  "We couldn't see your face" and the partial-result notice (/api/analyze answered with an
+  edited sample via page.route); the consent withdrawal code in Settings; deleting history.
+  Each test uses a fresh browser context, so its own anonymous browser id and history.
+  Screenshots of each screen go to tests/system/screenshots/ (a CI artifact).
 - Live Gemini quality and cloud persistence/deployment require separate acceptance
   evidence. Mock-mode success is not model-quality evidence.
 
@@ -94,7 +101,7 @@ The gateway must run normally; only downstream services use MOCK=1.
 The existing integration tests that stop containers need Docker access.
 The legacy Postgres-specific integration test may skip until its sessions table exists.
 
-When the frontend owner supplies browser tests, run:
+Browser system tests (FRONTEND_URL defaults to http://localhost:3000):
 
 ~~~bash
 cd tests
