@@ -17,10 +17,16 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   `parent_session_id`. If the upload fails, the recording is kept and a "Try the upload again" button appears.
   Optional eye-contact calibration: `POST /sessions/{id}/consent`, then `/calibration`; after consent the page
   shows the `withdraw_code` and keeps it in Settings.
-- **Results**: content scores, speech, eye contact, and one or two exercises picked from the weakest areas
-  (content: rubric's weakest dimension; delivery: fillers, length, pace, long pauses; eye contact: only
-  look-aways of 6 s or more). Starting an exercise is a retry; the retry's result shows whether the goal was
-  met and a first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`).
+- **Results**: content scores, speech, eye contact, and exercises from `POST /sessions/{id}/followups`
+  (items `{kind, area, instruction, goal: {metric, op, target}, baseline}`; a list, `{followups: [...]}` or a
+  single item are all accepted). `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
+  `duration_s`, `speaking_rate_wpm`, `long_pause_count`, `gaze_on_camera`, `score_mean`) or a rubric dimension
+  (`specificity`, `scores.specificity`, or `score` with `area`); `op` is `<`, `<=`, `>`, `>=`, `==` (or
+  `lt`/`le`/`gt`/`ge`/`eq`) or `between` with `[low, high]`. If the endpoint fails or returns nothing, the page
+  picks its own (content: rubric's weakest dimension; delivery: fillers, length, pace, long pauses; eye
+  contact: only look-aways of 6 s or more); `#re-exercises[data-source]` says which (`api` or `local`).
+  Starting an exercise is a retry; the retry's result checks the goal against the new answer and shows a
+  first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`).
   States: "Eye-contact feedback unavailable for this answer" (visual down), "We couldn't see your face"
   (no visible windows, never "0%"), "We didn't hear an answer", grading unavailable, not saved to history.
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`

@@ -11,9 +11,10 @@ const MAX_REC_S = 180;
 const LOOKAWAY_S = 6;          // only sustained look-aways become an exercise, never brief glances
 
 let file = null, fileSource = "", xhr = null;
-let question = null;           // {question_id, question_text, company_context?} or null
+let question = null;           // {question_id, question_text, company_context?} or null: what /analyze sends
+let picked = null;             // the question chosen on the Practice page (a retry borrows `question`)
 let retry = null;              // {parent, question, exercise, when} while preparing a retry
-let lastResult = null, resultGoal = null;
+let lastResult = null, resultGoal = null, resultExercise = null;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -67,12 +68,14 @@ function detailText(body, status) {
 
 /* ---------- views ---------- */
 function show(name) {
+  if (name === "practice" && retry) setRetry(null);          // a retry lives on its own page
+  if (name === "practice" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
-  const tab = name === "processing" ? "practice" : name;
+  const tab = name === "processing" ? (retry ? "results" : "practice") : name === "retry" ? "results" : name;
   for (const b of document.querySelectorAll("nav button")) {
     if (b.dataset.view === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
-  if (name !== "practice" && name !== "processing" && !isRecording()) cameraOff();
+  if (!["practice", "retry", "processing"].includes(name) && !isRecording()) cameraOff();
   if (name === "progress") loadProgress();
   if (name === "settings") showCode();
   window.scrollTo({ top: 0 });
@@ -114,13 +117,13 @@ $("company-mode").addEventListener("change", () => { $("company").disabled = !$(
 
 function pickQuestion(q, { keepRetry = false, skipped = false } = {}) {
   if (!keepRetry) setRetry(null);
-  question = q;
+  question = q; picked = q;
   $("q-chosen").hidden = false;
   $("q-chosen-label").textContent = q ? (q.company_context ? q.company_context.name + " practice question" : "Your question") : "No question";
   $("q-chosen-text").textContent = q ? q.question_text : (skipped ? "You'll get speech and eye-contact feedback, but the content isn't graded without a question." : "");
   $("q-form").hidden = true;
   $("q-toggle").hidden = false;
-  $("answer-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!$("view-practice").hidden) $("answer-card").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 $("q-toggle").addEventListener("click", () => { $("q-form").hidden = false; $("q-toggle").hidden = true; });
 $("q-skip").addEventListener("click", () => pickQuestion(null, { skipped: true }));
@@ -163,21 +166,65 @@ $("q-go").addEventListener("click", async () => {
 
 /* ---------- retries ---------- */
 function setRetry(r) {
+  if (!r && retry) question = picked;      // back to the Practice page's own question
   retry = r;
-  $("retry-banner").hidden = !r;
+  $("rec-goal").hidden = true; $("rec-limit").textContent = "";
   if (!r) return;
-  $("retry-title").textContent = (r.exercise && r.exercise.title ? r.exercise.title : "Retry") + (r.when ? " · retry of your answer from " + r.when : "");
-  $("retry-goal").textContent = r.exercise && r.exercise.goalText ? "Goal: " + r.exercise.goalText : "We'll compare this attempt with your first one.";
+  const x = r.exercise || {};
+  $("retry-kind").textContent = x.kind ? x.kind + " exercise" : "Retry";
+  $("retry-title").textContent = x.title || "Retry this question";
+  $("retry-goal").textContent = x.goalText ? "Goal: " + x.goalText : "We'll compare this attempt with your first one.";
+  $("retry-when").textContent = r.when ? "We'll compare it with your answer from " + r.when + "." : "";
+  $("retry-attempt").textContent = "attempt " + (r.attempt || 2);
+  $("retry-q-label").textContent = x.followup ? "The interviewer's follow-up" : r.question ? "Same question as last time" : "No question";
+  $("retry-q").textContent = r.question ? r.question.question_text : "Content isn't graded without a question; speech and eye contact are.";
+  renderLastTime(r.result, x);
+  const tips = x.tips || [];
+  $("retry-help").hidden = !tips.length;
+  $("retry-star").hidden = !x.star;
+  $("retry-star").replaceChildren(...(x.star ? STAR.map((s) => el("li", "", s)) : []));
+  $("retry-tips").replaceChildren(...(x.star && tips === STAR ? [] : tips.map((t) => el("li", "", t))));
+  $("retry-help-h").textContent = x.star ? "Shape your answer" : "How to do it";
+  // a short reminder on the camera preview while recording
+  if (x.goalText) { $("rec-goal").textContent = "Goal: " + x.goalText.replace(/ \(now .*\)$/, ""); }
 }
-$("retry-cancel").addEventListener("click", () => setRetry(null));
+// Seconds allowed while recording, when the exercise's goal is about length.
+function recLimit() {
+  const g = retry && retry.exercise && retry.exercise.goal;
+  if (!g || !retry.exercise.metric || retry.exercise.metric.key !== "duration_s") return null;
+  return Array.isArray(g.target) ? g.target[1] : num(g.target);
+}
+$("retry-cancel").addEventListener("click", () => { resetAnswer(); show("practice"); $("q-form").hidden = false; $("q-toggle").hidden = true; });
+$("retry-back").addEventListener("click", () => { resetAnswer(); setRetry(null); show(lastResult ? "results" : "practice"); });
+
+// "Last time": the evidence for this exercise, or a summary of the previous answer for a plain retry.
+function renderLastTime(result, x) {
+  const body = $("retry-last-body"); body.replaceChildren();
+  const why = result && x.metric ? whyBlock(result, x) : null;
+  if (why) { why.querySelector(".why-h")?.remove(); body.append(why); }
+  const meter = x.goal ? goalMeter(x) : null;
+  if (meter) body.append(meter);
+  if (!why && !meter && result) {
+    const m = measures(result), list = el("dl", "last-list");
+    const row = (k, v) => { if (v !== "—" && !/^— /.test(v)) list.append(el("dt", "", k), el("dd", "mono", v)); };
+    row("Content score", m.score_mean === null ? "—" : fmt(m.score_mean, 1) + " / 5");
+    row("Length", m.duration_s === null ? "—" : clock(m.duration_s));
+    row("Pace", m.speaking_rate_wpm === null ? "—" : fmt(m.speaking_rate_wpm, 0) + " wpm");
+    row("Fillers", m.filler_count === null ? "—" : String(m.filler_count));
+    row("Eye contact", pct(m.gaze_on_camera));
+    body.append(list.childNodes.length ? list : el("p", "small muted", "No measurements from last time."));
+  }
+  $("retry-last").hidden = !body.childNodes.length;
+}
 
 function startRetry(result, exercise) {
   const q = exercise && exercise.question !== undefined ? exercise.question : questionOf(result);
-  setRetry({ parent: result.sample ? "" : result.session_id, exercise, when: result.sample ? "" : when(result._created_at) });
+  const shown = $("re-attempt").hidden ? 1 : parseInt($("re-attempt").textContent.replace(/\D/g, ""), 10) || 1;
   resetAnswer();
-  if (q) pickQuestion(q, { keepRetry: true }); else pickQuestion(null, { keepRetry: true, skipped: true });
-  show("practice");
-  $("answer-card").scrollIntoView({ block: "start" });
+  question = q || null;
+  setRetry({ parent: result.sample ? "" : result.session_id, exercise, result, question: q || null, attempt: shown + 1,
+    when: result.sample ? "" : when(result._created_at) });
+  show("retry");
 }
 function questionOf(r) {
   const q = r.question || {};
@@ -236,9 +283,13 @@ function startRec() {
   recT0 = performance.now();
   $("rec-time").textContent = "0:00";
   $("rec-badge").hidden = false;
+  $("rec-goal").hidden = !(retry && retry.exercise && retry.exercise.goalText);
+  const limit = recLimit();
+  $("rec-limit").textContent = limit ? " / " + clock(limit) : "";
   recTimer = setInterval(() => {
     const s = (performance.now() - recT0) / 1000;
     $("rec-time").textContent = clock(s);
+    $("rec-badge").classList.toggle("over", !!limit && s > limit);
     if (s >= MAX_REC_S) stopRec();
   }, 250);
   $("rec-start").hidden = true; $("rec-stop").hidden = false; $("rec-redo").hidden = true;
@@ -254,7 +305,7 @@ function finishRec() {
   const blob = new Blob(chunks, { type });
   recorder = null;
   cameraOff();
-  $("rec-badge").hidden = true;
+  $("rec-badge").hidden = true; $("rec-badge").classList.remove("over"); $("rec-goal").hidden = true;
   if (playbackUrl) URL.revokeObjectURL(playbackUrl);
   playbackUrl = URL.createObjectURL(blob);
   $("playback").src = playbackUrl;
@@ -370,23 +421,24 @@ function analyze() {
     fail(msg, status >= 500 || status === 0);
   };
   xhr.onerror = () => { done(); fail("Couldn't reach the server. Check that the app is running, then try again.", true); };
-  xhr.onabort = () => { done(); show("practice"); };
+  xhr.onabort = () => { done(); show(retry ? "retry" : "practice"); };
   xhr.send(fd);
 }
-function fail(msg, canRetry) { show("practice"); showError(msg, canRetry); $("answer-card").scrollIntoView({ block: "start" }); }
+function fail(msg, canRetry) { show(retry ? "retry" : "practice"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
 $("go").addEventListener("click", analyze);
 $("cancel").addEventListener("click", () => { if (xhr) xhr.abort(); });
 
 function onResult(r) {
   r._created_at = new Date().toISOString();
-  resultGoal = retry && retry.exercise ? retry.exercise.goal || null : null;
+  resultExercise = retry && retry.exercise && retry.exercise.goal ? retry.exercise : null;
+  resultGoal = resultExercise ? resultExercise.goal : null;
   setRetry(null);
   resetAnswer();
   openResult(r, null);
 }
 
 $("sample").addEventListener("click", async () => {
-  try { const r = await request("/sample"); resultGoal = null; openResult(r, null); }
+  try { const r = await request("/sample"); resultGoal = null; resultExercise = null; openResult(r, null); }
   catch (e) { showError("Couldn't load the sample result: " + e.message); }
 });
 
@@ -542,67 +594,55 @@ function longestLookaway(W) {
   return best ? { ...best, seconds: best.end - best.start } : { start: null, end: null, seconds: 0 };
 }
 
-// The weakest one or two areas, each with a short exercise and a measurable goal.
-function exercisesFor(r) {
-  const out = [];
-  const g = graded(r), m = measures(r), q = questionOf(r);
+// The page's own picks, in the same shape as POST /sessions/{id}/followups items, so one renderer
+// serves both: one measurable goal per exercise, weakest area first, at most two (plus a follow-up question).
+function localFollowups(r) {
+  const g = graded(r), m = measures(r), out = [];
   if (g) {
     const dim = g.highest_priority_weakness || Object.entries(g.scores).sort((a, b) => a[1] - b[1])[0]?.[0];
-    if (dim) {
-      const before = num(g.scores[dim]);
-      out.push({ kind: "Content", title: "Strengthen " + pretty(dim),
-        text: g.retry_instruction || "Answer the same question again, focusing on " + pretty(dim) + ".",
-        goalText: pretty(dim) + " above " + (before ?? "?") + " / 5",
-        goal: { kind: "content", dimension: dim, before }, question: q, cta: "Re-answer this question" });
+    const score = dim ? num(g.scores[dim]) : null;
+    if (dim && score !== null && score < 5) {
+      out.push({ kind: "content", area: dim, baseline: score, goal: { metric: dim, op: ">", target: score },
+        instruction: g.retry_instruction || "Answer the same question again, focusing on " + pretty(dim) + "." });
     }
   }
-  const issues = [], goal = { kind: "delivery" };
-  if (m.filler_count !== null && m.filler_count >= 3) { goal.max_fillers = 3; issues.push("fewer than 3 fillers"); }
-  if (m.duration_s !== null && m.duration_s > 120) { goal.max_seconds = 90; issues.push("under 90 seconds"); }
-  if (m.speaking_rate_wpm !== null && (m.speaking_rate_wpm < 110 || m.speaking_rate_wpm > 170)) { goal.wpm = [120, 160]; issues.push("a pace of 120–160 words per minute"); }
-  if (m.long_pause_count !== null && m.long_pause_count >= 2) { goal.max_long_pauses = 1; issues.push("at most one long pause"); }
-  if (issues.length) {
-    const what = [];
-    if (goal.max_fillers) what.push("you used " + m.filler_count + " fillers");
-    if (goal.max_seconds) what.push("the answer ran " + Math.round(m.duration_s) + " s");
-    if (goal.wpm) what.push("you spoke at " + Math.round(m.speaking_rate_wpm) + " wpm");
-    if (goal.max_long_pauses) what.push("there were " + m.long_pause_count + " long pauses");
-    out.push({ kind: "Delivery", title: "Tighten your delivery",
-      text: "This time " + what.join(", ") + ". Pause silently instead of saying “um”, and lead with your main point.",
-      goalText: "answer with " + issues.join(", "), goal, question: q, cta: "Try it" });
+  if (m.filler_count !== null && m.filler_count >= 3) {
+    out.push({ kind: "delivery", area: "fillers", baseline: m.filler_count, goal: { metric: "filler_count", op: "<", target: 3 },
+      instruction: "Pause silently where you'd say “um”. A one-second silence sounds like thinking; a filler sounds like hesitation." });
+  }
+  if (m.duration_s !== null && m.duration_s > 120) {
+    out.push({ kind: "delivery", area: "length", baseline: m.duration_s, goal: { metric: "duration_s", op: "<", target: 90 },
+      instruction: "Say the result in your first sentence, then give only the two or three details that prove it." });
+  }
+  if (m.speaking_rate_wpm !== null && (m.speaking_rate_wpm < 110 || m.speaking_rate_wpm > 170)) {
+    out.push({ kind: "delivery", area: "pace", baseline: m.speaking_rate_wpm, goal: { metric: "speaking_rate_wpm", op: "between", target: [120, 160] },
+      instruction: m.speaking_rate_wpm > 170 ? "You spoke quickly. Breathe at the end of each sentence and let the key numbers land."
+        : "You spoke slowly. Know your first sentence before you start, and keep each point to one breath." });
+  }
+  if (m.long_pause_count !== null && m.long_pause_count >= 2) {
+    out.push({ kind: "delivery", area: "pauses", baseline: m.long_pause_count, goal: { metric: "long_pause_count", op: "<=", target: 1 },
+      instruction: "Sketch the answer in three beats before you start (situation, what you did, result) so you never lose the thread." });
   }
   if (m.lookaway.seconds >= LOOKAWAY_S) {
-    out.push({ kind: "Eye contact", title: "Come back to the camera",
-      text: "From " + fmt(m.lookaway.start, 0) + " to " + fmt(m.lookaway.end, 0) + " s you looked away for about " + Math.round(m.lookaway.seconds) +
-        " s. Glancing away to think is fine; return to the camera when you make your main point.",
-      goalText: "no look-away longer than " + (LOOKAWAY_S - 2) + " s",
-      goal: { kind: "eye", max_lookaway_s: LOOKAWAY_S - 2, before: m.lookaway.seconds }, question: q, cta: "Try it" });
+    out.push({ kind: "eye_contact", area: "eye contact", baseline: m.lookaway.seconds, goal: { metric: "lookaway_s", op: "<=", target: LOOKAWAY_S - 2 },
+      instruction: "From " + fmt(m.lookaway.start, 0) + " to " + fmt(m.lookaway.end, 0) + " s you looked away for about " + Math.round(m.lookaway.seconds) +
+        " s. Glancing away to think is fine; come back to the camera for your main point." });
   }
   const picked = out.slice(0, 2);
   if (g && g.recommended_follow_up) {
-    picked.push({ kind: "Follow-up question", optional: true, title: "Answer the interviewer's follow-up",
-      text: g.recommended_follow_up, goalText: "", goal: null,
-      question: { question_id: "", question_text: g.recommended_follow_up }, cta: "Answer the follow-up" });
+    picked.push({ kind: "content", area: "follow-up", optional: true, question: g.recommended_follow_up,
+      instruction: "Interviewers often dig in with a question like this. Answer it as you would in the room." });
   }
   return picked;
 }
 
+// One line per goal: before → now, and whether `metric op target` holds for the new answer.
 function goalCheck(goal, r) {
-  const m = measures(r), lines = [];
-  if (!goal) return lines;
-  if (goal.kind === "content") {
-    const now = num(m.scores[goal.dimension]);
-    lines.push({ text: pretty(goal.dimension) + ": " + (goal.before ?? "—") + " → " + (now ?? "—") + " / 5", met: now === null ? null : now > (goal.before ?? 0) });
-  }
-  if (goal.max_fillers !== undefined) lines.push({ text: "Fillers: " + (m.filler_count ?? "—") + " (goal: fewer than " + goal.max_fillers + ")", met: m.filler_count === null ? null : m.filler_count < goal.max_fillers });
-  if (goal.max_seconds !== undefined) lines.push({ text: "Length: " + fmt(m.duration_s, 0) + " s (goal: under " + goal.max_seconds + " s)", met: m.duration_s === null ? null : m.duration_s < goal.max_seconds });
-  if (goal.wpm) lines.push({ text: "Pace: " + fmt(m.speaking_rate_wpm, 0) + " wpm (goal: " + goal.wpm[0] + "–" + goal.wpm[1] + ")", met: m.speaking_rate_wpm === null ? null : m.speaking_rate_wpm >= goal.wpm[0] && m.speaking_rate_wpm <= goal.wpm[1] });
-  if (goal.max_long_pauses !== undefined) lines.push({ text: "Long pauses: " + (m.long_pause_count ?? "—") + " (goal: at most " + goal.max_long_pauses + ")", met: m.long_pause_count === null ? null : m.long_pause_count <= goal.max_long_pauses });
-  if (goal.kind === "eye") {
-    const seen = r.visual && (r.visual.windows || []).some((w) => w.face_visible);
-    lines.push({ text: "Longest look-away: " + (seen ? Math.round(m.lookaway.seconds) + " s" : "—") + " (goal: at most " + goal.max_lookaway_s + " s)", met: seen ? m.lookaway.seconds <= goal.max_lookaway_s : null });
-  }
-  return lines;
+  if (!goal) return [];
+  const metric = metricOf(goal, goal.area), now = metricValue(r, metric), op = OPS[goal.op];
+  const before = goal.baseline !== null && goal.baseline !== undefined ? metric.f(goal.baseline) + " → " : "";
+  return [{ text: metric.label[0].toUpperCase() + metric.label.slice(1) + ": " + before + (now === null ? "—" : metric.f(now)) + " (goal: " + goalText(goal, goal.area) + ")",
+    met: now === null || !op ? null : op[1](now, goal.target), now, metric }];
 }
 
 // Opens a result on the Results screen. `saved` is the GET /sessions/{id} body when reopening.
@@ -711,21 +751,261 @@ function renderContent(r) {
   list("How sure the grader is", g.uncertainty);
 }
 
-function renderExercises(r) {
+/* ---------- follow-ups from the API: POST /sessions/{id}/followups ----------
+   Each item: {kind, area, instruction, goal: {metric, op, target}, baseline}. kind is "content"
+   (interview-rag's rubric) or a delivery kind (audio's measurements). If the endpoint is missing,
+   fails or returns nothing, the page falls back to localFollowups() above. */
+const METRIC_ALIASES = {
+  wpm: "speaking_rate_wpm", fillers: "filler_count", duration: "duration_s", length_s: "duration_s",
+  gaze_on_camera_ratio: "gaze_on_camera", gaze_on_camera_ratio_mean: "gaze_on_camera",
+  long_pauses: "long_pause_count", lookaway_s: "lookaway", longest_lookaway_s: "lookaway",
+};
+const METRIC_LABELS = {
+  duration_s: ["length", (x) => fmt(x, 0) + " s"], speaking_rate_wpm: ["pace", (x) => fmt(x, 0) + " wpm"],
+  filler_count: ["fillers", (x) => fmt(x, 0)], fillers_per_min: ["fillers per minute", (x) => fmt(x, 1)],
+  long_pause_count: ["long pauses", (x) => fmt(x, 0)], pause_count: ["pauses", (x) => fmt(x, 0)],
+  gaze_on_camera: ["eye contact", pct], lookaway: ["longest look-away", (x) => fmt(x, 0) + " s"],
+  score_mean: ["content score", (x) => fmt(x, 1) + " / 5"],
+};
+const OPS = {
+  "<": ["under", (a, b) => a < b], lt: ["under", (a, b) => a < b],
+  "<=": ["at most", (a, b) => a <= b], le: ["at most", (a, b) => a <= b], lte: ["at most", (a, b) => a <= b],
+  ">": ["above", (a, b) => a > b], gt: ["above", (a, b) => a > b],
+  ">=": ["at least", (a, b) => a >= b], ge: ["at least", (a, b) => a >= b], gte: ["at least", (a, b) => a >= b],
+  "==": ["exactly", (a, b) => a === b], eq: ["exactly", (a, b) => a === b],
+  between: ["between", (a, b) => Array.isArray(b) && a >= b[0] && a <= b[1]],
+};
+// Where a goal metric lives in a result: tracked measures, a rubric dimension, or the content score.
+function metricOf(goal, area) {
+  const raw = String(goal.metric || "");
+  const key = METRIC_ALIASES[raw] || raw;
+  if (METRIC_LABELS[key]) return { key, label: METRIC_LABELS[key][0], f: METRIC_LABELS[key][1] };
+  const dim = raw.replace(/^scores?[.:]/, "") === "score" || raw === "score" ? area : raw.replace(/^scores?[.:]/, "");
+  return { key: "score:" + dim, label: pretty(dim), f: (x) => fmt(x, 0) + " / 5" };
+}
+function metricValue(r, metric) {
+  const m = measures(r);
+  if (metric.key.startsWith("score:")) return num(m.scores[metric.key.slice(6)]);
+  if (metric.key === "lookaway") return r.visual && (r.visual.windows || []).some((w) => w.face_visible) ? m.lookaway.seconds : null;
+  if (metric.key === "pause_count") return num(((r.audio || {}).metrics || {}).pause_count);
+  return num(m[metric.key]);
+}
+function goalText(goal, area) {
+  const metric = metricOf(goal, area), op = OPS[goal.op] || [String(goal.op), null];
+  const target = Array.isArray(goal.target) ? metric.f(goal.target[0]) + "–" + metric.f(goal.target[1]) : metric.f(num(goal.target));
+  return metric.label + " " + op[0] + " " + target;
+}
+const KIND_LABELS = { content: "Content", delivery: "Delivery", eye_contact: "Eye contact", eye: "Eye contact", gaze: "Eye contact" };
+const TITLES = {
+  filler_count: "Cut the filler words", fillers_per_min: "Cut the filler words", duration_s: "Get to the point faster",
+  speaking_rate_wpm: "Find a steady pace", long_pause_count: "Smooth out the long pauses", pause_count: "Smooth out the pauses",
+  lookaway: "Come back to the camera", gaze_on_camera: "Hold eye contact longer", score_mean: "Raise your content score",
+};
+const STAR = ["Situation: one sentence of context", "Task: what you were responsible for", "Action: what you did, in the first person", "Result: what changed, with a number if you have one"];
+const TIPS = {
+  filler_count: ["Know your first sentence before you start: most fillers come in the opening.", "At transitions (“so”, “and then”) pause instead of filling.", "Silence of a second sounds like thinking, not hesitating."],
+  duration_s: ["Open with the outcome in one sentence.", "Keep only the two or three details that prove it.", "Finish with what changed, then stop."],
+  speaking_rate_wpm: ["Breathe at the end of each sentence.", "Slow down on names and numbers; they set your pace.", "Aim for about two sentences every ten seconds."],
+  long_pause_count: ["Sketch three beats first: situation, what you did, result.", "Lost the thread? Repeat the question's key word and carry on."],
+  lookaway: ["Put a sticky note next to your camera as a target.", "Look away to think if you need to; come back for your main point.", "Keep notes right under the camera so reading doesn't pull your eyes down."],
+  specificity: ["Name the tool, the number and the people involved.", "Swap “we improved it” for “latency fell from 800 ms to 200 ms”."],
+  relevance: ["Repeat the question's key words in your first sentence.", "Pick the story that answers what they asked, not your favourite one."],
+  individual_contribution: ["Say “I” for what you did yourself; save “we” for the team.", "Name one decision you made and why."],
+  evidence: ["Back each claim with a result or a concrete example.", "One number beats three adjectives."],
+  reflection: ["End with what you learned.", "Say what you'd do differently next time."],
+  concision: ["Keep the background to one sentence.", "Stop after the result; don't start a second story."],
+  structure: STAR,
+};
+TIPS.fillers_per_min = TIPS.filler_count; TIPS.pause_count = TIPS.long_pause_count; TIPS.gaze_on_camera = TIPS.lookaway;
+
+function fromFollowup(item, r) {
+  const goal = item.goal && item.goal.metric ? item.goal : null;
+  const kind = String(item.kind || "");
+  let q = questionOf(r);
+  const fq = item.question || item.follow_up_question;
+  if (typeof fq === "string" && fq.trim()) q = { question_id: "", question_text: fq.trim() };
+  else if (fq && fq.question_text) q = { question_id: fq.question_id || "", question_text: fq.question_text };
+  const baseline = num(item.baseline) ?? (item.baseline && num(item.baseline.value));
+  const metric = goal ? metricOf(goal, item.area) : null;
+  const dim = metric && metric.key.startsWith("score:") ? metric.key.slice(6) : null;
+  const tipKey = dim || (metric && metric.key) || "";
+  return {
+    item, metric, dim,
+    kind: fq ? "Follow-up question" : KIND_LABELS[kind] || pretty(kind || "exercise"),
+    title: fq ? "Answer the interviewer's follow-up" : dim ? "Strengthen " + pretty(dim) : (metric && TITLES[metric.key]) || "Work on " + pretty(item.area || kind),
+    text: item.instruction || "",
+    optional: !!item.optional || (!!fq && !goal),
+    goalText: goal ? goalText(goal, item.area) + (baseline !== null && baseline !== goal.target ? " (now " + metric.f(baseline) + ")" : "") : "",
+    goal: goal ? { metric: goal.metric, op: goal.op, target: goal.target, area: item.area, baseline } : null,
+    tips: TIPS[tipKey] || (kind === "content" ? STAR : []),
+    star: kind === "content" && !fq,
+    question: q, followup: fq ? q : null,
+    cta: fq ? "Answer the follow-up" : q ? "Re-answer this question" : "Try it",
+  };
+}
+
+let followupSeq = 0;
+async function loadFollowups(r) {
+  const seq = ++followupSeq;
   const box = $("re-exercises"); box.replaceChildren();
-  const xs = exercisesFor(r);
+  if (r.sample) { box.dataset.source = "local"; return drawExercises(r, localFollowups(r).map((x) => fromFollowup(x, r))); }
+  const wait = el("div", "loading small muted");
+  wait.append(el("span", "spinner"), el("span", "", "Picking your exercises…"));
+  box.append(wait);
+  let items = null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 10000);
+  try {
+    const j = await request("/sessions/" + encodeURIComponent(r.session_id) + "/followups", {
+      method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: ctl.signal });
+    const list = Array.isArray(j) ? j : (j && (j.followups || j.items)) || (j && j.kind ? [j] : []);
+    items = list.filter((x) => x && (x.instruction || x.goal));
+  } catch { /* endpoint missing or down: use the page's own picks */ }
+  finally { clearTimeout(timer); }
+  if (seq !== followupSeq || lastResult !== r) return;
+  box.dataset.source = items && items.length ? "api" : "local";
+  drawExercises(r, (items && items.length ? items : localFollowups(r)).map((x) => fromFollowup(x, r)));
+}
+
+function renderExercises(r) { loadFollowups(r); }
+
+function drawExercises(r, xs) {
+  const box = $("re-exercises"); box.replaceChildren();
   if (!xs.length) {
     box.append(el("div", "placeholder", "Nothing stands out to fix in this answer. Retry it to check it holds up, or practice a new question."));
     return;
   }
-  xs.forEach((x) => {
-    const c = el("div", "exercise" + (x.optional ? " optional" : ""));
-    c.append(el("span", "kind", x.kind + (x.optional ? " · optional" : "")), el("h3", "", x.title), el("p", "small", x.text));
-    if (x.goalText) c.append(el("div", "goal", "Goal: " + x.goalText));
-    const b = el("button", "btn", x.cta); b.type = "button";
+  let n = 0;
+  xs.forEach((x, i) => {
+    const featured = i === 0 && !x.optional;
+    if (!x.optional) n++;
+    const c = el("article", "exercise" + (featured ? " featured" : "") + (x.optional ? " optional" : ""));
+    const main = el("div", "ex-main"), side = el("div", "ex-side");
+    const head = el("div", "ex-head");
+    if (!x.optional) head.append(el("span", "ex-num", String(n)));
+    head.append(el("span", "kind", x.kind + (x.optional ? " · optional" : "") + (featured ? " · start here" : "")));
+    main.append(head, el("h3", "", x.title));
+    if (x.followup) main.append(el("blockquote", "ask", "“" + x.followup.question_text + "”"));
+    if (x.text) main.append(el("p", "small", x.text));
+    const why = x.optional ? null : whyBlock(r, x);
+    if (why) main.append(why);
+    if (x.goalText) side.append(el("div", "goal", "Goal: " + x.goalText));
+    const meter = x.goal ? goalMeter(x) : null;
+    if (meter) side.append(meter);
+    if (featured && x.tips.length) {
+      const tips = el("div", "tips");
+      tips.append(el("span", "tips-h", "How to do it"));
+      const ul = el("ul", "plain small"); x.tips.forEach((t) => ul.append(el("li", "", t)));
+      tips.append(ul); side.append(tips);
+    }
+    const b = el("button", "btn" + (featured ? " primary" : ""), x.cta); b.type = "button";
     b.addEventListener("click", () => startRetry(r, x));
-    c.append(b); box.append(c);
+    side.append(b);
+    c.append(main, side); box.append(c);
   });
+}
+
+// "Why this one": the evidence from this answer, so the exercise is about what the user actually did.
+function whyBlock(r, x) {
+  const box = el("div", "why");
+  box.append(el("span", "why-h", "Why this one"));
+  const a = r.audio || {}, mt = a.metrics || {}, m = measures(r);
+  const key = x.metric && x.metric.key;
+  if (key === "filler_count" || key === "fillers_per_min") {
+    const t = fillerTranscript(a);
+    if (t) box.append(t);
+    box.append(el("span", "small muted", (m.filler_count ?? "—") + " fillers in " + fmt(m.duration_s, 0) + " s" +
+      (m.fillers_per_min !== null ? " · " + fmt(m.fillers_per_min, 1) + " per minute" : "")));
+  } else if (key === "long_pause_count" || key === "pause_count") {
+    const spans = (mt.pauses || []).filter((p) => key === "pause_count" || p.long).map((p) => [p.start, p.end]);
+    box.append(clipStrip(m.duration_s, spans, "pause"));
+    box.append(el("span", "small muted", spans.length + " long pause" + (spans.length === 1 ? "" : "s") + ": " +
+      spans.map((s) => fmt(s[0], 0) + "–" + fmt(s[1], 0) + " s").join(", ")));
+  } else if (key === "lookaway" || key === "gaze_on_camera") {
+    const W = (r.visual && r.visual.windows) || [];
+    const spans = W.filter((w) => w.face_visible && num(w.gaze_on_camera_ratio) !== null && w.gaze_on_camera_ratio < 0.5).map((w) => [w.start, w.end]);
+    const dur = W.length ? W[W.length - 1].end : m.duration_s;
+    box.append(clipStrip(dur, spans, "away"));
+    box.append(el("span", "small muted", "Shaded: stretches where you were mostly looking away. Longest: about " + Math.round(m.lookaway.seconds) + " s."));
+  } else if (key === "duration_s") {
+    box.append(el("span", "small", "Your answer ran " + clock(m.duration_s || 0) + ". Interviewers usually want the short version first; they'll ask for more."));
+  } else if (key === "speaking_rate_wpm") {
+    box.append(el("span", "small", "You spoke at " + fmt(m.speaking_rate_wpm, 0) + " words per minute; 120–160 is easiest to follow."));
+  } else if (x.dim) {
+    const ev = r.evaluation || {}, g = graded(r) || {};
+    const rubric = (ev.rubric || {})[x.dim];
+    if (rubric) box.append(el("p", "small", "What the grader looks for: " + rubric));
+    (g.evidence || []).filter((e) => e.dimension === x.dim).slice(0, 2).forEach((e) => {
+      const q = el("blockquote", "quote");
+      q.append(el("span", "", "“" + e.quote + "”"));
+      if (e.explanation) q.append(el("span", "small muted", e.explanation));
+      box.append(q);
+    });
+    if (box.childNodes.length === 1) return null;
+  } else return null;
+  return box;
+}
+
+// The transcript with fillers highlighted; long answers keep only the stretches around them.
+function fillerTranscript(a) {
+  const words = a.words || [];
+  if (!words.length) return null;
+  const starts = ((a.metrics || {}).filler_words || []).map((f) => f.start);
+  const isFiller = (w) => starts.some((s) => Math.abs(s - w.start) < 0.05) || /^(um+|uh+|erm|uhm)[,.…!?]*$/i.test(w.word.trim());
+  const flags = words.map(isFiller);
+  const keep = words.map((_, i) => words.length <= 60 || flags.slice(Math.max(0, i - 6), i + 7).some(Boolean));
+  const p = el("p", "transcript small");
+  let gap = false;
+  words.forEach((w, i) => {
+    if (!keep[i]) { if (!gap) p.append(document.createTextNode(" … ")); gap = true; return; }
+    gap = false;
+    p.append(flags[i] ? el("mark", "", w.word) : document.createTextNode(w.word));
+    p.append(document.createTextNode(" "));
+  });
+  return p;
+}
+
+// A bar the length of the clip with the given [start, end] spans shaded.
+function clipStrip(duration, spans, cls) {
+  const total = num(duration) || Math.max(1, ...spans.map((s) => s[1]));
+  const strip = el("div", "clip");
+  spans.forEach(([s, e]) => {
+    const b = el("i", cls);
+    b.style.left = (100 * s / total) + "%"; b.style.width = Math.max(1, 100 * (e - s) / total) + "%";
+    strip.append(b);
+  });
+  const axis = el("div", "clip-axis mono small muted");
+  axis.append(el("span", "", "0:00"), el("span", "", clock(total)));
+  const wrap = el("div", "clip-wrap"); wrap.append(strip, axis);
+  return wrap;
+}
+
+// Where you are now against the goal zone, on one horizontal scale.
+function goalMeter(x) {
+  const g = x.goal, metric = x.metric, base = num(g.baseline);
+  const lo = Array.isArray(g.target) ? g.target[0] : num(g.target), hi = Array.isArray(g.target) ? g.target[1] : lo;
+  if (lo === null || base === null) return null;
+  let min = 0, max = Math.max(base, hi) * 1.3 || 1;
+  if (metric.key.startsWith("score:") || metric.key === "score_mean") { min = 1; max = 5; }
+  if (metric.key === "gaze_on_camera") max = 1;
+  if (g.op === "between") { min = Math.min(base, lo) * 0.8; max = Math.max(base, hi) * 1.15; }
+  const at = (v) => Math.min(100, Math.max(0, 100 * (v - min) / (max - min)));
+  const op = String(g.op);
+  const zone = op === "between" ? [lo, hi] : /^(<|lt|<=|le|lte)$/.test(op) ? [min, lo] : /^(>|gt|>=|ge|gte)$/.test(op) ? [lo, max] : [lo, lo];
+  const m = el("div", "meter");
+  m.setAttribute("role", "img");
+  m.setAttribute("aria-label", "Now " + metric.f(base) + "; goal " + goalText(g, g.area));
+  const track = el("div", "meter-track");
+  const z = el("i", "meter-zone"); z.style.left = at(zone[0]) + "%"; z.style.width = Math.max(1.5, at(zone[1]) - at(zone[0])) + "%";
+  const dot = el("i", "meter-now"); dot.style.left = at(base) + "%";
+  track.append(z, dot);
+  const labels = el("div", "meter-labels small");
+  const place = (span, p) => { span.style.left = Math.min(88, Math.max(12, p)) + "%"; return span; };
+  const nowAt = at(base), zoneAt = (at(zone[0]) + at(zone[1])) / 2;
+  const goalAt = Math.abs(zoneAt - nowAt) < 22 ? (zoneAt < nowAt ? nowAt - 24 : nowAt + 24) : zoneAt;
+  labels.append(place(el("span", "now", "now " + metric.f(base)), nowAt), place(el("span", "target", "goal"), goalAt));
+  m.append(track, labels);
+  return m;
 }
 
 function renderFace(v, W, visible) {
@@ -777,6 +1057,36 @@ const COMPARE = [
   ["long_pause_count", "Long pauses", (x) => fmt(x, 0), "lower"],
   ["gaze_on_camera", "Eye contact", pct, "higher"],
 ];
+// The headline after an exercise: did the new answer meet the goal?
+function goalHero(line, r) {
+  const hero = $("goal-hero");
+  hero.hidden = !line || !resultExercise;
+  if (hero.hidden) return;
+  const x = resultExercise, state = line.met === true ? "met" : line.met === false ? "missed" : "na";
+  hero.className = "goal-hero " + state;
+  $("goal-badge").textContent = state === "met" ? "✓" : state === "missed" ? "↻" : "?";
+  $("goal-kind").textContent = x.kind + " exercise · " + x.title;
+  $("goal-head").textContent = state === "met" ? "Goal met. Nice work." : state === "missed" ? "Not yet." : "We couldn't measure this one.";
+  const before = num(x.goal.baseline), now = line.now;
+  let sub = state === "met" ? "Lock it in: do it once more on a new question, or move to your next exercise." : "";
+  if (state === "missed" && before !== null && now !== null) {
+    const towards = Math.abs(now - (Array.isArray(x.goal.target) ? (x.goal.target[0] + x.goal.target[1]) / 2 : x.goal.target)) <
+      Math.abs(before - (Array.isArray(x.goal.target) ? (x.goal.target[0] + x.goal.target[1]) / 2 : x.goal.target));
+    if (towards) $("goal-head").textContent = "Not yet, but closer.";
+    sub = towards ? "You moved in the right direction. One more try?" : "Read the tips once more and give it another go.";
+  } else if (state === "na") sub = "This answer didn't include what the goal measures (for example, no face or no speech was found).";
+  $("goal-sub").textContent = sub;
+  $("goal-again").hidden = state === "met";
+  $("goal-next").hidden = state !== "met";
+}
+$("goal-again").addEventListener("click", () => {
+  if (!lastResult || !resultExercise) return;
+  const now = goalCheck(resultExercise.goal, lastResult)[0];
+  const item = { ...resultExercise.item, baseline: now && now.now !== null ? now.now : resultExercise.goal.baseline };
+  startRetry(lastResult, fromFollowup(item, lastResult));
+});
+$("goal-next").addEventListener("click", () => $("re-exercises").scrollIntoView({ behavior: "smooth", block: "center" }));
+
 async function loadComparison(r, saved) {
   const box = $("re-compare");
   box.hidden = true;
@@ -787,6 +1097,7 @@ async function loadComparison(r, saved) {
     d.append(el("span", "mark", l.met === true ? "✓ met" : l.met === false ? "○ not yet" : "– n/a"), el("span", "", l.text));
     goalBox.append(d);
   });
+  goalHero(lines[0], r);
   if (lines.length) box.hidden = false;
   $("cmp-rows").replaceChildren();
   const isRetry = (r.history && r.history.parent_session_id) || (saved && saved.session && saved.session.parent_session_id);
@@ -942,7 +1253,7 @@ async function reopen(sid, btn) {
   try {
     const j = await request("/sessions/" + encodeURIComponent(sid));
     if (!j.result) throw new Error("The full result for this answer is no longer stored; only its scores are in your history.");
-    resultGoal = null;
+    resultGoal = null; resultExercise = null;
     openResult(j.result, j);
   } catch (e) {
     $("pg-err").textContent = e.message; $("pg-err").hidden = false;

@@ -102,11 +102,13 @@ def test_question_record_results_retry_progress(app: Page, clip: Path):
     first_sid = app.locator("#re-sid").inner_text().removeprefix("session ")
     shot(app, "1_results")
 
-    # retry the same question: a retry banner, then a before/after comparison
+    # retry the same question on its own page, then a before/after comparison
     app.click("#re-retry")
-    expect(app.locator("#view-practice")).to_be_visible()
-    expect(app.locator("#retry-banner")).to_be_visible()
-    expect(app.locator("#q-chosen-text")).to_have_text(question)
+    expect(app.locator("#view-retry")).to_be_visible()
+    expect(app.locator("#view-practice")).to_be_hidden()
+    expect(app.locator("#retry-q")).to_have_text(question)
+    expect(app.locator("#retry-last-body")).not_to_be_empty()        # last time's numbers
+    shot(app, "2a_retry_page")
     upload_and_analyze(app, clip)
     expect(app.locator("#re-compare")).to_be_visible()
     expect(app.locator("#re-attempt")).to_have_text("attempt 2")
@@ -132,18 +134,102 @@ def test_question_record_results_retry_progress(app: Page, clip: Path):
 def test_exercise_starts_a_retry_with_a_goal(app: Page, clip: Path):
     choose_first_question(app)
     upload_and_analyze(app, clip)
-    cards = app.locator("#re-exercises .exercise")
+    expect(app.locator("#re-exercises")).to_have_attribute("data-source", re.compile("api|local"))
+    cards = app.locator("#re-exercises .exercise:not(.optional)")
     if cards.count() == 0:
         pytest.skip("this mocked answer had no weak area to practice")
     goal = cards.first.locator(".goal")
     has_goal = goal.count() > 0
     cards.first.get_by_role("button").click()
-    expect(app.locator("#retry-banner")).to_be_visible()
+    expect(app.locator("#view-retry")).to_be_visible()
     if has_goal:
         expect(app.locator("#retry-goal")).to_contain_text("Goal:")
     upload_and_analyze(app, clip)
     if has_goal:
         expect(app.locator("#re-goal-check .goal-line").first).to_be_visible()
+        expect(app.locator("#goal-hero")).to_be_visible()
+        expect(app.locator("#goal-head")).not_to_be_empty()
+        shot(app, "2b_exercise_result")
+
+
+FOLLOWUPS = [
+    {"kind": "delivery", "area": "fillers", "instruction": "Pause silently instead of saying um.",
+     "goal": {"metric": "filler_count", "op": "<", "target": 3}, "baseline": 4},
+    {"kind": "content", "area": "specificity", "instruction": "Name the tool, the number and the decision.",
+     "goal": {"metric": "specificity", "op": ">", "target": 1}, "baseline": 1},
+]
+
+
+def test_followups_from_the_api_drive_the_exercises_and_goal_check(app: Page, clip: Path):
+    """POST /sessions/{id}/followups items replace the page's own picks; the retry checks metric op target.
+    The reply is stubbed so the test doesn't depend on which weak areas the mocked services produce."""
+    calls = []
+
+    def followups(route):
+        calls.append(route.request.headers.get("x-client-id"))
+        route.fulfill(json=FOLLOWUPS)
+    app.route("**/api/sessions/*/followups", followups)
+    choose_first_question(app)
+    upload_and_analyze(app, clip)
+    cards = app.locator("#re-exercises .exercise")
+    expect(cards).to_have_count(2)
+    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "api")
+    expect(cards.nth(0)).to_contain_text("Pause silently instead of saying um.")
+    expect(cards.nth(0).locator(".goal")).to_have_text("Goal: fillers under 3 (now 4)")
+    expect(cards.nth(1)).to_contain_text("Strengthen specificity")
+    assert calls and calls[0], "the followups call must send the browser id"
+
+    cards.nth(0).get_by_role("button").click()
+    expect(app.locator("#view-retry")).to_be_visible()
+    expect(app.locator("#retry-title")).to_have_text("Cut the filler words")
+    expect(app.locator("#retry-goal")).to_contain_text("fillers under 3")
+    expect(app.locator("#retry-tips li").first).to_be_visible()
+    shot(app, "2c_exercise_page")
+    upload_and_analyze(app, clip)
+    line = app.locator("#re-goal-check .goal-line").first
+    expect(line).to_contain_text("Fillers: 4 →")
+    expect(line).to_contain_text("goal: fillers under 3")
+
+
+def test_exercises_fall_back_when_followups_fail(app: Page, clip: Path):
+    app.route("**/api/sessions/*/followups", lambda route: route.fulfill(status=503, json={"detail": "down"}))
+    choose_first_question(app)
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "local")
+    expect(app.locator("#re-exercises .exercise, #re-exercises .placeholder").first).to_be_visible()
+
+
+def test_leaving_the_retry_page_drops_the_retry(app: Page, clip: Path):
+    """Back to results, then a normal answer from Practice: not saved as a retry, and the Practice
+    page's own question is used again."""
+    question = choose_first_question(app)
+    upload_and_analyze(app, clip)
+    app.click("#re-retry")
+    expect(app.locator("#view-retry")).to_be_visible()
+    app.click("#retry-back")
+    expect(app.locator("#view-results")).to_be_visible()
+    app.click("nav button[data-view=practice]")
+    expect(app.locator("#q-chosen-text")).to_have_text(question)
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-compare")).to_be_hidden()
+    app.click("nav button[data-view=progress]")
+    expect(app.locator("#hist-rows tr")).to_have_count(2)
+    expect(app.locator("#hist-rows .tag", has_text="retry")).to_have_count(0)
+
+
+def test_failed_retry_upload_stays_on_the_retry_page(app: Page, clip: Path):
+    choose_first_question(app)
+    upload_and_analyze(app, clip)
+    app.click("#re-retry")
+    app.click("#tab-upload")
+    app.set_input_files("#file", str(clip))
+    app.route("**/api/analyze", lambda route: route.abort("connectionrefused"))
+    app.click("#go")
+    expect(app.locator("#view-retry")).to_be_visible()
+    expect(app.locator("#err-retry")).to_be_visible()
+    app.unroute("**/api/analyze")
+    app.click("#err-retry")
+    expect(app.locator("#re-attempt")).to_have_text("attempt 2", timeout=ANALYZE_TIMEOUT)
 
 
 def test_progress_empty_state_for_a_new_browser(app: Page):
