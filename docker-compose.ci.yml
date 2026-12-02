@@ -23,12 +23,3 @@ services:
     volumes:
       - ./templates:/templates:ro
     depends_on: !reset {}              # mock mode needs neither the question-bank loader nor ChromaDB
-  frontend:                            # nginx on :3000; same service Yide may add to docker-compose.yml
-    build: ./src/frontend
-    container_name: frontend
-    ports:
-      - "3000:3000"
-    depends_on:
-      - api-service
-    networks:
-      - mlops-network

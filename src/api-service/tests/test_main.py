@@ -372,6 +372,24 @@ def test_withdraw_marks_every_session_of_that_user_and_deletes_features(gaze, tm
     assert calibration("s1").json()["keep_features"] is False
 
 
+def test_withdraw_with_the_code_needs_no_browser(gaze, tmp_path):
+    """MS3 Q&A fix: consent can be withdrawn without the page (cleared storage, other device)."""
+    code = consent("s1").json()["withdraw_code"]
+    consent("s2", client_id="browser-2")
+    (tmp_path / "s1" / "calibration_evaluate.parquet").write_bytes(b"features")
+    assert code == json.loads((tmp_path / "s1" / "consent.json").read_text())["user_hash"]
+    r = TestClient(main.app).post("/consent/withdraw", json={"withdraw_code": code.upper()})
+    assert r.status_code == 200 and r.json()["withdrawn_sessions"] == 1
+    assert json.loads((tmp_path / "s1" / "consent.json").read_text())["withdrawn_at"]
+    assert not (tmp_path / "s1" / "calibration_evaluate.parquet").exists()
+    assert json.loads((tmp_path / "s2" / "consent.json").read_text())["withdrawn_at"] is None
+
+
+def test_withdraw_rejects_a_malformed_code(gaze):
+    for body in ({"withdraw_code": "abc"}, {"withdraw_code": 5}, {}):
+        assert TestClient(main.app).post("/consent/withdraw", json=body).status_code == 422
+
+
 class FakeBucketFull(FakeBucket):
     def read(self, name):
         return self.objects.get(name)

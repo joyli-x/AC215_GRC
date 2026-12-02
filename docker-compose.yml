@@ -44,8 +44,8 @@ services:
     networks:
       - mlops-network
 
-  # Front desk: serves the web page (static/index.html) and calls audio, visual and interview-rag.
-  # Open http://localhost:8000
+  # Gateway API: the only service the page talks to; calls audio, visual and interview-rag.
+  # http://localhost:8000 (docs at /docs)
   api-service:
     build:
       context: ./src/api-service
@@ -55,15 +55,36 @@ services:
       - AUDIO_URL=http://audio:8000
       - VISUAL_URL=http://visual:8000
       - RAG_URL=http://interview-rag:8080
+      # saved sessions and progress (sessions_db.py); the table is created on first use
+      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-mlops_user}:${POSTGRES_PASSWORD:-change_this_password}@postgres:5432/${POSTGRES_DB:-mlops_db}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
       # uploads and results, one folder per session; shared with audio and visual
       - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
     depends_on:
-      - audio
-      - visual
-      - interview-rag
+      postgres:
+        condition: service_healthy
+      audio:
+        condition: service_started
+      visual:
+        condition: service_started
+      interview-rag:
+        condition: service_started
+    networks:
+      - mlops-network
+
+  # The web page: nginx serves src/frontend on :3000 and forwards /api/* to api-service.
+  # Open http://localhost:3000
+  frontend:
+    build:
+      context: ./src/frontend
+    container_name: frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - api-service
     networks:
       - mlops-network
 
