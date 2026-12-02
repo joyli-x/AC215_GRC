@@ -14,6 +14,12 @@ Tests distinguish deterministic behavior from live model quality.
   content-score answer, retrieve a different practice question, submit its answer,
   compare the target dimension, reload memory in a new HTTP client, reuse the profile
   in another round, check isolation, then delete memory.
+- Frontend unit (src/frontend/tests/logic.test.js, Node's built-in test runner, no
+  dependencies): the page's pure logic in src/frontend/logic.js. Reading an /analyze
+  result (fillers per minute, content mean, gaze fallback), look-aways (a missing face is
+  not looking away; glances under 6 s are not an exercise), choosing at most two
+  exercises, turning POST /sessions/{id}/followups items into cards, goal checks
+  (met / not yet / not measurable) and before/after verdicts.
 - Browser system (tests/system/test_user_flows.py, Playwright + Chromium): drives the real
   page at http://localhost:3000 through nginx → api-service → postgres. Covers: choose a
   question → upload an answer → results → retry → before/after comparison → Progress (two
@@ -63,6 +69,25 @@ From the repository root, lint Python with:
 ~~~bash
 uvx ruff check .
 ~~~
+
+Frontend lint and unit tests (Node 20 or newer):
+
+~~~bash
+cd src/frontend
+npm install
+npm run lint
+npm test                 # or: npm run test:coverage
+~~~
+
+Pre-commit runs these checks before each commit (ruff, ESLint, the frontend unit tests,
+YAML/JSON validity, private keys, large files). Install it once from the repository root:
+
+~~~bash
+uvx pre-commit install
+uvx pre-commit run --all-files
+~~~
+
+Without Node, the two frontend hooks print a notice and skip; CI still runs them.
 
 The optional pipeline compilation test uses pytest.importorskip when kfp is absent.
 To exercise it locally, sync the pipeline group in interview-rag as well.
@@ -114,16 +139,18 @@ uv run --with pytest --with pytest-playwright --with httpx \
 
 .github/workflows/ci.yml runs on every push and pull request:
 
-1. Ruff and ESLint.
+1. Ruff, ESLint and the frontend unit tests (with a coverage report).
 2. Service-specific pytest jobs, coverage XML artifacts and a 50% minimum per service.
    New API memory/round modules and RAG personalization are explicitly in coverage.
 3. Docker builds.
 4. Real gateway plus mocked downstream Compose stack: HTTP integration and backend
-   system tests, followed by browser tests when the frontend test file exists.
+   system tests, then the Playwright browser tests. A missing browser test file fails
+   the build instead of being skipped.
 
 Main/milestone4 pushes run every service. PRs use the existing changed-service filter;
 a shared CI/Compose change runs all services. Test output appears in job logs.
-Coverage XML is uploaded per service; system diagnostics/logs are uploaded on failure.
+Coverage XML is uploaded per service. Browser screenshots and test results are uploaded
+on every run; container logs are printed and saved when a step fails.
 
 ## Manual acceptance after frontend integration
 

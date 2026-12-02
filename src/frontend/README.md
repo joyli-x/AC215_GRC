@@ -7,7 +7,9 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
 |---|---|
 | `index.html` | markup for the four screens: Practice, Results, Progress, Settings |
 | `styles.css` | styles |
-| `app.js` | all behavior (ES module, linted by ESLint in CI) |
+| `app.js` | page behavior: views, recording, API calls, rendering (ES module) |
+| `logic.js` | pure logic with no DOM or network: measures, exercises, goal checks |
+| `tests/logic.test.js` | unit tests for `logic.js` (Node's built-in test runner) |
 
 ## Screens and the API calls behind them
 
@@ -48,8 +50,10 @@ cd src/api-service && MOCK=1 uv run uvicorn main:app --port 8000
 then serve this folder with anything that forwards `/api/*` to `localhost:8000` (nginx with `nginx.conf`, or a
 small dev proxy). Mock mode returns `static/sample.json` for every upload, so any small `.webm` file works.
 
-## Lint
+## Lint and unit tests
 
 ```bash
-cd src/frontend && npm install && npx eslint .
+cd src/frontend && npm install && npm run lint && npm test
 ```
+
+Browser tests for the whole flow are in `tests/system/test_user_flows.py` (see docs/TESTING.md).

@@ -1,0 +1,36 @@
+# Checks that run before each commit (the same ones CI runs, so problems show up earlier).
+# Set up once:   uvx pre-commit install
+# Run by hand:   uvx pre-commit run --all-files
+# CI re-runs everything, because hooks can be skipped with --no-verify.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+        args: [--unsafe]               # docker-compose.ci.yml uses the !reset tag
+      - id: check-json
+      - id: check-merge-conflict
+      - id: detect-private-key         # service-account keys belong in ../secrets, never in the repo
+      - id: check-added-large-files
+        args: [--maxkb=5000]           # videos and model files go through DVC / GCS
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff                       # same rules as CI (ruff.toml)
+
+  - repo: local
+    hooks:
+      # Frontend checks need Node; without it they are skipped here and still run in CI.
+      - id: frontend-eslint
+        name: ESLint (src/frontend)
+        language: system
+        entry: bash -c 'command -v npx >/dev/null || { echo "Node not installed, skipped (CI runs it)"; exit 0; }; cd src/frontend && { [ -d node_modules ] || npm install --no-audit --no-fund --silent; } && npx eslint .'
+        files: ^src/frontend/.*\.js$
+        pass_filenames: false
+      - id: frontend-unit-tests
+        name: Frontend unit tests (src/frontend/tests)
+        language: system
+        entry: bash -c 'command -v node >/dev/null || { echo "Node not installed, skipped (CI runs it)"; exit 0; }; cd src/frontend && npm test --silent'
+        files: ^src/frontend/.*\.js$
+        pass_filenames: false

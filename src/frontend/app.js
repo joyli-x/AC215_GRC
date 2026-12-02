@@ -1,6 +1,11 @@
 // InterviewLens page: Practice → Results (with exercises) → Progress.
 // Talks only to api-service, through nginx at /api (see nginx.conf and docs/DESIGN.md §6).
-"use strict";
+import {
+  num, mean, median, fmt, pct, pretty,
+  clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
+  measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
+  verdict,
+} from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 const API = (document.querySelector('meta[name="api-base"]')?.content ?? "/api").replace(/\/$/, "");
@@ -8,7 +13,6 @@ const api = (path) => API + path;
 const EXT = [".mp4", ".mov", ".webm", ".mkv", ".avi"];
 const MAX_MB = 500;
 const MAX_REC_S = 180;
-const LOOKAWAY_S = 6;          // only sustained look-aways become an exercise, never brief glances
 
 let file = null, fileSource = "", xhr = null;
 let question = null;           // {question_id, question_text, company_context?} or null: what /analyze sends
@@ -22,15 +26,6 @@ function el(tag, cls, text) {
   if (text !== undefined && text !== null) e.textContent = text;
   return e;
 }
-const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
-const nums = (xs) => xs.filter((x) => num(x) !== null);
-const mean = (xs) => { xs = nums(xs); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
-const median = (xs) => { xs = nums(xs).sort((a, b) => a - b); if (!xs.length) return null; const m = xs.length >> 1; return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2; };
-const fmt = (x, d) => (num(x) === null ? "—" : x.toFixed(d));
-const pct = (x) => (num(x) === null ? "—" : Math.round(x * 100) + "%");
-const pretty = (k) => String(k).replace(/_/g, " ");
-const clock = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
-const when = (iso) => { const d = iso ? new Date(iso) : new Date(); return isNaN(d) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
 
 /* ---------- browser id (no account; only its salted hash is stored) ---------- */
 function clientId() {
@@ -225,10 +220,6 @@ function startRetry(result, exercise) {
   setRetry({ parent: result.sample ? "" : result.session_id, exercise, result, question: q || null, attempt: shown + 1,
     when: result.sample ? "" : when(result._created_at) });
   show("retry");
-}
-function questionOf(r) {
-  const q = r.question || {};
-  return q.question_text || q.question_id ? { question_id: q.question_id || "", question_text: q.question_text || "" } : null;
 }
 
 /* ================= Practice: step 2, record or upload ================= */
@@ -540,111 +531,6 @@ $("cal-start").addEventListener("click", runCalibration);
 $("cal-cancel").addEventListener("click", () => { if (cal) cal.cancelled = true; });
 
 /* ================= Results ================= */
-const NOT_GRADED = {
-  no_question: "No question was chosen, so the content wasn't graded. Pick a question next time to get content scores.",
-  no_speech: "We didn't hear an answer, so there was nothing to grade. Check your microphone and try again.",
-  audio_unavailable: "Speech analysis was unavailable, so the content couldn't be graded. Please try again.",
-  rag_unavailable: "Content grading is unavailable right now (it needs the grading service and its cloud credentials). Speech and eye contact are below.",
-};
-function notGradedReason(r) {
-  const reason = r.grading && r.grading.reason;
-  if (reason && NOT_GRADED[reason]) return reason;
-  const missing = (r.unavailable || []).map((u) => u.service);
-  if (!questionOf(r)) return "no_question";
-  if (missing.includes("audio")) return "audio_unavailable";
-  if (missing.includes("rag")) return "rag_unavailable";
-  return "no_speech";
-}
-function graded(r) {
-  const e = r.evaluation;
-  if (!e) return null;
-  const g = e.evaluation && typeof e.evaluation === "object" ? e.evaluation : e;
-  return g && g.scores ? g : null;
-}
-
-// The numbers we track, from a full /analyze result (same definitions as sessions_db.summarize).
-function measures(r) {
-  const a = r.audio || {}, m = a.metrics || {}, sig = r.delivery_signals || {};
-  const W = (r.visual && r.visual.windows) || [];
-  const dur = num(a.duration_s) ?? num(m.speaking_duration_s);
-  const fillers = num(m.filler_count);
-  const g = graded(r);
-  const scores = g ? Object.values(g.scores).filter((v) => num(v) !== null) : [];
-  return {
-    duration_s: dur,
-    speaking_rate_wpm: num(m.speaking_rate_wpm),
-    filler_count: fillers,
-    fillers_per_min: fillers !== null && dur ? fillers / (dur / 60) : null,
-    long_pause_count: num(m.long_pause_count),
-    gaze_on_camera: num(sig.gaze_on_camera_ratio_mean) ?? mean(W.map((w) => w.gaze_on_camera_ratio)),
-    score_mean: scores.length ? scores.reduce((x, y) => x + y, 0) / scores.length : null,
-    scores: g ? g.scores : {},
-    lookaway: longestLookaway(W),
-  };
-}
-// Longest run of visible windows where the eyes were mostly off camera. Missing face ≠ looking away.
-function longestLookaway(W) {
-  let best = null, run = null;
-  for (const w of W) {
-    const away = w.face_visible && num(w.gaze_on_camera_ratio) !== null && w.gaze_on_camera_ratio < 0.5;
-    if (away) { run = run ? { start: run.start, end: w.end } : { start: w.start, end: w.end }; }
-    else run = null;
-    if (run && (!best || run.end - run.start > best.end - best.start)) best = { ...run };
-  }
-  return best ? { ...best, seconds: best.end - best.start } : { start: null, end: null, seconds: 0 };
-}
-
-// The page's own picks, in the same shape as POST /sessions/{id}/followups items, so one renderer
-// serves both: one measurable goal per exercise, weakest area first, at most two (plus a follow-up question).
-function localFollowups(r) {
-  const g = graded(r), m = measures(r), out = [];
-  if (g) {
-    const dim = g.highest_priority_weakness || Object.entries(g.scores).sort((a, b) => a[1] - b[1])[0]?.[0];
-    const score = dim ? num(g.scores[dim]) : null;
-    if (dim && score !== null && score < 5) {
-      out.push({ kind: "content", area: dim, baseline: score, goal: { metric: dim, op: ">", target: score },
-        instruction: g.retry_instruction || "Answer the same question again, focusing on " + pretty(dim) + "." });
-    }
-  }
-  if (m.filler_count !== null && m.filler_count >= 3) {
-    out.push({ kind: "delivery", area: "fillers", baseline: m.filler_count, goal: { metric: "filler_count", op: "<", target: 3 },
-      instruction: "Pause silently where you'd say “um”. A one-second silence sounds like thinking; a filler sounds like hesitation." });
-  }
-  if (m.duration_s !== null && m.duration_s > 120) {
-    out.push({ kind: "delivery", area: "length", baseline: m.duration_s, goal: { metric: "duration_s", op: "<", target: 90 },
-      instruction: "Say the result in your first sentence, then give only the two or three details that prove it." });
-  }
-  if (m.speaking_rate_wpm !== null && (m.speaking_rate_wpm < 110 || m.speaking_rate_wpm > 170)) {
-    out.push({ kind: "delivery", area: "pace", baseline: m.speaking_rate_wpm, goal: { metric: "speaking_rate_wpm", op: "between", target: [120, 160] },
-      instruction: m.speaking_rate_wpm > 170 ? "You spoke quickly. Breathe at the end of each sentence and let the key numbers land."
-        : "You spoke slowly. Know your first sentence before you start, and keep each point to one breath." });
-  }
-  if (m.long_pause_count !== null && m.long_pause_count >= 2) {
-    out.push({ kind: "delivery", area: "pauses", baseline: m.long_pause_count, goal: { metric: "long_pause_count", op: "<=", target: 1 },
-      instruction: "Sketch the answer in three beats before you start (situation, what you did, result) so you never lose the thread." });
-  }
-  if (m.lookaway.seconds >= LOOKAWAY_S) {
-    out.push({ kind: "eye_contact", area: "eye contact", baseline: m.lookaway.seconds, goal: { metric: "lookaway_s", op: "<=", target: LOOKAWAY_S - 2 },
-      instruction: "From " + fmt(m.lookaway.start, 0) + " to " + fmt(m.lookaway.end, 0) + " s you looked away for about " + Math.round(m.lookaway.seconds) +
-        " s. Glancing away to think is fine; come back to the camera for your main point." });
-  }
-  const picked = out.slice(0, 2);
-  if (g && g.recommended_follow_up) {
-    picked.push({ kind: "content", area: "follow-up", optional: true, question: g.recommended_follow_up,
-      instruction: "Interviewers often dig in with a question like this. Answer it as you would in the room." });
-  }
-  return picked;
-}
-
-// One line per goal: before → now, and whether `metric op target` holds for the new answer.
-function goalCheck(goal, r) {
-  if (!goal) return [];
-  const metric = metricOf(goal, goal.area), now = metricValue(r, metric), op = OPS[goal.op];
-  const before = goal.baseline !== null && goal.baseline !== undefined ? metric.f(goal.baseline) + " → " : "";
-  return [{ text: metric.label[0].toUpperCase() + metric.label.slice(1) + ": " + before + (now === null ? "—" : metric.f(now)) + " (goal: " + goalText(goal, goal.area) + ")",
-    met: now === null || !op ? null : op[1](now, goal.target), now, metric }];
-}
-
 // Opens a result on the Results screen. `saved` is the GET /sessions/{id} body when reopening.
 function openResult(r, saved) {
   if (saved && saved.session) r._created_at = saved.session.created_at;
@@ -755,95 +641,6 @@ function renderContent(r) {
    Each item: {kind, area, instruction, goal: {metric, op, target}, baseline}. kind is "content"
    (interview-rag's rubric) or a delivery kind (audio's measurements). If the endpoint is missing,
    fails or returns nothing, the page falls back to localFollowups() above. */
-const METRIC_ALIASES = {
-  wpm: "speaking_rate_wpm", fillers: "filler_count", duration: "duration_s", length_s: "duration_s",
-  gaze_on_camera_ratio: "gaze_on_camera", gaze_on_camera_ratio_mean: "gaze_on_camera",
-  long_pauses: "long_pause_count", lookaway_s: "lookaway", longest_lookaway_s: "lookaway",
-};
-const METRIC_LABELS = {
-  duration_s: ["length", (x) => fmt(x, 0) + " s"], speaking_rate_wpm: ["pace", (x) => fmt(x, 0) + " wpm"],
-  filler_count: ["fillers", (x) => fmt(x, 0)], fillers_per_min: ["fillers per minute", (x) => fmt(x, 1)],
-  long_pause_count: ["long pauses", (x) => fmt(x, 0)], pause_count: ["pauses", (x) => fmt(x, 0)],
-  gaze_on_camera: ["eye contact", pct], lookaway: ["longest look-away", (x) => fmt(x, 0) + " s"],
-  score_mean: ["content score", (x) => fmt(x, 1) + " / 5"],
-};
-const OPS = {
-  "<": ["under", (a, b) => a < b], lt: ["under", (a, b) => a < b],
-  "<=": ["at most", (a, b) => a <= b], le: ["at most", (a, b) => a <= b], lte: ["at most", (a, b) => a <= b],
-  ">": ["above", (a, b) => a > b], gt: ["above", (a, b) => a > b],
-  ">=": ["at least", (a, b) => a >= b], ge: ["at least", (a, b) => a >= b], gte: ["at least", (a, b) => a >= b],
-  "==": ["exactly", (a, b) => a === b], eq: ["exactly", (a, b) => a === b],
-  between: ["between", (a, b) => Array.isArray(b) && a >= b[0] && a <= b[1]],
-};
-// Where a goal metric lives in a result: tracked measures, a rubric dimension, or the content score.
-function metricOf(goal, area) {
-  const raw = String(goal.metric || "");
-  const key = METRIC_ALIASES[raw] || raw;
-  if (METRIC_LABELS[key]) return { key, label: METRIC_LABELS[key][0], f: METRIC_LABELS[key][1] };
-  const dim = raw.replace(/^scores?[.:]/, "") === "score" || raw === "score" ? area : raw.replace(/^scores?[.:]/, "");
-  return { key: "score:" + dim, label: pretty(dim), f: (x) => fmt(x, 0) + " / 5" };
-}
-function metricValue(r, metric) {
-  const m = measures(r);
-  if (metric.key.startsWith("score:")) return num(m.scores[metric.key.slice(6)]);
-  if (metric.key === "lookaway") return r.visual && (r.visual.windows || []).some((w) => w.face_visible) ? m.lookaway.seconds : null;
-  if (metric.key === "pause_count") return num(((r.audio || {}).metrics || {}).pause_count);
-  return num(m[metric.key]);
-}
-function goalText(goal, area) {
-  const metric = metricOf(goal, area), op = OPS[goal.op] || [String(goal.op), null];
-  const target = Array.isArray(goal.target) ? metric.f(goal.target[0]) + "–" + metric.f(goal.target[1]) : metric.f(num(goal.target));
-  return metric.label + " " + op[0] + " " + target;
-}
-const KIND_LABELS = { content: "Content", delivery: "Delivery", eye_contact: "Eye contact", eye: "Eye contact", gaze: "Eye contact" };
-const TITLES = {
-  filler_count: "Cut the filler words", fillers_per_min: "Cut the filler words", duration_s: "Get to the point faster",
-  speaking_rate_wpm: "Find a steady pace", long_pause_count: "Smooth out the long pauses", pause_count: "Smooth out the pauses",
-  lookaway: "Come back to the camera", gaze_on_camera: "Hold eye contact longer", score_mean: "Raise your content score",
-};
-const STAR = ["Situation: one sentence of context", "Task: what you were responsible for", "Action: what you did, in the first person", "Result: what changed, with a number if you have one"];
-const TIPS = {
-  filler_count: ["Know your first sentence before you start: most fillers come in the opening.", "At transitions (“so”, “and then”) pause instead of filling.", "Silence of a second sounds like thinking, not hesitating."],
-  duration_s: ["Open with the outcome in one sentence.", "Keep only the two or three details that prove it.", "Finish with what changed, then stop."],
-  speaking_rate_wpm: ["Breathe at the end of each sentence.", "Slow down on names and numbers; they set your pace.", "Aim for about two sentences every ten seconds."],
-  long_pause_count: ["Sketch three beats first: situation, what you did, result.", "Lost the thread? Repeat the question's key word and carry on."],
-  lookaway: ["Put a sticky note next to your camera as a target.", "Look away to think if you need to; come back for your main point.", "Keep notes right under the camera so reading doesn't pull your eyes down."],
-  specificity: ["Name the tool, the number and the people involved.", "Swap “we improved it” for “latency fell from 800 ms to 200 ms”."],
-  relevance: ["Repeat the question's key words in your first sentence.", "Pick the story that answers what they asked, not your favourite one."],
-  individual_contribution: ["Say “I” for what you did yourself; save “we” for the team.", "Name one decision you made and why."],
-  evidence: ["Back each claim with a result or a concrete example.", "One number beats three adjectives."],
-  reflection: ["End with what you learned.", "Say what you'd do differently next time."],
-  concision: ["Keep the background to one sentence.", "Stop after the result; don't start a second story."],
-  structure: STAR,
-};
-TIPS.fillers_per_min = TIPS.filler_count; TIPS.pause_count = TIPS.long_pause_count; TIPS.gaze_on_camera = TIPS.lookaway;
-
-function fromFollowup(item, r) {
-  const goal = item.goal && item.goal.metric ? item.goal : null;
-  const kind = String(item.kind || "");
-  let q = questionOf(r);
-  const fq = item.question || item.follow_up_question;
-  if (typeof fq === "string" && fq.trim()) q = { question_id: "", question_text: fq.trim() };
-  else if (fq && fq.question_text) q = { question_id: fq.question_id || "", question_text: fq.question_text };
-  const baseline = num(item.baseline) ?? (item.baseline && num(item.baseline.value));
-  const metric = goal ? metricOf(goal, item.area) : null;
-  const dim = metric && metric.key.startsWith("score:") ? metric.key.slice(6) : null;
-  const tipKey = dim || (metric && metric.key) || "";
-  return {
-    item, metric, dim,
-    kind: fq ? "Follow-up question" : KIND_LABELS[kind] || pretty(kind || "exercise"),
-    title: fq ? "Answer the interviewer's follow-up" : dim ? "Strengthen " + pretty(dim) : (metric && TITLES[metric.key]) || "Work on " + pretty(item.area || kind),
-    text: item.instruction || "",
-    optional: !!item.optional || (!!fq && !goal),
-    goalText: goal ? goalText(goal, item.area) + (baseline !== null && baseline !== goal.target ? " (now " + metric.f(baseline) + ")" : "") : "",
-    goal: goal ? { metric: goal.metric, op: goal.op, target: goal.target, area: item.area, baseline } : null,
-    tips: TIPS[tipKey] || (kind === "content" ? STAR : []),
-    star: kind === "content" && !fq,
-    question: q, followup: fq ? q : null,
-    cta: fq ? "Answer the follow-up" : q ? "Re-answer this question" : "Try it",
-  };
-}
-
 let followupSeq = 0;
 async function loadFollowups(r) {
   const seq = ++followupSeq;
@@ -1120,18 +917,6 @@ async function loadComparison(r, saved) {
     $("cmp-rows").append(tr);
   });
   box.hidden = false;
-}
-function verdict(better, a, b, key) {
-  if (a === null || b === null) return { cls: "na", text: "—" };
-  const d = b - a;
-  const size = key === "gaze_on_camera" ? Math.round(Math.abs(d) * 100) + " pts"
-    : fmt(Math.abs(d), key === "fillers_per_min" || key === "score_mean" ? 1 : 0);
-  const text = (d > 0 ? "↑ " : d < 0 ? "↓ " : "") + size;
-  if (!better || Math.abs(d) < 1e-9) return { cls: "", text: Math.abs(d) < 1e-9 ? "same" : text };
-  let good;
-  if (better === "target") good = Math.abs(b - 140) < Math.abs(a - 140);
-  else good = better === "higher" ? d > 0 : d < 0;
-  return { cls: good ? "better" : "worse", text: text + (good ? " better" : " worse") };
 }
 
 $("re-retry").addEventListener("click", () => { if (lastResult) startRetry(lastResult, { title: "Retry this question", goal: null }); });

@@ -1,1 +1,8 @@
 node_modules
+# only the page is served; keep tests, tooling and docs out of the image
+tests
+package.json
+package-lock.json
+package.json.eslint-additions
+eslint.config.js
+*.md

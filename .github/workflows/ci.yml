@@ -35,6 +35,10 @@ jobs:
           cd src/frontend
           npm install --no-audit --no-fund
           npx eslint . --no-error-on-unmatched-pattern
+      - name: Frontend unit tests (src/frontend/tests, node:test, with coverage)
+        run: |
+          cd src/frontend
+          npm run test:coverage
 
   # ------------------------------------------------- which services changed
   # Pushes to main / milestone4 test everything; other pushes and PRs test only
@@ -187,11 +191,10 @@ jobs:
         run: |
           cd tests
           uv run --with pytest --with httpx pytest system/test_practice_flow.py -m system -v
-      - name: Browser system tests (when the frontend flow tests are available)
+      - name: Browser system tests (Playwright, tests/system/test_user_flows.py)
         run: |
-          # exact command comes from docs/TESTING.md (Elizabeth)
+          # exact command comes from docs/TESTING.md; a missing file fails the build instead of skipping
           cd tests
-          if [ ! -f system/test_user_flows.py ]; then echo "::warning::frontend tests/system/test_user_flows.py not added yet"; exit 0; fi
           uv run --with pytest --with pytest-playwright --with httpx playwright install --with-deps chromium
           uv run --with pytest --with pytest-playwright --with httpx pytest system/test_user_flows.py -m system -v
       - name: Dump container logs on failure
