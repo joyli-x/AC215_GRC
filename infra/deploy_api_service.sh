@@ -13,6 +13,10 @@ AR_REPO="${AR_REPO:-grc}"
 SERVICE="${SERVICE:-api-service}"
 SESSIONS_BUCKET="${SESSIONS_BUCKET:-ac215-grc-sessions}"
 TAG="${TAG:-$(git rev-parse --short HEAD)}"
+# Saved sessions are a SQLite file inside the instance until MS5 picks a managed database
+# (Cloud SQL ~$51/month idle vs Firestore). One instance keeps every request on the same file;
+# the history still resets when the service scales to zero.
+MAX_INSTANCES="${MAX_INSTANCES:-1}"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/$SERVICE:$TAG"
 
 url_of() { gcloud run services describe "$1" --region "$REGION" --project "$PROJECT" --format 'value(status.url)' 2>/dev/null || true; }
@@ -32,7 +36,7 @@ echo "== deploy $SERVICE (mock=${MOCK:-0}; audio=${AUDIO_URL:-keep} visual=${VIS
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
   --service-account "api-service@$PROJECT.iam.gserviceaccount.com" \
   --allow-unauthenticated \
-  --memory 1Gi --cpu 1 --concurrency 10 --min-instances 0 --max-instances 3 \
+  --memory 1Gi --cpu 1 --concurrency 10 --min-instances 0 --max-instances "$MAX_INSTANCES" \
   --timeout 3600 \
   --update-env-vars "$ENV_VARS" \
   --set-secrets "GAZE_USER_HASH_SALT=gaze-user-hash-salt:latest" \
