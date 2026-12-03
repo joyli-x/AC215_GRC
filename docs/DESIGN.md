@@ -15,37 +15,84 @@ One page per MS4 design-document item. Sections owned by a teammate say so; deep
 
 ## 1. User interface and primary user flow
 
-**MS2 mock-ups** (screenshots of the working app, one real run; notes in [mockup/README.md](mockup/README.md)):
+The page is served by the `frontend` container at http://localhost:3000 and calls the API under `/api`.
+Screenshots of every screen and state (mock mode): [evidence/ms4/](evidence/ms4/README.md).
 
-| Questions for the role | Results for one answer |
-|---|---|
-| ![Questions](mockup/interview-practice-questions.png) | ![Results](mockup/interview-practice-results.png) |
+| Home: three ways to start | Record | Results |
+|---|---|---|
+| ![Home](evidence/ms4/01_home.png) | ![Record](evidence/ms4/02_record.png) | ![Results](evidence/ms4/05_results.png) |
+| **Follow-up exercise** | **Targeted drill** | **Progress** |
+| ![Follow-up](evidence/ms4/06_followup_exercise_page.png) | ![Drills](evidence/ms4/10_drills.png) | ![Progress](evidence/ms4/12_progress.png) |
 
-Every screen of that run: `mockup/1_questions_input.jpg` → `6_results_face_and_gaze.jpg`.
-
-**MS4 screens.** The page is served by the `frontend` container at http://localhost:3000 and calls the API under `/api`.
+**Screens and how you move between them.** Solid arrows are buttons on the page; every screen except Home
+also has a Back button (dashed). The top bar always reaches Practice (Home), Results, Drills, Progress and Settings.
 
 ```mermaid
-flowchart LR
-    P["<b>Practice</b><br/>paste JD + résumé<br/>pick a question<br/>record or upload"] -->|Submit · ~30 s spinner| R["<b>Results</b><br/>content scores · transcript<br/>speech metrics · eye contact<br/>suggested exercises"]
-    R -->|Retry this question| P
-    R -->|See progress| G["<b>Progress</b><br/>trend per skill<br/>past sessions (reopen)"]
-    G -->|open a session| R
-    G -->|Practice again| P
+flowchart TB
+    H["<b>Home</b><br/>a. match questions to a job (JD + résumé)<br/>b. type a question · c. skip"]
+    RD["<b>Practice round</b> (on Home)<br/>4 questions for the role · progress"]
+    REC["<b>Record</b><br/>question · record in browser or upload<br/>hide video · Analyze"]
+    CAL(["Calibrate popup<br/>consent → withdrawal code"])
+    PROC["Processing<br/>~30 s, cancel"]
+    RES["<b>Results</b><br/>left: content · speech · eye contact<br/>right: next steps · round progress"]
+    FU["<b>Follow-up</b><br/>exercise goal · question + recorder<br/>tips · last time · different question"]
+    DR["<b>Drills</b><br/>model contrast · prompt from the bank<br/>goal · syllabus"]
+    PG["<b>Progress</b><br/>trend per skill · past answers"]
+    ST["<b>Settings</b><br/>re-calibrate · practice memory<br/>history · withdraw consent"]
+
+    H -->|a. start a round| RD
+    RD -->|answer a question| REC
+    H -->|b. or c.| REC
+    REC -.->|Calibrate| CAL
+    ST -.->|Re-calibrate| CAL
+    REC -->|Analyze| PROC
+    PROC --> RES
+    PROC -->|upload failed: answer kept| REC
+    RES -->|next exercise · retry| FU
+    RES -->|next round question| REC
+    RES -->|"or practice it as a drill"| DR
+    RD -->|all answered: follow-up for the weakest area| FU
+    DR -->|record drill answer| FU
+    FU -->|Analyze| PROC
+    RES -->|see progress| PG
+    PG -->|open a past answer| RES
+
+    REC -. back .-> H
+    FU -. back .-> RES
+    FU -. "back (drill)" .-> DR
+    RES -. back .-> H
+    RES -. "back (opened from Progress)" .-> PG
 ```
 
-Primary flow: **pick a question → record → results → retry the weakest area → see the change on Progress.**
+Primary flow: **pick a question → record → results → do the recommended exercise → see the goal check and the
+change on Progress.** A practice round adds: answer all four → follow-up on the weakest one. Drills are the
+same loop for one skill at a time.
+
+What each screen calls:
+
+| Screen | API calls (all under `/api`) |
+|---|---|
+| Home | `GET /companies`, `POST /practice-rounds` (falls back to `POST /questions`), `GET /practice-rounds/{id}`, `GET /learner/memory` |
+| Record | `POST /analyze` (video, question, `client_id`; `parent_session_id` for a retry; `practice_id`, `question_id`, `attempt_id` in a round); calibrate: `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration` |
+| Results | `POST /sessions/{id}/followups` (falls back to the page's own picks), `GET /sessions/{id}` (first vs this attempt), `POST /practice-rounds/{id}/followup` |
+| Drills | `POST /questions` (drill prompts from the bank, matched by competency) |
+| Progress | `GET /progress`, `GET /sessions`, `GET /sessions/{id}` |
+| Settings | `DELETE /sessions`, `POST /consent/withdraw`, `GET` / `DELETE /learner/memory` |
 
 Required states on every screen:
 
 | State | What the user sees |
 |---|---|
-| Loading | spinner with text ("Finding questions…", "Analyzing your answer…"); buttons disabled |
+| Loading | spinner with text ("Picking questions for your role…", "Analyzing your answer…"); buttons disabled |
 | Partial result | "Eye-contact feedback unavailable for this answer" (one service down; `status: "partial"`) |
 | No face | "We couldn't see your face" rather than "0% eye contact" |
 | No speech | "We didn't hear an answer" (`grading.reason = "no_speech"`) |
-| Errors | can't reach the server · unsupported file (422) · both analyses failed (502) · grading unavailable without a GCP key |
-| Empty | no questions yet · no upload yet · no question matched · no saved sessions yet (Progress) |
+| Errors | can't reach the server · unsupported file (422) · both analyses failed (502) · upload failed, with the recording kept and "Try the upload again" · grading unavailable |
+| Not counted | "This answer didn't count toward your practice round" (`practice.memory_updated: false`) |
+| Fallbacks | rounds unavailable → untracked questions, labelled · follow-ups endpoint down → the page's own exercises · no JD/résumé → drill prompts written by us, labelled |
+| Empty | no questions yet · no answer yet · no saved sessions yet (Progress) · nothing to fix in this answer |
+
+MS2 mock-ups for comparison: [mockup/README.md](mockup/README.md).
 
 ## 2. Solution architecture
 
@@ -154,6 +201,59 @@ sequenceDiagram
     FE->>API: GET /api/progress
     API->>DB: this user's rows, oldest first
     API-->>FE: series + first/latest/change per metric
+```
+
+- **Practice round → follow-up** (tracked; learner memory behind an HttpOnly cookie):
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as frontend
+    participant API as api-service
+    participant R as interview-rag
+    participant LM as learner memory (JSON)
+    U->>FE: Paste JD + résumé, "Start a practice round"
+    FE->>API: POST /api/practice-rounds (+ revision if memory exists)
+    API->>R: POST /v1/questions/select (exclude questions already asked)
+    R-->>API: 4 questions + candidate profile
+    API->>LM: save round + profile
+    API-->>FE: practice_id, questions (Set-Cookie grc_learner)
+    loop each of the 4 questions
+        U->>FE: Record, Analyze
+        FE->>API: POST /api/analyze (video, practice_id, question_id, attempt_id, client_id)
+        API->>LM: reserve attempt_id (same id on "try again" → not counted twice)
+        API->>R: grade
+        API->>LM: record scores
+        API-->>FE: result + practice {progress, memory_updated}
+        FE->>FE: mark the question answered (localStorage grc_round)
+    end
+    U->>FE: "Get my follow-up question"
+    FE->>API: POST /api/practice-rounds/{id}/followup
+    API->>R: POST /v1/questions/similar (weakest answer, lowest dimension)
+    API-->>FE: question + exercise {goal: content.scores.<dim> ≥ baseline + 1}
+    U->>FE: Answer it on the Follow-up page
+    FE->>API: POST /api/analyze (practice_id, follow-up question_id, attempt_id)
+    API-->>FE: result + practice.comparison → goal check on Results
+```
+
+- **Targeted drill** (prompts from the question bank; progress per drill stays in the browser):
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as frontend
+    participant API as api-service
+    participant R as interview-rag
+    U->>FE: Drills → "Get questions for your role from the bank"
+    FE->>API: POST /api/questions (JD + résumé from Home or memory, num_questions 6)
+    API->>R: POST /v1/questions/select
+    R-->>API: 6 bank questions with competencies + source_url
+    API-->>FE: questions
+    FE->>FE: each drill takes the questions whose competencies fit it (pool in localStorage)
+    U->>FE: Record drill answer (Follow-up page)
+    FE->>API: POST /api/analyze (video, bank question_id + text, client_id)
+    API-->>FE: result (graded against that question)
+    FE->>FE: check the drill's goal, mark it tried or met (localStorage grc_drills)
 ```
 
 ## 6. API contract summary

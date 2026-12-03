@@ -343,6 +343,7 @@ def test_home_cards_open_one_at_a_time(app: Page):
     app.click("#opt-jd-toggle")
     expect(app.locator("#opt-jd-body")).to_be_visible()
     expect(app.locator("#opt-jd-toggle")).to_have_attribute("aria-expanded", "true")
+    shot(app, "0a_home")
     app.click("#opt-own-toggle")
     expect(app.locator("#opt-own-body")).to_be_visible()
     expect(app.locator("#opt-jd-body")).to_be_hidden()
@@ -425,6 +426,7 @@ def test_record_in_browser_with_the_video_hidden(app: Page):
     expect(app.locator("#cam-hidden-note")).to_be_visible()
     expect(app.locator("#cam-hide")).to_have_text("Show video")
     expect(app.locator("#preview")).to_be_hidden()          # covered, but the stream keeps running
+    shot(app, "13_video_hidden")
     app.click("#rec-start")
     expect(app.locator("#rec-badge")).to_be_visible()
     app.wait_for_timeout(2500)

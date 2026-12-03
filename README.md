@@ -42,13 +42,13 @@ For a fast demo without the speech and face models, add the CI overrides: `docke
 | MS4 requirement | What we built | Where |
 |---|---|---|
 | App design | Design document: screens and user flow, solution and technical architecture, data flow, sequence diagrams, API contract, code organization | [`docs/DESIGN.md`](docs/DESIGN.md) |
-| Frontend | Its own nginx container on :3000, forwarding `/api` to api-service; three screens with loading, error and empty states | `src/frontend/` |
+| Frontend | Its own nginx container on :3000, forwarding `/api` to api-service. Screens: Home (three ways to start, practice rounds), Record (record in the browser or upload, eye-contact calibration), Results, Follow-up exercise, Targeted drills, Progress, Settings; loading, error, empty and partial-result states; Back buttons on every screen | `src/frontend/`, screens and flow in [`docs/DESIGN.md`](docs/DESIGN.md#1-user-interface-and-primary-user-flow) |
 | Saved sessions and progress | One row per answer in Postgres (scores, words/min, fillers/min, pauses, eye contact, retry parent), keyed by a salted hash of an anonymous browser id; `GET /sessions`, `GET /sessions/{id}`, `GET /progress`. Tables are created on start | `src/api-service/sessions_db.py` |
 | Follow-up exercises | Practice rounds with persistent learner memory and a follow-up on the weakest answer (content); delivery goals checked against your own first attempt | [`docs/LLM_RAG_MS4.md`](docs/LLM_RAG_MS4.md) |
 | Privacy fix from MS3 Q&A | Consent returns a withdrawal code, so consent can be withdrawn without the page | `src/api-service/README.md` |
 | CI | GitHub Actions on every push and PR: ruff + ESLint, per-service pytest with coverage (fails under 50%), every image builds, compose system tests in mock mode | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`docs/DESIGN_CI_and_sequence.md`](docs/DESIGN_CI_and_sequence.md) |
 | Automated tests | Unit tests per service, integration tests over HTTP against the running containers (incl. Postgres), system tests of whole user flows | [`docs/TESTING.md`](docs/TESTING.md) |
-| Demo | Screenshots / recording of the frontend calling the API end to end | `docs/evidence/ms4/` |
+| Demo | Screenshots of every screen and state, captured by the browser system tests (mock mode) | [`docs/evidence/ms4/`](docs/evidence/ms4/README.md) |
 
 ## Milestone 3: what changed since MS2
 
@@ -64,7 +64,7 @@ For a fast demo without the speech and face models, add the CI overrides: `docke
 
 ### LLM/RAG changes since MS2:
 
-- Added opt-in practice rounds and durable learner memory: grade all four answers, retrieve a sourced similar question for the lowest-scoring answer, and compare the follow-up's target dimension. Backend APIs and frontend handoff: [`docs/LLM_RAG_MS4.md`](docs/LLM_RAG_MS4.md). Existing UI remains on the anonymous flow until the frontend owner connects these endpoints. Testing and course requirements: [`docs/TESTING.md`](docs/TESTING.md).
+- Added opt-in practice rounds and durable learner memory: grade all four answers, retrieve a sourced similar question for the lowest-scoring answer, and compare the follow-up's target dimension. Backend APIs and frontend handoff: [`docs/LLM_RAG_MS4.md`](docs/LLM_RAG_MS4.md). The frontend uses them: Home starts a round, every round answer is tracked, and the follow-up opens on the Follow-up page (`src/frontend/README.md`). Testing and course requirements: [`docs/TESTING.md`](docs/TESTING.md).
 
 - Added optional Microsoft, Amazon and Google practice, with 15 questions per company manually mapped to competencies described in official hiring guidance. The default four-question set combines two company questions with two role/résumé-matched questions, excludes previously asked questions and reports insufficient coverage.
 - Added company-aware Gemini feedback, score validation, transcript quote verification, error handling and structured logs.
