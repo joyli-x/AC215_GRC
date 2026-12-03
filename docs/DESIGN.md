@@ -15,7 +15,24 @@ One page per MS4 design-document item. Sections owned by a teammate say so; deep
 
 ## 1. User interface and primary user flow
 
-The page is served by the `frontend` container at http://localhost:3000 and calls the API under `/api`.
+**Earlier wireframes and mock-ups.** MS1 wireframes (dashboard, practice prompt, recording, analysis,
+targeted drills, progress metrics):
+
+![MS1 wireframes, part 1](mockup/mockup1.png)
+![MS1 wireframes, part 2](mockup/mockup2.png)
+![MS1 wireframes, part 3](mockup/mockup3.png)
+
+MS2 mock-ups, screenshots of the working app from one real run (notes in [mockup/README.md](mockup/README.md)):
+
+| Questions for the role | Results for one answer |
+|---|---|
+| ![Questions](mockup/interview-practice-questions.png) | ![Results](mockup/interview-practice-results.png) |
+
+How MS4 follows them: the MS1 screens became Home and Record (prompt and recording), Results (analysis),
+Drills (the MS1 "Targeted Drills" screen: model contrast, drill prompt, syllabus) and Progress (metrics
+and past sessions). The MS2 flow (questions for the role → answer → results) is the practice-round path.
+
+**MS4 screens.** The page is served by the `frontend` container at http://localhost:3000 and calls the API under `/api`.
 Screenshots of every screen and state (mock mode): [evidence/ms4/](evidence/ms4/README.md).
 
 | Home: three ways to start | Record | Results |
@@ -91,8 +108,6 @@ Required states on every screen:
 | Not counted | "This answer didn't count toward your practice round" (`practice.memory_updated: false`) |
 | Fallbacks | rounds unavailable → untracked questions, labelled · follow-ups endpoint down → the page's own exercises · no JD/résumé → drill prompts written by us, labelled |
 | Empty | no questions yet · no answer yet · no saved sessions yet (Progress) · nothing to fix in this answer |
-
-MS2 mock-ups for comparison: [mockup/README.md](mockup/README.md).
 
 ## 2. Solution architecture
 

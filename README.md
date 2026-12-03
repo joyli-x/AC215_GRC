@@ -270,14 +270,22 @@ The JSON each service returns is fixed in `templates/` (schemas and examples). E
 docker compose up -d --build
 ```
 
-Then open **http://localhost:8000**. The pill in the top-right corner shows `API · ok` once audio,
-visual and interview-rag all answer.
+Then open **http://localhost:3000** (the frontend; the API is at http://localhost:8000). The pill in the
+top-right corner shows `API · ok` once audio, visual and interview-rag all answer.
 
-1. **Questions:** paste a job description and résumé, then click *Get questions* (about 50 s). Samples:
-   `src/interview-rag/examples/airbnb_data_scientist_jd.txt` and `resume_jordan_lee.md`.
-2. **Answer:** pick a question, click *Answer this*, upload a video (`.webm`, `.mp4`, `.mov`).
-3. **Results** (about 30 s): your transcript, content scores with strengths and what to improve,
-   speech metrics, and face and gaze.
+1. **Home:** pick how to start. *Match a question to a job* takes a job description and résumé and starts
+   a practice round of four questions (about 50 s). Samples: `src/interview-rag/examples/airbnb_data_scientist_jd.txt`
+   and `resume_jordan_lee.md`. Or type your own question, or skip.
+2. **Record:** record in the browser (webcam and microphone, up to 3 minutes, preview can be hidden) or
+   upload a video (`.webm`, `.mp4`, `.mov`), then *Analyze my answer*. *Calibrate eye contact* is optional.
+3. **Results** (about 30 s): content scores and what to improve, speech metrics, eye contact, and the
+   recommended next steps. Each next step opens a **Follow-up** page with one goal, and the next result
+   checks it.
+4. **Drills** and **Progress** are in the top bar: single-skill drills with questions from the bank, and
+   trends across your saved answers.
+
+Screens and flow: [`docs/DESIGN.md`](docs/DESIGN.md#1-user-interface-and-primary-user-flow); screenshots:
+[`docs/evidence/ms4/`](docs/evidence/ms4/README.md).
 
 Useful commands:
 
@@ -310,7 +318,8 @@ questions → reranked result), with the prompts and raw model responses.
 
 ## App mock-up
 
-The working app at `http://localhost:8000`:
+The MS2 app (still served by api-service at `http://localhost:8000`; the MS4 frontend is at
+`http://localhost:3000`, screenshots in [`docs/evidence/ms4/`](docs/evidence/ms4/README.md)):
 
 | 1 · Questions picked for the role | 2 · Results for one answer |
 |---|---|
