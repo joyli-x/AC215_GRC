@@ -30,6 +30,8 @@ camera.
 | `15_state_partial_result.png` | Results | Visual service down: "Eye-contact feedback unavailable", the rest still shown |
 | `16_state_upload_failed.png` | Record | Upload failed: the recording is kept, "Try the upload again" |
 | `17_state_progress_empty.png` | Progress | Empty state for a new browser |
+| `18_ci_green_run.png` | GitHub Actions | CI run #25 on `main` (commit 0f201f3): lint, build, unit tests with coverage per service, integration and browser system tests, all green |
+| `18_ci_green_run.png` | GitHub Actions | CI run #25 on `main` (commit 0f201f3): lint, build, unit tests with coverage per service, integration and browser system tests, all green |
 
 Not shown here: a run against the real services (audio, visual, interview-rag). The MS3 cloud run of one
 answer end to end is in `../ms3/cloud_full_analyze.json`.

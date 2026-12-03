@@ -59,7 +59,19 @@ def shot(page: Page, name: str):
     page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
 
 
+def no_rounds(page: Page):
+    """Turn practice rounds off, so Home lists untracked questions (POST /questions). Whether rounds work
+    depends on the stack: CI runs the real api-service against the mocked question bank, so they do;
+    api-service with MOCK=1 answers 502. Tests about other flows shouldn't depend on that."""
+    def handle(route):
+        if route.request.method == "POST":
+            return route.fulfill(status=503, json={"detail": "practice rounds turned off for this test"})
+        return route.fallback()
+    page.route("**/api/practice-rounds", handle)
+
+
 def choose_first_question(page: Page):
+    no_rounds(page)
     page.click("#opt-jd-toggle")                     # Home: the "match a question to a job" card opens
     page.fill("#jd", JD)
     page.fill("#cv", CV)
@@ -572,7 +584,7 @@ def test_practice_round_four_answers_then_follow_up(app: Page, clip: Path):
 
 
 def test_round_falls_back_to_untracked_questions(app: Page):
-    """Mock mode has no RAG, so POST /practice-rounds fails and the page uses POST /questions."""
+    """When POST /practice-rounds fails (here: turned off), the page uses POST /questions and says so."""
     choose_first_question(app)
     expect(app.locator("#round-panel")).to_be_hidden()
     app.click("#q-change")
@@ -648,3 +660,30 @@ def test_drill_prompts_come_from_the_question_bank(app: Page, clip: Path):
     upload_and_analyze(app, clip)
     assert sent[-1] == "bank_learn"              # graded against the bank question
     expect(app.locator("#re-q")).to_have_text("Describe a time you had to learn something new quickly.")
+
+
+def test_real_practice_round_when_the_api_supports_it(app: Page, clip: Path):
+    """No stubs: a round from the running api-service and question bank (mocked RAG in CI), one tracked
+    answer, then the round's progress on Results. Skipped where rounds are unavailable (MOCK=1 api-service)."""
+    app.click("#opt-jd-toggle")
+    app.fill("#jd", JD)
+    app.fill("#cv", CV)
+    app.click("#q-go")
+    expect(app.locator("#round-panel:visible, #q-list .qitem").first).to_be_visible(timeout=60_000)
+    if app.locator("#round-panel").is_hidden():
+        pytest.skip("practice rounds unavailable on this stack (api-service MOCK=1)")
+    expect(app.locator("#round-count")).to_have_text(re.compile(r"0 of \d answered"))
+    total = int(re.search(r"of (\d)", app.locator("#round-count").inner_text()).group(1))
+    first = app.locator("#round-list li").first
+    text = first.locator(".stack span").first.inner_text()
+    first.get_by_role("button", name="Answer").click()
+    expect(app.locator("#q-chosen-label")).to_have_text(f"Practice round · question 1 of {total}")
+    expect(app.locator("#q-chosen-text")).to_have_text(text)
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-q")).to_have_text(text)
+    # counted toward the round, or the page says clearly why not
+    counted = app.locator("#re-round-count", has_text=f"1 of {total}")
+    expect(counted.or_(app.locator("#re-notices", has_text="didn't count toward your practice round"))).to_be_visible()
+    if counted.is_visible():
+        app.click("nav button[data-view=practice]")
+        expect(app.locator("#round-count")).to_have_text(f"1 of {total} answered")
