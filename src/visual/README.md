@@ -109,7 +109,7 @@ Edit `config.py`: `fps`, `window_s`, `model_path`, `out_root`, `min_face_frac`. 
 
 ## Things to consider as we develop
 
-- **Does this work for people of varying skintones?** Brightness/contrast related indicators may need to change.
+- **Does this work for people of varying skintones?** The "too dark" rule is judged from the eye whites for this reason. The lighting thresholds (too dark, too bright, backlit, side light) were calibrated on the team's clips in Dec 2026, see `docs/lighting_calibration.md`. Low contrast, haze and colour cast are still uncalibrated, and the clip set needs more skin tones.
 - **What if there are people with vision impairment like lazy eye, which impacts their ability to hold a gaze under our calculations?:** Need to check this against some videos, but may need eye gaze to be optional.
 - **Expressions and Smiling** needs more tuning.
 - **The subjectivity of body language:** Is a problem.

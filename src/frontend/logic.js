@@ -164,6 +164,15 @@ export function goalText(goal, area) {
   const target = Array.isArray(goal.target) ? metric.f(goal.target[0]) + "–" + metric.f(goal.target[1]) : metric.f(num(goal.target));
   return metric.label + " " + op[0] + " " + target;
 }
+// The three skills, each with one colour on every screen: content (what you said), speech (how you
+// said it), eye (where you looked).
+export function skillOf(kind) {
+  const k = String(kind || "").toLowerCase();
+  if (["content", "score", "follow-up"].some((s) => k.startsWith(s))) return "content";
+  if (["eye", "gaze", "face", "lookaway", "presence"].some((s) => k.startsWith(s))) return "eye";
+  if (["delivery", "speech", "filler", "speaking", "pause", "long_pause", "duration", "pace", "length"].some((s) => k.startsWith(s))) return "speech";
+  return "";
+}
 export const KIND_LABELS = { content: "Content", delivery: "Delivery", eye_contact: "Eye contact", eye: "Eye contact", gaze: "Eye contact" };
 export const TITLES = {
   filler_count: "Cut the filler words", fillers_per_min: "Cut the filler words", duration_s: "Get to the point faster",
@@ -224,4 +233,30 @@ export function verdict(better, a, b, key) {
   if (better === "target") good = Math.abs(b - 140) < Math.abs(a - 140);
   else good = better === "higher" ? d > 0 : d < 0;
   return { cls: good ? "better" : "worse", text: text + (good ? " better" : " worse") };
+}
+
+// Video quality flags from the visual service (src/visual/scripts/recompile.py, aggregate.py) → what it
+// means and how to fix it next time. share = fraction of 2 s windows with the flag (null if unknown).
+export const QUALITY_TIPS = {
+  overexposed: ["Too bright", "Parts of your face are washed out. Move back from the light, or turn it down."],
+  backlit: ["Bright light behind you", "The camera darkens your face to cope with a window or lamp behind you. Face the light, or close the blind."],
+  underexposed: ["Too dark", "Your face is in shadow. Put a lamp or a window in front of you, not behind or above."],
+  uneven_lighting: ["Light from one side", "Half your face is in shadow. Add light on the darker side, or face the window."],
+  low_contrast: ["Flat, low-contrast picture", "Wipe the camera lens, and keep strong light from shining straight into it."],
+  hazy: ["Hazy picture", "Light may be glaring into the lens. Wipe it and move the light out of the camera's view."],
+  face_not_visible: ["Face not visible", "Keep your whole face in the frame, about an arm's length from the camera."],
+  short_video: ["Very short video", "Answer for at least 20 seconds so there is enough to measure."],
+};
+const QUALITY_ORDER = Object.keys(QUALITY_TIPS);
+
+export function qualityTips(videoFlags, windows) {
+  const W = windows || [];
+  const share = (f) => (W.length ? W.filter((w) => (w.quality_flags || []).includes(f)).length / W.length : null);
+  return (videoFlags || [])
+    .filter((f) => f !== "ok" && f !== "partial_window")
+    .sort((a, b) => (QUALITY_ORDER.indexOf(a) + 1 || 99) - (QUALITY_ORDER.indexOf(b) + 1 || 99))
+    .map((f) => {
+      const [label, tip] = QUALITY_TIPS[f] || [pretty(f), ""];
+      return { flag: f, label, tip, share: f === "short_video" ? null : share(f) };
+    });
 }

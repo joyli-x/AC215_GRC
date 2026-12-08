@@ -49,6 +49,10 @@ def browser_type_launch_args(browser_type_launch_args):
 @pytest.fixture
 def app(page: Page) -> Page:
     page.set_default_timeout(30_000)
+    # The live eye-contact hint loads MediaPipe from public CDNs. Block them so every test sees the same
+    # thing whether or not CI has internet: the hint says it couldn't load and recording carries on.
+    for cdn in ("https://cdn.jsdelivr.net/**", "https://storage.googleapis.com/**"):
+        page.route(cdn, lambda route: route.abort("internetdisconnected"))
     page.goto(FRONTEND_URL + "/")
     expect(page.locator("#view-practice")).to_be_visible()
     return page
@@ -318,6 +322,31 @@ def test_partial_result_names_what_is_missing(app: Page, clip: Path):
     shot(app, "7_partial")
 
 
+def test_lighting_problems_come_with_a_fix(app: Page, clip: Path):
+    """Video quality flags from the visual service show as plain advice, with how much of the video they hit."""
+    def dark_and_backlit(r):
+        W = r["visual"]["windows"]
+        for i, w in enumerate(W):
+            w["quality_flags"] = ["underexposed", "backlit"] if i % 2 == 0 else ["ok"]
+        r["visual"]["quality_flags"] = ["backlit", "underexposed"]
+    _serve_result(app, dark_and_backlit)
+    app.click("#q-skip")
+    upload_and_analyze(app, clip)
+    tips = app.locator("#re-flags .quality-tips li")
+    expect(tips).to_have_count(2)
+    expect(tips.first).to_contain_text("Bright light behind you")
+    expect(tips.first).to_contain_text("of the video")
+    expect(tips.first).to_contain_text("Face the light")
+    expect(tips.nth(1)).to_contain_text("Too dark")
+    shot(app, "17_lighting_tips")
+
+
+def test_start_practicing_opens_the_job_card(app: Page):
+    app.click("#hero-start")
+    expect(app.locator("#opt-jd-body")).to_be_visible()
+    expect(app.locator("#jd")).to_be_focused()
+
+
 def test_consent_withdraw_code_in_settings(app: Page):
     # give consent the way a calibration does (the calibration itself needs a camera)
     client_id = app.evaluate("localStorage.getItem('grc_client_id')")
@@ -449,6 +478,68 @@ def test_record_in_browser_with_the_video_hidden(app: Page):
     app.click("#go")
     expect(app.locator("#view-results")).to_be_visible(timeout=ANALYZE_TIMEOUT)
     assert app.evaluate("localStorage.getItem('grc_hide_video')") == "1"
+
+
+def test_live_eye_contact_hint_degrades_and_can_be_turned_off(app: Page):
+    """Without the MediaPipe CDN the hint says so and recording still works; turning it off is remembered."""
+    app.click("#q-skip")
+    expect(app.locator("#gaze-live")).to_be_checked()
+    app.click("#cam-on")
+    expect(app.locator("#gaze-summary")).to_contain_text("couldn't load")
+    expect(app.locator("#gaze-ring")).to_be_hidden()
+    app.click("#rec-start")
+    expect(app.locator("#rec-badge")).to_be_visible()
+    app.wait_for_timeout(1500)
+    app.click("#rec-stop")
+    expect(app.locator("#go")).to_be_enabled()
+    app.uncheck("#gaze-live")
+    expect(app.locator("#gaze-summary")).to_be_hidden()
+    assert app.evaluate("localStorage.getItem('grc_live_gaze')") == "0"
+    app.reload()
+    app.click("#q-skip")
+    expect(app.locator("#gaze-live")).not_to_be_checked()
+
+
+def test_processing_shows_the_analysis_steps(app: Page, clip: Path):
+    """While /analyze runs, the page lists the steps (upload first, speech and eye contact side by side);
+    then the results. Playwright's interception sends no upload-progress events, so the upload stays active."""
+    held = []
+    app.route("**/api/analyze", lambda route: held.append(route))
+    app.click("#q-skip")
+    app.click("#tab-upload")
+    app.set_input_files("#file", str(clip))
+    app.click("#go")
+    steps = app.locator("#pc-steps")
+    expect(steps).to_be_visible()
+    expect(steps.locator('[data-step="upload"]')).to_have_attribute("data-state", "active")
+    expect(steps.locator('[data-step="speech"]')).to_have_attribute("data-state", "waiting")
+    expect(steps.locator('[data-step="face"]')).to_have_attribute("data-state", "waiting")
+    expect(steps.locator('[data-step="grade"]')).to_have_attribute("data-state", "skipped")   # no question chosen
+    expect(steps.locator('[data-step="grade"] .pstep-sub')).to_contain_text("no question")
+    expect(app.locator("#elapsed")).not_to_be_empty()
+    expect(app.locator("#pc-tip")).not_to_be_empty()
+    shot(app, "15_processing_steps")
+    assert held, "the analyze request should be waiting"
+    held[0].continue_()
+    expect(app.locator("#view-results")).to_be_visible(timeout=ANALYZE_TIMEOUT)
+
+
+def test_theme_toggle_is_remembered(app: Page):
+    html = app.locator("html")
+    start = app.evaluate("document.documentElement.dataset.theme || 'light'")
+    app.click("#theme-toggle")
+    other = "light" if start == "dark" else "dark"
+    expect(html).to_have_attribute("data-theme", other)
+    app.reload()
+    expect(html).to_have_attribute("data-theme", other)
+    if other == "dark":
+        shot(app, "16_home_dark")
+
+
+def test_hero_sample_opens_a_sample_result(app: Page):
+    expect(app.locator("#pr-h")).to_contain_text("honest feedback")
+    app.click("#hero-sample")
+    expect(app.locator("#view-results")).to_be_visible()
 
 
 def test_targeted_drill_from_the_nav(app: Page, clip: Path):
