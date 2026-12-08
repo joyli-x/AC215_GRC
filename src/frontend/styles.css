@@ -1,6 +1,6 @@
 :root {
   --paper: #F3F2EE; --surface: #FFFFFF; --ink: #1B1F2A; --mid: #5B6270;
-  --line: #B9BDC6; --line-strong: var(--line-strong); --fill: #E4E5E8; --edge: #1B1F2A;
+  --line: #B9BDC6; --line-strong: #8A909C; --fill: #E4E5E8; --edge: #1B1F2A;
   --accent: #2F54D6; --accent-hover: #2647BD; --accent-soft: #E9EDFB; --on-accent: #FFFFFF; --on-ink: #FFFFFF;
   --danger: #B3261E; --danger-soft: #FDF1F0; --good: #1E7A46; --good-soft: #EAF5EE;
   --warn: #8A5A00; --warn-soft: #FDF6E7; --mark: #FFE08A;
@@ -531,3 +531,21 @@ body { transition: background-color .2s, color .2s; }
 @keyframes goal-pop { from { transform: scale(.4); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .goal-hero.celebrate .goal-badge { animation: none; } .goal-burst { display: none; } }
 .think-opt { min-height: 32px; padding: 0 8px; font-size: 14px; color: inherit; }
+
+/* ---------- Pace over time and hedging (Speech card) ---------- */
+.pace-chart { position: relative; max-width: 680px; }
+.pace-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.pace-band { fill: var(--c-speech-soft); }
+.pace-band-label { fill: var(--mid); font-size: 11px; }
+.pace-grid { stroke: var(--line); stroke-width: 1; }
+.pace-axis { stroke: var(--line-strong); stroke-width: 1; }
+.pace-tick { fill: var(--mid); font-size: 11px; font-family: var(--mono, ui-monospace, monospace); }
+.pace-line { fill: none; stroke: var(--c-speech); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.pace-dot { fill: var(--c-speech); stroke: var(--surface); stroke-width: 2; transition: r .15s; }
+.pace-dot.on { r: 6.5; }
+.pace-hit { fill: transparent; cursor: default; outline: none; }
+.pace-hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
+.pace-tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--surface); white-space: nowrap; pointer-events: none; }
+mark.hedge { background: var(--c-content-soft); color: inherit; border-bottom: 2px solid var(--c-content); }
+.tr-key { margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .pace-dot { transition: none; } }

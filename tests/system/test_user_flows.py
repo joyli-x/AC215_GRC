@@ -899,3 +899,32 @@ def test_goal_met_shows_the_change_and_celebrates(app: Page, clip: Path):
     expect(app.locator("#goal-burst i")).to_have_count(18)
     shot(app, "16_goal_met")
 
+
+def test_pace_over_time_and_hedging_words(app: Page, clip: Path):
+    """The Speech card charts words per minute over the answer and lists hedging words; the transcript marks
+    fillers and hedges. The mocked answer gets one known hedge ("kind of") so the check doesn't depend on it."""
+    def analyze(route):
+        r = route.fetch()
+        body = r.json()
+        words = body["audio"]["words"]
+        words[5:5] = [{"word": "kind", "start": words[5]["start"], "end": words[5]["start"] + 0.1},
+                      {"word": "of", "start": words[5]["start"] + 0.1, "end": words[5]["start"] + 0.2}]
+        route.fulfill(response=r, json=body)
+    app.route("**/api/analyze", analyze)
+    app.click("#q-skip")
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-pace")).to_be_visible()
+    expect(app.locator("#pace-sum")).to_contain_text("words per minute")
+    dots = app.locator("#pace-chart .pace-dot")
+    assert dots.count() >= 2
+    expect(app.locator("#pace-rows tr")).to_have_count(dots.count())
+    app.locator("#pace-chart .pace-hit").first.hover()
+    expect(app.locator("#pace-chart .pace-tip")).to_contain_text("wpm")
+    expect(app.locator("#re-hedges")).to_be_visible()
+    expect(app.locator("#hedge-text")).to_contain_text("“kind of”")
+    app.locator("#re-speech").locator("xpath=..").locator("summary", has_text="Transcript").click()
+    expect(app.locator("#re-transcript mark.hedge").first).to_have_text("kind")
+    expect(app.locator("#re-transcript mark:not(.hedge)").first).to_be_visible()
+    app.locator("#re-pace").scroll_into_view_if_needed()
+    shot(app, "17_pace_and_hedges")
+

@@ -70,6 +70,12 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's
   `recommended_follow_up`). It is still a retry; its result checks the goal against the new answer and shows a
   first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`).
+  **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
+  band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
+  `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking
+  rate tile (`paceSeries`, `paceSummary` in `logic.js`; hover or focus a point for its value, "As a table" lists
+  them). *Hedging words* ("I think", "kind of", "maybe", …; `findHedges`) are listed and marked in the
+  transcript next to the fillers; it's a word list, so the page calls it worth noticing, not a score.
   **Try a different question** (Results header): goes straight to Record with a question you haven't answered in
   this tab: the rest of Home's list, else a new one for the role (`POST /questions` with Home's JD + résumé), else
   the grader's `recommended_follow_up`; with none of those it opens Home's "Type a question". Hidden for practice-round

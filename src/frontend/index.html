@@ -531,8 +531,19 @@
       <div class="tile"><span class="muted">Fillers</span><span class="v" id="t-fill">–</span><span class="small muted" id="t-fill-note">um, uh, like…</span></div>
       <div class="tile"><span class="muted">Pauses</span><span class="v" id="t-pause">–</span><span class="small muted">long pauses in brackets</span></div>
     </div>
+    <div class="pace stack" id="re-pace" style="gap:8px" hidden>
+      <div class="row" style="justify-content:space-between"><strong class="small">Pace over time</strong><span class="mono small muted" id="pace-unit">words per minute · 10-second stretches</span></div>
+      <p class="small" id="pace-sum"></p>
+      <div class="pace-chart" id="pace-chart"></div>
+      <details class="more small"><summary>As a table</summary><div class="scroll" style="margin-top:8px"><table class="compact"><thead><tr><th scope="col">Stretch</th><th scope="col">Words per minute</th></tr></thead><tbody id="pace-rows"></tbody></table></div></details>
+    </div>
+    <div class="hedges stack" id="re-hedges" style="gap:4px" hidden>
+      <strong class="small">Hedging words <span class="muted" style="font-weight:400">· worth noticing, not scored</span></strong>
+      <span class="small" id="hedge-text"></span>
+    </div>
     <details class="more">
       <summary>Transcript</summary>
+      <p class="small muted tr-key" id="tr-key" hidden><mark>filler</mark> <mark class="hedge">hedging</mark></p>
       <p id="re-transcript" class="mono small" style="margin-top:12px"></p>
     </details>
   </section>

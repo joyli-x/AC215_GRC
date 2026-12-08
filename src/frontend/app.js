@@ -2,6 +2,7 @@
 // Talks only to api-service, through nginx at /api (see nginx.conf and docs/DESIGN.md §6).
 import {
   num, mean, median, fmt, pct, pretty, qualityTips, prepPhase, thinkSeconds, reviewMoments,
+  PACE, paceSeries, paceSummary, findHedges, hedgeCounts,
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf,
@@ -1121,6 +1122,9 @@ function renderResults(r) {
     $("t-fill").parentElement.classList.toggle("flagged", (m.filler_count ?? 0) >= 3);
     $("re-transcript").textContent = a.transcript && a.transcript.trim() ? "“" + a.transcript.trim() + "”" : "We didn't hear any words in this recording.";
   }
+  renderPace(noAudio ? [] : paceSeries(a.words, { pauses: mm.pauses, mode: mm.rate_mode }));
+  $("pace-unit").textContent = "words per minute · 10-second stretches" + (mm.rate_mode === "articulation" ? " · pauses not counted" : "");
+  renderHedges(noAudio ? null : a);
 
   // eye contact
   const W = (v && v.windows) || [];
@@ -1137,6 +1141,76 @@ function renderResults(r) {
   if (v && visible.length) renderFace(v, W, visible);
   renderReview(r);
   renderExercises(r);
+}
+
+/* ----- Pace over time and hedging words (Speech card) ----- */
+function renderPace(series) {
+  $("re-pace").hidden = !series.length;
+  const box = $("pace-chart"); box.replaceChildren();
+  $("pace-rows").replaceChildren();
+  if (!series.length) return;
+  $("pace-sum").textContent = paceSummary(series);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  const Wd = 640, Ht = 190, L = 40, R = 12, T = 12, B = 26;
+  const top = Math.max(200, Math.ceil(Math.max(...series.map((p) => p.wpm)) / 40) * 40);
+  const x0 = series[0].start, x1 = series[series.length - 1].end;
+  const X = (t) => L + ((t - x0) / Math.max(1e-6, x1 - x0)) * (Wd - L - R);
+  const Y = (v) => T + (1 - v / top) * (Ht - T - B);
+  const chart = svg("svg", { viewBox: `0 0 ${Wd} ${Ht}`, class: "pace-svg", role: "img",
+    "aria-label": "Pace over time. " + paceSummary(series) + " Easy to follow: " + PACE.band[0] + " to " + PACE.band[1] + " words per minute." });
+  // easy-to-follow band, then a recessive grid
+  chart.append(svg("rect", { x: L, y: Y(PACE.band[1]), width: Wd - L - R, height: Y(PACE.band[0]) - Y(PACE.band[1]), class: "pace-band" }));
+  const bandLabel = svg("text", { x: Wd - R - 6, y: Y(PACE.band[1]) + 14, "text-anchor": "end", class: "pace-band-label" });
+  bandLabel.textContent = "easy to follow";
+  chart.append(bandLabel);
+  for (let v = 0; v <= top; v += 40) {
+    chart.append(svg("line", { x1: L, x2: Wd - R, y1: Y(v), y2: Y(v), class: v === 0 ? "pace-axis" : "pace-grid" }));
+    const lab = svg("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end", class: "pace-tick" }); lab.textContent = String(v); chart.append(lab);
+  }
+  [x0, (x0 + x1) / 2, x1].forEach((t, i) => {
+    const lab = svg("text", { x: X(t), y: Ht - 6, "text-anchor": ["start", "middle", "end"][i], class: "pace-tick" });
+    lab.textContent = clock(t); chart.append(lab);
+  });
+  chart.append(svg("path", { d: series.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.wpm).toFixed(1)).join(" "), class: "pace-line" }));
+  const tip = el("div", "pace-tip small mono"); tip.hidden = true;
+  series.forEach((p) => {
+    const label = clock(p.start) + "–" + clock(p.end) + " · " + Math.round(p.wpm) + " wpm";
+    const dot = svg("circle", { cx: X(p.t), cy: Y(p.wpm), r: 4.5, class: "pace-dot" });
+    const hit = svg("circle", { cx: X(p.t), cy: Y(p.wpm), r: 14, class: "pace-hit", tabindex: "0", "aria-label": label });
+    const showTip = () => {
+      tip.textContent = label; tip.hidden = false;
+      tip.style.left = (100 * X(p.t) / Wd) + "%"; tip.style.top = (100 * Y(p.wpm) / Ht) + "%";
+      dot.classList.add("on");
+    };
+    const hideTip = () => { tip.hidden = true; dot.classList.remove("on"); };
+    hit.addEventListener("mouseenter", showTip); hit.addEventListener("focus", showTip);
+    hit.addEventListener("mouseleave", hideTip); hit.addEventListener("blur", hideTip);
+    chart.append(dot, hit);
+    const tr = el("tr"); tr.append(el("td", "", clock(p.start) + "–" + clock(p.end)), el("td", "", String(Math.round(p.wpm))));
+    $("pace-rows").append(tr);
+  });
+  box.append(chart, tip);
+}
+
+function renderHedges(a) {
+  const words = (a && a.words) || [];
+  const found = findHedges(words);
+  $("re-hedges").hidden = !words.length;
+  $("hedge-text").textContent = !found.length ? "None found. Your claims sound sure of themselves."
+    : hedgeCounts(found).map((h) => "“" + h.phrase + "”" + (h.n > 1 ? " ×" + h.n : "")).join(", ") +
+      ". These can make a point sound unsure; say it plainly when you mean it.";
+  // the transcript with fillers and hedging words marked
+  const fillerStarts = ((a && a.metrics) || {}).filler_words || [];
+  const isFiller = (w) => fillerStarts.some((f) => Math.abs(f.start - w.start) < 0.05);
+  const inHedge = new Set(found.flatMap((h) => Array.from({ length: h.n }, (_, k) => h.i + k)));
+  $("tr-key").hidden = !words.length;
+  if (!words.length) return;
+  const p = $("re-transcript"); p.replaceChildren();
+  words.forEach((w, i) => {
+    p.append(isFiller(w) ? el("mark", "", w.word) : inHedge.has(i) ? el("mark", "hedge", w.word) : document.createTextNode(w.word));
+    p.append(document.createTextNode(" "));
+  });
 }
 
 /* ----- Review your video (optional, Results): the answer's video with clickable moments ----- */
@@ -1194,14 +1268,27 @@ function openReview(open) {
 }
 function seekReview(t) {
   const video = $("rv-video");
+  fixingLength = false;
   if (!video.getAttribute("src") && reviewVideo) video.src = reviewVideo.url;
   video.currentTime = Math.max(0, t - 1);           // a second of lead-in
   video.play().catch(() => {});
 }
 $("rv-toggle").addEventListener("click", () => openReview($("rv-toggle").getAttribute("aria-expanded") !== "true"));
+// Chrome's MediaRecorder writes webm without a length, so the video reports Infinity and its own seek bar can't
+// be dragged. Seeking far past the end once makes the browser find the real length; then go back to the start.
+// (Our moments and strip use the result's length either way.)
+let fixingLength = false;
 $("rv-video").addEventListener("loadedmetadata", () => {
-  const d = $("rv-video").duration;           // MediaRecorder webm often reports Infinity: keep the result's length then
+  const video = $("rv-video"), d = video.duration;
+  if (d === Infinity) { fixingLength = true; video.currentTime = 1e7; return; }
   if (review && Number.isFinite(d) && d > 0 && !review.dur) { review.dur = d; drawReviewMarks(); }
+});
+$("rv-video").addEventListener("durationchange", () => {
+  const video = $("rv-video");
+  if (!fixingLength || !Number.isFinite(video.duration)) return;
+  fixingLength = false;
+  if (video.currentTime > video.duration - 0.05) video.currentTime = 0;
+  if (review && !review.dur && video.duration > 0) { review.dur = video.duration; drawReviewMarks(); }
 });
 $("rv-video").addEventListener("timeupdate", () => {
   if (!review || !review.dur) return;
@@ -1219,6 +1306,7 @@ $("rv-track").addEventListener("click", (e) => {
   const t = review.dur * Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
   const video = $("rv-video");
   if (!video.getAttribute("src") && reviewVideo) video.src = reviewVideo.url;
+  fixingLength = false;
   video.currentTime = t;
 });
 $("rv-track").addEventListener("keydown", (e) => {

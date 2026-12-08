@@ -28,6 +28,7 @@ not deployed behind it. The team's existing mock `api-service` deployment is pre
 | More questions in one sitting | "Try a different question" on Results goes straight to a new question you haven't answered yet | `src/frontend/app.js` |
 | Review your video | Optional on Results: watch the answer back with its look-aways, filler words and long pauses as moments to jump to | `src/frontend/app.js`, `logic.js` (`reviewMoments`) |
 | Goal met | The goal card shows before → after big, with a short burst | `src/frontend/app.js`, `styles.css` |
+| Pace over time, hedging words | Speech card: a chart of words per minute through the answer (same definition as the Speaking rate tile) and the hedging words you used ("I think", "kind of"), marked in the transcript | `src/frontend/logic.js` (`paceSeries`, `findHedges`) |
 | Analysis steps | "Analyzing your answer" shows upload (measured), speech, eye contact and grading (estimated) instead of one spinner | `src/frontend/progress.js` |
 | New look | Logo, landing hero ("Start practicing", "See a sample result"), one colour per skill, dark mode (follows the system, remembered when toggled) | `src/frontend/index.html`, `styles.css` |
 

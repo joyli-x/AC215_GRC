@@ -314,3 +314,67 @@ export function reviewMoments(r) {
   });
   return out.sort((a, b) => a.start - b.start || a.kind.localeCompare(b.kind));
 }
+
+// Pace over time: words per minute in 10-second stretches (every 5 s), from the transcript's word times.
+// Measured from the first word to the last, so a silent start doesn't look slow. A short last stretch (< 6 s)
+// is skipped; fewer than 2 stretches means there's nothing to chart. Same definition as the audio service's
+// speaking_rate_wpm (src/audio/app/stages/s2_timing.py): with rate_mode "articulation" (its default) the pauses
+// inside a stretch don't count as speaking time, with "speech" they do.
+export const PACE = { win_s: 10, step_s: 5, min_s: 6, band: [120, 160], steady: 30, shift: 25 };
+export function paceSeries(words, { pauses = [], mode = "speech" } = {}, P = PACE) {
+  const W = (words || []).filter((w) => num(w.start) !== null);
+  if (W.length < 2) return [];
+  const t0 = W[0].start, t1 = Math.max(...W.map((w) => num(w.end) ?? w.start));
+  const out = [];
+  for (let s = t0; s < t1; s += P.step_s) {
+    const e = Math.min(s + P.win_s, t1), len = e - s;
+    if (len < P.min_s) break;
+    const n = W.filter((w) => w.start >= s && w.start < e).length;
+    const paused = mode === "articulation"
+      ? (pauses || []).reduce((sum, p) => sum + Math.max(0, Math.min(e, num(p.end) ?? 0) - Math.max(s, num(p.start) ?? 0)), 0) : 0;
+    const talk = len - paused;
+    out.push({ start: s, end: e, t: (s + e) / 2, wpm: talk > 1 ? (n * 60) / talk : 0 });
+    if (e >= t1) break;
+  }
+  return out.length >= 2 ? out : [];
+}
+// One sentence about the shape: steady, sped up, slowed down, or varied.
+export function paceSummary(series, P = PACE) {
+  if (!series.length) return "";
+  const v = series.map((p) => p.wpm), lo = Math.round(Math.min(...v)), hi = Math.round(Math.max(...v));
+  if (hi - lo < P.steady) return "Steady pace: " + lo + "–" + hi + " words per minute throughout.";
+  const third = Math.max(1, Math.floor(series.length / 3));
+  const a = mean(v.slice(0, third)), b = mean(v.slice(-third));
+  if (b - a >= P.shift) return "You sped up: about " + Math.round(a) + " words per minute at the start, " + Math.round(b) + " by the end.";
+  if (a - b >= P.shift) return "You slowed down: about " + Math.round(a) + " words per minute at the start, " + Math.round(b) + " by the end.";
+  return "Your pace moved between " + lo + " and " + hi + " words per minute.";
+}
+
+// Hedging: phrases that make a claim sound unsure ("I think", "kind of", "maybe"). A word list, so it's shown
+// as something to notice, not a score. "what kind of problem" (a noun use) doesn't count.
+export const HEDGES = [
+  "i'm not sure", "i don't know", "i feel like", "i think", "i guess", "i suppose", "kind of", "sort of",
+  "maybe", "probably", "hopefully", "somewhat", "a little bit",
+];
+const NOUN_BEFORE = new Set(["what", "which", "that", "this", "the", "a", "an", "any", "some", "every", "one", "same", "my", "our", "their"]);
+const norm = (w) => String(w || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}' ]/gu, "").trim();
+// words: [{word, start}] → [{phrase, start, end, i, n}] where i is the first word's index and n the phrase length.
+export function findHedges(words) {
+  const W = (words || []).map((w) => norm(w.word));
+  const phrases = HEDGES.map((h) => h.split(" ")).sort((a, b) => b.length - a.length);
+  const out = [];
+  for (let i = 0; i < W.length; i++) {
+    const p = phrases.find((ph) => ph.every((x, k) => W[i + k] === x));
+    if (!p) continue;
+    if ((p[0] === "kind" || p[0] === "sort") && NOUN_BEFORE.has(W[i - 1])) continue;
+    out.push({ phrase: p.join(" "), start: num(words[i].start), end: num(words[i + p.length - 1].end), i, n: p.length });
+    i += p.length - 1;
+  }
+  return out;
+}
+// "“I think” ×2, “kind of”" for the summary line.
+export function hedgeCounts(found) {
+  const c = new Map();
+  found.forEach((h) => c.set(h.phrase, (c.get(h.phrase) || 0) + 1));
+  return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([phrase, n]) => ({ phrase, n }));
+}
