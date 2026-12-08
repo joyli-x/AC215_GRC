@@ -1,7 +1,8 @@
 // InterviewLens page: Home → Record → Results (with next steps) → Follow-up (retry) → Progress.
 // Talks only to api-service, through nginx at /api (see nginx.conf and docs/DESIGN.md §6).
 import {
-  num, mean, median, fmt, pct, pretty, qualityTips,
+  num, mean, median, fmt, pct, pretty, qualityTips, prepPhase, thinkSeconds, reviewMoments,
+  PACE, paceSeries, paceSummary, findHedges, hedgeCounts,
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf,
@@ -19,11 +20,14 @@ const MAX_REC_S = 180;
 const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let file = null, fileSource = "", xhr = null, attemptId = "";
+let prep = null;              // {t0, thinkS, timer} during think time / countdown before recording
 let fileSeconds = null;        // the answer's length when known: sizes the progress estimates
 let question = null;           // {question_id, question_text, company_context?} or null: what /analyze sends
 let picked = null;             // the question chosen on the Practice page (a retry borrows `question`)
 let retry = null;              // {parent, question, exercise, when} while preparing a retry
 let lastResult = null, resultGoal = null, resultExercise = null;
+const answeredTexts = new Set(); // questions answered in this tab: "Try a different question" skips them
+let homeQs = [];                 // questions shown on Home or fetched for "Try a different question"
 let current = "practice", previous = "practice";   // for the Back buttons on Progress and Settings
 let resultsFrom = "practice";                       // where Results' Back button goes
 
@@ -82,6 +86,7 @@ function show(name) {
     if (b.dataset.view === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   if (!["record", "retry", "processing"].includes(name) && !isRecording()) cameraOff();
+  if (name !== "results") $("rv-video").pause();
   if (name === "progress") loadProgress();
   if (name === "drills") renderDrills();
   if (name === "settings") showCode();
@@ -169,6 +174,7 @@ $("own-q-go").addEventListener("click", () => {
 
 // Draws the question list under the card (used when a round can't be started).
 function drawQuestionList(qs, notice) {
+  homeQs = qs.slice();
   const list = $("q-list"); list.replaceChildren();
   if (notice) list.append(el("div", "notice info", notice));
   if (!qs.length) list.append(el("div", "placeholder", "No questions matched this role. Try a longer job description, or type your own question instead."));
@@ -559,6 +565,7 @@ async function cameraOn() {
   return true;
 }
 function cameraOff() {
+  cancelPrep();
   liveGazeOff();
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
@@ -682,7 +689,53 @@ function finishRec() {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
   setFile(new File([blob], "answer-" + stamp + ext, { type }), "recorded", seconds);
 }
-$("rec-start").addEventListener("click", startRec);
+// Think time and a 3-2-1 countdown before the recorder starts (logic.js prepPhase). The camera and the
+// live hints are already on, so this is also the time to fix the light. The length is a choice kept for every
+// question (localStorage `grc_think`); "No think time" still keeps the countdown.
+$("think-opt").value = String(thinkSeconds(store.get("grc_think")));
+$("think-opt").addEventListener("change", (e) => store.set("grc_think", String(thinkSeconds(e.target.value))));
+function beginPrep() {
+  if (!stream || prep || isRecording()) return;
+  prep = { t0: performance.now(), thinkS: thinkSeconds(store.get("grc_think")), timer: null };
+  $("prep-q").textContent = question && question.question_text
+    ? "“" + question.question_text + "”" : "No question: answer whatever you'd like to practice.";
+  $("prep").hidden = false;
+  $("rec-start").hidden = true; $("rec-redo").hidden = true;
+  tickPrep();
+  if (prep) prep.timer = setInterval(tickPrep, 200);
+  $("prep-skip").focus();
+}
+function tickPrep() {
+  if (!prep) return;
+  const p = prepPhase((performance.now() - prep.t0) / 1000, prep.thinkS);
+  if (p.phase === "go") { endPrep(); startRec(); return; }
+  const box = $("prep");
+  if (box.dataset.phase !== p.phase || $("prep-num").dataset.left !== String(p.left)) {
+    box.dataset.phase = p.phase;
+    $("prep-num").dataset.left = String(p.left);
+    $("prep-num").textContent = p.phase === "think" ? clock(p.left) : String(p.left);
+    if (p.phase === "count") { const n = $("prep-num"); n.style.animation = "none"; void n.offsetWidth; n.style.animation = ""; }
+    $("prep-label").textContent = p.phase === "think" ? "Think time" : "Recording in";
+    $("prep-skip").hidden = p.phase !== "think";
+    $("prep-q").hidden = p.phase !== "think";
+  }
+}
+function endPrep() {
+  if (!prep) return;
+  clearInterval(prep.timer);
+  prep = null;
+  $("prep").hidden = true; delete $("prep").dataset.phase; delete $("prep-num").dataset.left;
+}
+function cancelPrep() {
+  if (!prep) return;
+  endPrep();
+  $("rec-start").hidden = false;
+  $("rec-redo").hidden = !(file && fileSource === "recorded");
+}
+$("prep-skip").addEventListener("click", () => { if (prep) { prep.t0 = performance.now() - prep.thinkS * 1000; tickPrep(); } });
+$("prep-cancel").addEventListener("click", () => { cancelPrep(); $("rec-start").focus(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && prep) cancelPrep(); });
+$("rec-start").addEventListener("click", beginPrep);
 $("rec-stop").addEventListener("click", stopRec);
 $("rec-redo").addEventListener("click", async () => { resetAnswer(); await cameraOn(); });
 
@@ -845,6 +898,9 @@ function onResult(r) {
     saveDrillResult(retry.drill, goalCheck(resultGoal, r)[0]);
   }
   recordRoundAnswer(r);
+  setReviewVideo(r.session_id, file);     // keep the video for "Review your video" before the form resets
+  const asked = questionOf(r) || question;
+  if (asked && asked.question_text) answeredTexts.add(asked.question_text);
   const from = retry && retry.drill ? "drills" : "practice";
   setRetry(null);
   resetAnswer();
@@ -1021,6 +1077,8 @@ function renderResults(r) {
   const q = questionOf(r);
   $("re-q").hidden = !q; $("re-q").textContent = q ? q.question_text : "";
   $("re-retry").textContent = q ? "Retry this question" : "Record another";
+  $("re-another").hidden = !!r.practice;            // a practice round has its own "Next question"
+  $("re-another-status").textContent = "";
 
   // notices: partial results, nothing heard, not saved
   const notices = $("re-notices"); notices.replaceChildren();
@@ -1064,6 +1122,9 @@ function renderResults(r) {
     $("t-fill").parentElement.classList.toggle("flagged", (m.filler_count ?? 0) >= 3);
     $("re-transcript").textContent = a.transcript && a.transcript.trim() ? "“" + a.transcript.trim() + "”" : "We didn't hear any words in this recording.";
   }
+  renderPace(noAudio ? [] : paceSeries(a.words, { pauses: mm.pauses, mode: mm.rate_mode }));
+  $("pace-unit").textContent = "words per minute · 10-second stretches" + (mm.rate_mode === "articulation" ? " · pauses not counted" : "");
+  renderHedges(noAudio ? null : a);
 
   // eye contact
   const W = (v && v.windows) || [];
@@ -1078,8 +1139,182 @@ function renderResults(r) {
   na.hidden = !!(v && visible.length);
   $("re-face").hidden = !(v && visible.length);
   if (v && visible.length) renderFace(v, W, visible);
+  renderReview(r);
   renderExercises(r);
 }
+
+/* ----- Pace over time and hedging words (Speech card) ----- */
+function renderPace(series) {
+  $("re-pace").hidden = !series.length;
+  const box = $("pace-chart"); box.replaceChildren();
+  $("pace-rows").replaceChildren();
+  if (!series.length) return;
+  $("pace-sum").textContent = paceSummary(series);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  const Wd = 640, Ht = 190, L = 40, R = 12, T = 12, B = 26;
+  const top = Math.max(200, Math.ceil(Math.max(...series.map((p) => p.wpm)) / 40) * 40);
+  const x0 = series[0].start, x1 = series[series.length - 1].end;
+  const X = (t) => L + ((t - x0) / Math.max(1e-6, x1 - x0)) * (Wd - L - R);
+  const Y = (v) => T + (1 - v / top) * (Ht - T - B);
+  const chart = svg("svg", { viewBox: `0 0 ${Wd} ${Ht}`, class: "pace-svg", role: "img",
+    "aria-label": "Pace over time. " + paceSummary(series) + " Easy to follow: " + PACE.band[0] + " to " + PACE.band[1] + " words per minute." });
+  // easy-to-follow band, then a recessive grid
+  chart.append(svg("rect", { x: L, y: Y(PACE.band[1]), width: Wd - L - R, height: Y(PACE.band[0]) - Y(PACE.band[1]), class: "pace-band" }));
+  const bandLabel = svg("text", { x: Wd - R - 6, y: Y(PACE.band[1]) + 14, "text-anchor": "end", class: "pace-band-label" });
+  bandLabel.textContent = "easy to follow";
+  chart.append(bandLabel);
+  for (let v = 0; v <= top; v += 40) {
+    chart.append(svg("line", { x1: L, x2: Wd - R, y1: Y(v), y2: Y(v), class: v === 0 ? "pace-axis" : "pace-grid" }));
+    const lab = svg("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end", class: "pace-tick" }); lab.textContent = String(v); chart.append(lab);
+  }
+  [x0, (x0 + x1) / 2, x1].forEach((t, i) => {
+    const lab = svg("text", { x: X(t), y: Ht - 6, "text-anchor": ["start", "middle", "end"][i], class: "pace-tick" });
+    lab.textContent = clock(t); chart.append(lab);
+  });
+  chart.append(svg("path", { d: series.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.wpm).toFixed(1)).join(" "), class: "pace-line" }));
+  const tip = el("div", "pace-tip small mono"); tip.hidden = true;
+  series.forEach((p) => {
+    const label = clock(p.start) + "–" + clock(p.end) + " · " + Math.round(p.wpm) + " wpm";
+    const dot = svg("circle", { cx: X(p.t), cy: Y(p.wpm), r: 4.5, class: "pace-dot" });
+    const hit = svg("circle", { cx: X(p.t), cy: Y(p.wpm), r: 14, class: "pace-hit", tabindex: "0", "aria-label": label });
+    const showTip = () => {
+      tip.textContent = label; tip.hidden = false;
+      tip.style.left = (100 * X(p.t) / Wd) + "%"; tip.style.top = (100 * Y(p.wpm) / Ht) + "%";
+      dot.classList.add("on");
+    };
+    const hideTip = () => { tip.hidden = true; dot.classList.remove("on"); };
+    hit.addEventListener("mouseenter", showTip); hit.addEventListener("focus", showTip);
+    hit.addEventListener("mouseleave", hideTip); hit.addEventListener("blur", hideTip);
+    chart.append(dot, hit);
+    const tr = el("tr"); tr.append(el("td", "", clock(p.start) + "–" + clock(p.end)), el("td", "", String(Math.round(p.wpm))));
+    $("pace-rows").append(tr);
+  });
+  box.append(chart, tip);
+}
+
+function renderHedges(a) {
+  const words = (a && a.words) || [];
+  const found = findHedges(words);
+  $("re-hedges").hidden = !words.length;
+  $("hedge-text").textContent = !found.length ? "None found. Your claims sound sure of themselves."
+    : hedgeCounts(found).map((h) => "“" + h.phrase + "”" + (h.n > 1 ? " ×" + h.n : "")).join(", ") +
+      ". These can make a point sound unsure; say it plainly when you mean it.";
+  // the transcript with fillers and hedging words marked
+  const fillerStarts = ((a && a.metrics) || {}).filler_words || [];
+  const isFiller = (w) => fillerStarts.some((f) => Math.abs(f.start - w.start) < 0.05);
+  const inHedge = new Set(found.flatMap((h) => Array.from({ length: h.n }, (_, k) => h.i + k)));
+  $("tr-key").hidden = !words.length;
+  if (!words.length) return;
+  const p = $("re-transcript"); p.replaceChildren();
+  words.forEach((w, i) => {
+    p.append(isFiller(w) ? el("mark", "", w.word) : inHedge.has(i) ? el("mark", "hedge", w.word) : document.createTextNode(w.word));
+    p.append(document.createTextNode(" "));
+  });
+}
+
+/* ----- Review your video (optional, Results): the answer's video with clickable moments ----- */
+let reviewVideo = null;   // {sid, url}: the video of the answer just analyzed (only in this tab)
+let review = null;        // {moments, dur} for the result on screen
+function setReviewVideo(sid, f) {
+  if (reviewVideo) URL.revokeObjectURL(reviewVideo.url);
+  reviewVideo = f ? { sid, url: URL.createObjectURL(f) } : null;
+}
+function resultSeconds(r) {
+  const d = num(r.audio && r.audio.duration_s);
+  if (d) return d;
+  const W = (r.visual && r.visual.windows) || [];
+  return W.length ? Math.max(...W.map((w) => num(w.end) || 0)) || null : null;
+}
+function renderReview(r) {
+  const box = $("re-review"), video = $("rv-video");
+  video.pause(); video.removeAttribute("src"); video.load();
+  openReview(false);
+  review = null;
+  box.hidden = !!r.sample || !(reviewVideo && reviewVideo.sid === r.session_id);
+  if (box.hidden) return;
+  review = { moments: reviewMoments(r), dur: resultSeconds(r) };
+  const n = review.moments.length;
+  $("rv-sub").textContent = n ? n + " moment" + (n === 1 ? "" : "s") + " to watch: look-aways, filler words, long pauses. Click one to jump there."
+    : "Nothing stood out: no long look-aways, fillers or long pauses. Watch it back anyway.";
+  const list = $("rv-list"); list.replaceChildren();
+  review.moments.forEach((m, i) => {
+    const li = el("li");
+    const b = el("button", "rv-item " + m.kind);
+    b.type = "button"; b.dataset.i = String(i);
+    b.append(el("span", "mono", clock(m.start)), el("span", "", m.label));
+    b.addEventListener("click", () => seekReview(m.start));
+    li.append(b); list.append(li);
+  });
+  drawReviewMarks();
+}
+function drawReviewMarks() {
+  const marks = $("rv-marks"); marks.replaceChildren();
+  if (!review || !review.dur) return;
+  review.moments.forEach((m) => {
+    const i = el("i", "rv-mark " + m.kind);
+    i.style.left = Math.min(100, 100 * m.start / review.dur) + "%";
+    if (m.kind === "away" || m.kind === "noface") i.style.width = Math.max(0.6, 100 * (m.end - m.start) / review.dur) + "%";
+    i.title = clock(m.start) + " · " + m.label;
+    marks.append(i);
+  });
+}
+function openReview(open) {
+  $("rv-toggle").setAttribute("aria-expanded", String(open));
+  $("re-review").classList.toggle("open", open);
+  $("rv-body").hidden = !open;
+  if (open && reviewVideo && !$("rv-video").getAttribute("src")) $("rv-video").src = reviewVideo.url;
+  if (!open) $("rv-video").pause();
+}
+function seekReview(t) {
+  const video = $("rv-video");
+  fixingLength = false;
+  if (!video.getAttribute("src") && reviewVideo) video.src = reviewVideo.url;
+  video.currentTime = Math.max(0, t - 1);           // a second of lead-in
+  video.play().catch(() => {});
+}
+$("rv-toggle").addEventListener("click", () => openReview($("rv-toggle").getAttribute("aria-expanded") !== "true"));
+// Chrome's MediaRecorder writes webm without a length, so the video reports Infinity and its own seek bar can't
+// be dragged. Seeking far past the end once makes the browser find the real length; then go back to the start.
+// (Our moments and strip use the result's length either way.)
+let fixingLength = false;
+$("rv-video").addEventListener("loadedmetadata", () => {
+  const video = $("rv-video"), d = video.duration;
+  if (d === Infinity) { fixingLength = true; video.currentTime = 1e7; return; }
+  if (review && Number.isFinite(d) && d > 0 && !review.dur) { review.dur = d; drawReviewMarks(); }
+});
+$("rv-video").addEventListener("durationchange", () => {
+  const video = $("rv-video");
+  if (!fixingLength || !Number.isFinite(video.duration)) return;
+  fixingLength = false;
+  if (video.currentTime > video.duration - 0.05) video.currentTime = 0;
+  if (review && !review.dur && video.duration > 0) { review.dur = video.duration; drawReviewMarks(); }
+});
+$("rv-video").addEventListener("timeupdate", () => {
+  if (!review || !review.dur) return;
+  const t = $("rv-video").currentTime, at = Math.min(100, 100 * t / review.dur);
+  $("rv-head").style.left = at + "%";
+  $("rv-track").setAttribute("aria-valuenow", String(Math.round(at)));
+  $("rv-list").querySelectorAll(".rv-item").forEach((b) => {
+    const m = review.moments[+b.dataset.i];
+    b.classList.toggle("now", t >= m.start - 0.3 && t <= Math.max(m.end, m.start + 1) + 0.3);
+  });
+});
+$("rv-track").addEventListener("click", (e) => {
+  if (!review || !review.dur) return;
+  const box = $("rv-track").getBoundingClientRect();
+  const t = review.dur * Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+  const video = $("rv-video");
+  if (!video.getAttribute("src") && reviewVideo) video.src = reviewVideo.url;
+  fixingLength = false;
+  video.currentTime = t;
+});
+$("rv-track").addEventListener("keydown", (e) => {
+  if (!review || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  e.preventDefault();
+  const video = $("rv-video");
+  video.currentTime = Math.max(0, video.currentTime + (e.key === "ArrowRight" ? 5 : -5));
+});
 
 function renderContent(r) {
   const box = $("re-content"); box.replaceChildren();
@@ -1359,8 +1594,34 @@ function goalHero(line, r) {
     sub = towards ? "You moved in the right direction. One more try?" : "Read the tips once more and give it another go.";
   } else if (state === "na") sub = "This answer didn't include what the goal measures (for example, no face or no speech was found).";
   $("goal-sub").textContent = sub;
+  // the change, big: "4.2 → 1.1 fillers per minute"
+  const m = line.metric;
+  const showDelta = before !== null && now !== null && m;
+  $("goal-delta").hidden = !showDelta;
+  if (showDelta) {
+    $("goal-from").textContent = m.f(before); $("goal-to").textContent = m.f(now);
+    $("goal-what").textContent = m.label;
+  }
+  celebrate(state === "met");
   $("goal-again").hidden = state === "met";
   $("goal-next").hidden = state !== "met";
+}
+// A short burst of confetti around the badge when a goal is met (none with reduced motion).
+const BURST_COLORS = ["var(--c-content)", "var(--c-speech)", "var(--c-eye)", "var(--good)", "#FFD27A"];
+function celebrate(on) {
+  const burst = $("goal-burst"); burst.replaceChildren();
+  $("goal-hero").classList.toggle("celebrate", on);
+  if (!on || REDUCED_MOTION) return;
+  for (let i = 0; i < 18; i++) {
+    const p = el("i");
+    const a = (i / 18) * 2 * Math.PI, d = 46 + (i % 3) * 18;
+    p.style.setProperty("--dx", Math.round(Math.cos(a) * d) + "px");
+    p.style.setProperty("--dy", Math.round(Math.sin(a) * d) + "px");
+    p.style.setProperty("--rot", (i * 47) % 360 + "deg");
+    p.style.background = BURST_COLORS[i % BURST_COLORS.length];
+    p.style.animationDelay = (i % 4) * 40 + "ms";
+    burst.append(p);
+  }
 }
 $("goal-again").addEventListener("click", () => {
   if (!lastResult || !resultExercise) return;
@@ -1417,6 +1678,48 @@ async function loadComparison(r, saved) {
 }
 
 $("re-retry").addEventListener("click", () => { if (lastResult) startRetry(lastResult, { title: "Retry this question", goal: null }); });
+
+// "Try a different question": a new question you haven't answered in this tab, straight to Record. In order:
+// the rest of Home's list, a new one for the role (JD + résumé on Home), the interviewer's follow-up to this
+// answer; otherwise Home's "Type a question" card.
+async function anotherQuestion() {
+  const r = lastResult, btn = $("re-another"), status = $("re-another-status");
+  const seen = new Set(answeredTexts);
+  const cur = r && questionOf(r);
+  if (cur) seen.add(cur.question_text);
+  const fresh = (qs) => qs.find((x) => x && x.question_text && !seen.has(x.question_text));
+  let q = fresh(homeQs), label = "";
+  const jd = $("jd").value.trim(), cv = $("cv").value.trim();
+  if (!q && jd && cv) {
+    btn.disabled = true; status.textContent = "Finding a question for your role… this can take a minute";
+    try {
+      const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
+          company_specific: $("company-mode").checked, company: $("company").value }) });
+      homeQs = homeQs.concat(j.questions || []);
+      q = fresh(j.questions || []);
+      if (q) label = "A new question for your role";
+    } catch { /* fall through */ }
+    finally { btn.disabled = false; status.textContent = ""; }
+    if (lastResult !== r) return;
+  }
+  if (!q) {
+    const g = r ? graded(r) : null, follow = g && g.recommended_follow_up;
+    if (follow && !seen.has(follow)) { q = { question_id: "", question_text: follow }; label = "The interviewer's follow-up"; }
+  }
+  if (q) {
+    resetAnswer();
+    pickQuestion(q);
+    if (label) $("q-chosen-label").textContent = label;
+    return;
+  }
+  show("practice");
+  openOption("opt-own", true); openOption("opt-jd", false);
+  $("own-q").value = "";
+  $("opt-own").scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
+  $("own-q").focus({ preventScroll: true });
+}
+$("re-another").addEventListener("click", anotherQuestion);
 $("re-progress").addEventListener("click", () => show("progress"));
 $("results-back").addEventListener("click", () => show(resultsFrom));
 $("dl").addEventListener("click", () => {

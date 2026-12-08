@@ -260,3 +260,121 @@ export function qualityTips(videoFlags, windows) {
       return { flag: f, label, tip, share: f === "short_video" ? null : share(f) };
     });
 }
+
+// Before recording: think time with the question on screen (skippable), then a 3-2-1 countdown, then record.
+export const PREP = { think_s: 30, count_s: 3 };
+export const THINK_CHOICES = [0, 15, 30, 60, 120];   // seconds; 0 = no think time, the 3-2-1 still runs
+// The saved think time (localStorage `grc_think`): one of THINK_CHOICES, else the default. "1" was the old
+// "on" checkbox, which meant 30 s.
+export function thinkSeconds(saved) {
+  const n = Number(saved);
+  return saved !== null && saved !== undefined && saved !== "" && THINK_CHOICES.includes(n) ? n : PREP.think_s;
+}
+// elapsedS: seconds since "Start recording" was pressed (Skip moves the start back to the end of think time).
+// Returns the phase and the whole seconds to show: think 0:30 → 0:01, then 3, 2, 1, then "go".
+export function prepPhase(elapsedS, thinkS = PREP.think_s, countS = PREP.count_s) {
+  const t = Math.max(0, num(elapsedS) ?? 0);
+  if (t < thinkS) return { phase: "think", left: Math.ceil(thinkS - t) };
+  if (t < thinkS + countS) return { phase: "count", left: Math.ceil(thinkS + countS - t) };
+  return { phase: "go", left: 0 };
+}
+
+// Moments worth re-watching, for the optional video review on Results: look-aways and stretches with the face
+// out of view (merged 2-second windows from the visual service), filler words and long pauses (audio).
+// Sorted by time: [{kind: "away"|"noface"|"filler"|"pause", start, end, label}].
+export function reviewMoments(r) {
+  const out = [];
+  const W = ((r && r.visual && r.visual.windows) || []).filter((w) => num(w.start) !== null && num(w.end) !== null);
+  const kindOf = (w) => (!w.face_visible ? "noface" : num(w.gaze_on_camera_ratio) !== null && w.gaze_on_camera_ratio < 0.5 ? "away" : null);
+  let run = null;
+  const flush = () => {
+    if (!run) return;
+    const secs = Math.round(run.end - run.start);
+    out.push({ kind: run.kind, start: run.start, end: run.end,
+      label: (run.kind === "away" ? "Looked away" : "Face out of view") + " for about " + secs + " s" });
+    run = null;
+  };
+  W.forEach((w) => {
+    const k = kindOf(w);
+    if (run && (k !== run.kind || w.start > run.end + 0.01)) flush();
+    if (!k) return;
+    if (run) run.end = w.end; else run = { kind: k, start: w.start, end: w.end };
+  });
+  flush();
+  const m = (r && r.audio && r.audio.metrics) || {};
+  (m.filler_words || []).forEach((f) => {
+    if (num(f.start) === null) return;
+    const word = String(f.text || "").replace(/[^\p{L}' ]/gu, "").trim().toLowerCase() || "filler";
+    out.push({ kind: "filler", start: f.start, end: num(f.end) ?? f.start, label: "Filler: “" + word + "”" });
+  });
+  (m.pauses || []).forEach((p) => {
+    if (!p.long || num(p.start) === null) return;
+    const d = num(p.duration) ?? (num(p.end) !== null ? p.end - p.start : null);
+    out.push({ kind: "pause", start: p.start, end: num(p.end) ?? p.start, label: "Long pause" + (d !== null ? " (" + d.toFixed(1) + " s)" : "") });
+  });
+  return out.sort((a, b) => a.start - b.start || a.kind.localeCompare(b.kind));
+}
+
+// Pace over time: words per minute in 10-second stretches (every 5 s), from the transcript's word times.
+// Measured from the first word to the last, so a silent start doesn't look slow. A short last stretch (< 6 s)
+// is skipped; fewer than 2 stretches means there's nothing to chart. Same definition as the audio service's
+// speaking_rate_wpm (src/audio/app/stages/s2_timing.py): with rate_mode "articulation" (its default) the pauses
+// inside a stretch don't count as speaking time, with "speech" they do.
+export const PACE = { win_s: 10, step_s: 5, min_s: 6, band: [120, 160], steady: 30, shift: 25 };
+export function paceSeries(words, { pauses = [], mode = "speech" } = {}, P = PACE) {
+  const W = (words || []).filter((w) => num(w.start) !== null);
+  if (W.length < 2) return [];
+  const t0 = W[0].start, t1 = Math.max(...W.map((w) => num(w.end) ?? w.start));
+  const out = [];
+  for (let s = t0; s < t1; s += P.step_s) {
+    const e = Math.min(s + P.win_s, t1), len = e - s;
+    if (len < P.min_s) break;
+    const n = W.filter((w) => w.start >= s && w.start < e).length;
+    const paused = mode === "articulation"
+      ? (pauses || []).reduce((sum, p) => sum + Math.max(0, Math.min(e, num(p.end) ?? 0) - Math.max(s, num(p.start) ?? 0)), 0) : 0;
+    const talk = len - paused;
+    out.push({ start: s, end: e, t: (s + e) / 2, wpm: talk > 1 ? (n * 60) / talk : 0 });
+    if (e >= t1) break;
+  }
+  return out.length >= 2 ? out : [];
+}
+// One sentence about the shape: steady, sped up, slowed down, or varied.
+export function paceSummary(series, P = PACE) {
+  if (!series.length) return "";
+  const v = series.map((p) => p.wpm), lo = Math.round(Math.min(...v)), hi = Math.round(Math.max(...v));
+  if (hi - lo < P.steady) return "Steady pace: " + lo + "–" + hi + " words per minute throughout.";
+  const third = Math.max(1, Math.floor(series.length / 3));
+  const a = mean(v.slice(0, third)), b = mean(v.slice(-third));
+  if (b - a >= P.shift) return "You sped up: about " + Math.round(a) + " words per minute at the start, " + Math.round(b) + " by the end.";
+  if (a - b >= P.shift) return "You slowed down: about " + Math.round(a) + " words per minute at the start, " + Math.round(b) + " by the end.";
+  return "Your pace moved between " + lo + " and " + hi + " words per minute.";
+}
+
+// Hedging: phrases that make a claim sound unsure ("I think", "kind of", "maybe"). A word list, so it's shown
+// as something to notice, not a score. "what kind of problem" (a noun use) doesn't count.
+export const HEDGES = [
+  "i'm not sure", "i don't know", "i feel like", "i think", "i guess", "i suppose", "kind of", "sort of",
+  "maybe", "probably", "hopefully", "somewhat", "a little bit",
+];
+const NOUN_BEFORE = new Set(["what", "which", "that", "this", "the", "a", "an", "any", "some", "every", "one", "same", "my", "our", "their"]);
+const norm = (w) => String(w || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}' ]/gu, "").trim();
+// words: [{word, start}] → [{phrase, start, end, i, n}] where i is the first word's index and n the phrase length.
+export function findHedges(words) {
+  const W = (words || []).map((w) => norm(w.word));
+  const phrases = HEDGES.map((h) => h.split(" ")).sort((a, b) => b.length - a.length);
+  const out = [];
+  for (let i = 0; i < W.length; i++) {
+    const p = phrases.find((ph) => ph.every((x, k) => W[i + k] === x));
+    if (!p) continue;
+    if ((p[0] === "kind" || p[0] === "sort") && NOUN_BEFORE.has(W[i - 1])) continue;
+    out.push({ phrase: p.join(" "), start: num(words[i].start), end: num(words[i + p.length - 1].end), i, n: p.length });
+    i += p.length - 1;
+  }
+  return out;
+}
+// "“I think” ×2, “kind of”" for the summary line.
+export function hedgeCounts(found) {
+  const c = new Map();
+  found.forEach((h) => c.set(h.phrase, (c.get(h.phrase) || 0) + 1));
+  return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([phrase, n]) => ({ phrase, n }));
+}
