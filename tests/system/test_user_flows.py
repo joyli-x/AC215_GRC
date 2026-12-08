@@ -458,6 +458,59 @@ def test_calibrate_popup_opens_from_record_and_settings(app: Page):
     expect(app.locator("#cal-dialog")).to_be_visible()
 
 
+def start_recording(app: Page):
+    """Start recording: skip the think time, wait out the 3-2-1."""
+    app.click("#rec-start")
+    app.click("#prep-skip")
+    expect(app.locator("#rec-badge")).to_be_visible(timeout=8000)
+
+
+def test_think_time_then_countdown_before_recording(app: Page):
+    """Start recording shows the question with 30 s to think; "I'm ready" goes to 3-2-1, then it records.
+    Cancel goes back. The length is a choice kept across questions; "None" goes straight to the countdown."""
+    app.click("#opt-own-toggle")
+    app.fill("#own-q", "Tell me about a time you disagreed with a teammate.")
+    app.click("#own-q-go")
+    app.click("#cam-on")
+    app.click("#rec-start")
+    expect(app.locator("#prep")).to_be_visible()
+    expect(app.locator("#prep-label")).to_have_text("Think time")
+    expect(app.locator("#prep-num")).to_have_text(re.compile(r"0:(30|29|28)"))
+    expect(app.locator("#prep-q")).to_contain_text("disagreed with a teammate")
+    expect(app.locator("#rec-badge")).to_be_hidden()
+    shot(app, "14_think_time")
+    app.click("#prep-cancel")
+    expect(app.locator("#prep")).to_be_hidden()
+    expect(app.locator("#rec-start")).to_be_visible()
+
+    app.click("#rec-start")
+    app.click("#prep-skip")
+    expect(app.locator("#prep-label")).to_have_text("Recording in")
+    expect(app.locator("#prep-num")).to_have_text(re.compile(r"^[123]$"))
+    expect(app.locator("#rec-badge")).to_be_hidden()
+    expect(app.locator("#rec-badge")).to_be_visible(timeout=8000)
+    expect(app.locator("#prep")).to_be_hidden()
+    app.click("#rec-stop")
+    expect(app.locator("#go")).to_be_enabled()
+
+    app.select_option("#think-opt", "120")
+    assert app.evaluate("localStorage.getItem('grc_think')") == "120"
+    app.click("#rec-redo")
+    app.click("#rec-start")
+    expect(app.locator("#prep-num")).to_have_text(re.compile(r"^(2:00|1:59|1:58)$"))
+    app.click("#prep-cancel")
+    app.reload()
+    app.click("#q-skip")
+    expect(app.locator("#think-opt")).to_have_value("120")    # kept for the next question
+    app.select_option("#think-opt", "0")
+    assert app.evaluate("localStorage.getItem('grc_think')") == "0"
+    app.click("#cam-on")
+    app.click("#rec-start")
+    expect(app.locator("#prep-label")).to_have_text("Recording in")
+    expect(app.locator("#prep-skip")).to_be_hidden()
+    expect(app.locator("#rec-badge")).to_be_visible(timeout=8000)
+
+
 def test_record_in_browser_with_the_video_hidden(app: Page):
     """Webcam recording works with the preview hidden; the choice is remembered."""
     app.click("#q-skip")
@@ -468,8 +521,7 @@ def test_record_in_browser_with_the_video_hidden(app: Page):
     expect(app.locator("#cam-hide")).to_have_text("Show video")
     expect(app.locator("#preview")).to_be_hidden()          # covered, but the stream keeps running
     shot(app, "13_video_hidden")
-    app.click("#rec-start")
-    expect(app.locator("#rec-badge")).to_be_visible()
+    start_recording(app)
     app.wait_for_timeout(2500)
     app.click("#rec-stop")
     expect(app.locator("#playback")).to_be_visible()
@@ -487,8 +539,7 @@ def test_live_eye_contact_hint_degrades_and_can_be_turned_off(app: Page):
     app.click("#cam-on")
     expect(app.locator("#gaze-summary")).to_contain_text("couldn't load")
     expect(app.locator("#gaze-ring")).to_be_hidden()
-    app.click("#rec-start")
-    expect(app.locator("#rec-badge")).to_be_visible()
+    start_recording(app)
     app.wait_for_timeout(1500)
     app.click("#rec-stop")
     expect(app.locator("#go")).to_be_enabled()
@@ -778,3 +829,73 @@ def test_real_practice_round_when_the_api_supports_it(app: Page, clip: Path):
     if counted.is_visible():
         app.click("nav button[data-view=practice]")
         expect(app.locator("#round-count")).to_have_text(f"1 of {total} answered")
+
+
+def test_try_a_different_question_goes_to_one_not_answered_yet(app: Page, clip: Path):
+    """Results → "Try a different question" opens Record with the next question you haven't answered;
+    when the list runs out it offers the interviewer's follow-up or Home's "Type a question"."""
+    qs = [{"question_id": "q_a", "question_text": "Tell me about a project you led."},
+          {"question_id": "q_b", "question_text": "Describe a time you missed a deadline."}]
+    app.route("**/api/questions", lambda route: route.fulfill(json={"questions": qs}))
+    first = choose_first_question(app)
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-another")).to_be_visible()
+    app.click("#re-another")
+    expect(app.locator("#view-record")).to_be_visible()
+    second = next(q["question_text"] for q in qs if q["question_text"] != first)
+    expect(app.locator("#q-chosen-text")).to_have_text(second)
+    upload_and_analyze(app, clip)
+    app.click("#re-another")
+    app.wait_for_function("() => !document.getElementById('view-record').hidden"
+                          " || !document.getElementById('opt-own-body').hidden", timeout=60_000)
+    if app.locator("#view-record").is_visible():
+        expect(app.locator("#q-chosen-text")).not_to_have_text(re.compile("project you led|missed a deadline"))
+    else:
+        expect(app.locator("#own-q")).to_be_focused()
+
+
+def test_review_your_video_with_timestamps(app: Page, clip: Path):
+    """Results offer an optional replay of the answer just analyzed, with the look-aways, fillers and long
+    pauses as moments to jump to. The sample result (no video) doesn't."""
+    app.click("#q-skip")
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-review")).to_be_visible()
+    expect(app.locator("#rv-body")).to_be_hidden()          # optional: closed until asked for
+    app.click("#rv-toggle")
+    expect(app.locator("#rv-body")).to_be_visible()
+    assert app.locator("#rv-video").get_attribute("src").startswith("blob:")
+    items = app.locator("#rv-list .rv-item")
+    expect(items.first).to_be_visible()
+    n = items.count()
+    expect(app.locator("#rv-marks i")).to_have_count(n)
+    expect(app.locator("#rv-sub")).to_contain_text(f"{n} moment")
+    kinds = {c.split()[-1] for c in items.evaluate_all("els => els.map(e => e.className)")}
+    assert kinds <= {"away", "noface", "filler", "pause"} and kinds
+    shot(app, "15_review_video")
+    app.click("#rv-toggle")
+    expect(app.locator("#rv-body")).to_be_hidden()
+    app.click("nav button[data-view=practice]")
+    app.click("#hero-sample")
+    expect(app.locator("#view-results")).to_be_visible()
+    expect(app.locator("#re-review")).to_be_hidden()
+
+
+def test_goal_met_shows_the_change_and_celebrates(app: Page, clip: Path):
+    """A retry that meets its goal: the card says so, shows before → after big, and bursts once."""
+    goal = [{"kind": "delivery", "area": "fillers", "instruction": "Pause silently instead of saying um.",
+             "goal": {"metric": "filler_count", "op": "<", "target": 50}, "baseline": 60}]
+    app.route("**/api/sessions/*/followups", lambda route: route.fulfill(json=goal))
+    choose_first_question(app)
+    upload_and_analyze(app, clip)
+    app.locator("#re-exercises .exercise:not(.optional) .btn:not(.ex-drill)").first.click()
+    expect(app.locator("#view-retry")).to_be_visible()
+    upload_and_analyze(app, clip)
+    hero = app.locator("#goal-hero")
+    expect(hero).to_have_class(re.compile(r"\bmet\b.*\bcelebrate\b|\bcelebrate\b.*\bmet\b"))
+    expect(app.locator("#goal-head")).to_have_text("Goal met. Nice work.")
+    expect(app.locator("#goal-from")).to_have_text("60")
+    expect(app.locator("#goal-to")).not_to_be_empty()
+    expect(app.locator("#goal-what")).to_have_text("fillers")
+    expect(app.locator("#goal-burst i")).to_have_count(18)
+    shot(app, "16_goal_met")
+

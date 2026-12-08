@@ -260,3 +260,57 @@ export function qualityTips(videoFlags, windows) {
       return { flag: f, label, tip, share: f === "short_video" ? null : share(f) };
     });
 }
+
+// Before recording: think time with the question on screen (skippable), then a 3-2-1 countdown, then record.
+export const PREP = { think_s: 30, count_s: 3 };
+export const THINK_CHOICES = [0, 15, 30, 60, 120];   // seconds; 0 = no think time, the 3-2-1 still runs
+// The saved think time (localStorage `grc_think`): one of THINK_CHOICES, else the default. "1" was the old
+// "on" checkbox, which meant 30 s.
+export function thinkSeconds(saved) {
+  const n = Number(saved);
+  return saved !== null && saved !== undefined && saved !== "" && THINK_CHOICES.includes(n) ? n : PREP.think_s;
+}
+// elapsedS: seconds since "Start recording" was pressed (Skip moves the start back to the end of think time).
+// Returns the phase and the whole seconds to show: think 0:30 → 0:01, then 3, 2, 1, then "go".
+export function prepPhase(elapsedS, thinkS = PREP.think_s, countS = PREP.count_s) {
+  const t = Math.max(0, num(elapsedS) ?? 0);
+  if (t < thinkS) return { phase: "think", left: Math.ceil(thinkS - t) };
+  if (t < thinkS + countS) return { phase: "count", left: Math.ceil(thinkS + countS - t) };
+  return { phase: "go", left: 0 };
+}
+
+// Moments worth re-watching, for the optional video review on Results: look-aways and stretches with the face
+// out of view (merged 2-second windows from the visual service), filler words and long pauses (audio).
+// Sorted by time: [{kind: "away"|"noface"|"filler"|"pause", start, end, label}].
+export function reviewMoments(r) {
+  const out = [];
+  const W = ((r && r.visual && r.visual.windows) || []).filter((w) => num(w.start) !== null && num(w.end) !== null);
+  const kindOf = (w) => (!w.face_visible ? "noface" : num(w.gaze_on_camera_ratio) !== null && w.gaze_on_camera_ratio < 0.5 ? "away" : null);
+  let run = null;
+  const flush = () => {
+    if (!run) return;
+    const secs = Math.round(run.end - run.start);
+    out.push({ kind: run.kind, start: run.start, end: run.end,
+      label: (run.kind === "away" ? "Looked away" : "Face out of view") + " for about " + secs + " s" });
+    run = null;
+  };
+  W.forEach((w) => {
+    const k = kindOf(w);
+    if (run && (k !== run.kind || w.start > run.end + 0.01)) flush();
+    if (!k) return;
+    if (run) run.end = w.end; else run = { kind: k, start: w.start, end: w.end };
+  });
+  flush();
+  const m = (r && r.audio && r.audio.metrics) || {};
+  (m.filler_words || []).forEach((f) => {
+    if (num(f.start) === null) return;
+    const word = String(f.text || "").replace(/[^\p{L}' ]/gu, "").trim().toLowerCase() || "filler";
+    out.push({ kind: "filler", start: f.start, end: num(f.end) ?? f.start, label: "Filler: “" + word + "”" });
+  });
+  (m.pauses || []).forEach((p) => {
+    if (!p.long || num(p.start) === null) return;
+    const d = num(p.duration) ?? (num(p.end) !== null ? p.end - p.start : null);
+    out.push({ kind: "pause", start: p.start, end: num(p.end) ?? p.start, label: "Long pause" + (d !== null ? " (" + d.toFixed(1) + " s)" : "") });
+  });
+  return out.sort((a, b) => a.start - b.start || a.kind.localeCompare(b.kind));
+}

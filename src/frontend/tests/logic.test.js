@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   num, fmt, pct, clock, questionOf, notGradedReason, graded, measures, longestLookaway,
-  localFollowups, goalCheck, metricOf, goalText, fromFollowup, verdict, STAR, TIPS,
+  localFollowups, goalCheck, metricOf, goalText, fromFollowup, verdict, STAR, TIPS, prepPhase, thinkSeconds, reviewMoments,
 } from "../logic.js";
 
 // A small /analyze result in the shape api-service returns.
@@ -204,4 +204,50 @@ test("verdict: direction depends on what counts as better", () => {
   assert.equal(verdict("target", 180, 150, "speaking_rate_wpm").cls, "better");
   assert.equal(verdict("lower", 2, 2, "long_pause_count").text, "same");
   assert.equal(verdict("lower", null, 2, "long_pause_count").text, "—");
+});
+
+test("think time counts down, then 3-2-1, then go; no think time goes straight to the countdown", () => {
+  assert.deepEqual(prepPhase(0), { phase: "think", left: 30 });
+  assert.deepEqual(prepPhase(29.2), { phase: "think", left: 1 });
+  assert.deepEqual(prepPhase(30), { phase: "count", left: 3 });
+  assert.deepEqual(prepPhase(32.5), { phase: "count", left: 1 });
+  assert.deepEqual(prepPhase(33), { phase: "go", left: 0 });
+  assert.deepEqual(prepPhase(0, 0), { phase: "count", left: 3 });
+  assert.deepEqual(prepPhase(-1), { phase: "think", left: 30 });
+  assert.deepEqual(prepPhase(null, 0), { phase: "count", left: 3 });
+});
+
+test("review moments: merged look-aways, face out of view, fillers and long pauses, in time order", () => {
+  const r = {
+    visual: { windows: [
+      { start: 0, end: 2, face_visible: true, gaze_on_camera_ratio: 0.9 },
+      { start: 2, end: 4, face_visible: true, gaze_on_camera_ratio: 0.3 },
+      { start: 4, end: 6, face_visible: true, gaze_on_camera_ratio: 0.1 },
+      { start: 6, end: 8, face_visible: false, gaze_on_camera_ratio: null },
+      { start: 8, end: 10, face_visible: true, gaze_on_camera_ratio: 0.8 },
+    ] },
+    audio: { metrics: {
+      filler_words: [{ text: "Um,", start: 1.2, end: 1.4 }],
+      pauses: [{ start: 9, end: 11.5, duration: 2.5, long: true }, { start: 3, end: 3.4, duration: 0.4, long: false }],
+    } },
+  };
+  const m = reviewMoments(r);
+  assert.deepEqual(m.map((x) => [x.kind, x.start, x.end]), [
+    ["filler", 1.2, 1.4], ["away", 2, 6], ["noface", 6, 8], ["pause", 9, 11.5]]);
+  assert.equal(m[0].label, "Filler: “um”");
+  assert.equal(m[1].label, "Looked away for about 4 s");
+  assert.equal(m[3].label, "Long pause (2.5 s)");
+  assert.deepEqual(reviewMoments({}), []);
+  assert.deepEqual(reviewMoments({ visual: null, audio: null }), []);
+});
+
+test("think time: a saved choice is kept, anything else means 30 s, the old checkbox values still work", () => {
+  assert.equal(thinkSeconds("60"), 60);
+  assert.equal(thinkSeconds("120"), 120);
+  assert.equal(thinkSeconds("0"), 0);          // none, and the old "off"
+  assert.equal(thinkSeconds("1"), 30);         // the old "on"
+  assert.equal(thinkSeconds(null), 30);
+  assert.equal(thinkSeconds(""), 30);
+  assert.equal(thinkSeconds("45"), 30);
+  assert.deepEqual(prepPhase(0, 120), { phase: "think", left: 120 });
 });

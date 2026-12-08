@@ -39,6 +39,10 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   `grc_client_id` from localStorage) so the answer is saved to this browser's history. A retry also sends
   `parent_session_id`. "Hide video" covers the live preview while the camera keeps recording (remembered in
   localStorage `grc_hide_video`). If the upload fails, the recording is kept and a "Try the upload again" button appears.
+  **Think time**: "Start recording" first shows the question with time to think ("I'm ready" skips it, Cancel or
+  Esc goes back), then a 3-2-1, then the recorder starts (`prepPhase` in `logic.js`). The "Think time" choice
+  (None, 15 s, 30 s, 1 min, 2 min; default 30 s) is kept for every question (localStorage `grc_think`); None still
+  keeps the countdown.
   **Live hints** (`live-gaze.js`, on by default, the checkbox "Live hints: eye contact and lighting" is kept in
   localStorage `grc_live_gaze`): while the camera is on, about 10 frames a second go to MediaPipe Face Landmarker
   (tasks-vision 1.3.0 from jsdelivr, the same `face_landmarker.task` model the visual service uses) and to
@@ -66,6 +70,16 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's
   `recommended_follow_up`). It is still a retry; its result checks the goal against the new answer and shows a
   first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`).
+  **Try a different question** (Results header): goes straight to Record with a question you haven't answered in
+  this tab: the rest of Home's list, else a new one for the role (`POST /questions` with Home's JD + résumé), else
+  the grader's `recommended_follow_up`; with none of those it opens Home's "Type a question". Hidden for practice-round
+  answers, which have their own "Next question".
+  **Review your video with timestamps** (optional, closed until clicked): the video of the answer just analyzed
+  (kept as an object URL in this tab only; reopened past answers and the sample have no video) with a strip and a
+  list of moments from `reviewMoments` in `logic.js`: look-aways and face-out-of-view stretches (merged 2-second
+  windows), filler words, long pauses. Clicking a moment plays from a second before it; the strip is clickable.
+  **Goal met**: the goal card shows the change big (before struck through → after) and a short confetti burst
+  (none with reduced motion).
   Video quality: each problem in the visual result's `quality_flags` (too bright, backlit, too dark, side lighting, low contrast,
   hazy, face not visible, short video) is listed with the share of the video's windows it affected and what to
   change (`qualityTips` in `logic.js`).
