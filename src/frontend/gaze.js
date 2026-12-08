@@ -14,7 +14,6 @@ export const GAZE = {
   camera_hfov_deg: 60.0,  // typical webcam horizontal field of view
 };
 
-const NOSE = 1;
 const EYES = [
   { left: 33, right: 133, top: 159, bottom: 145, iris: 468 },    // subject's right eye (image left)
   { left: 362, right: 263, top: 386, bottom: 374, iris: 473 },   // subject's left eye (image right)
@@ -24,10 +23,6 @@ const rad = (d) => (d * Math.PI) / 180;
 const clip = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 // 3x3 helpers for the head pose (the rotation part of the 4x4 transform, with any scale removed).
-function matMul(A, B) {
-  return A.map((r, i) => B[0].map((_, j) => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
-}
-const transpose = (A) => A[0].map((_, j) => A.map((r) => r[j]));
 const det3 = (A) => A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1])
   - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
 
