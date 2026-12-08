@@ -1,12 +1,14 @@
 // InterviewLens page: Home → Record → Results (with next steps) → Follow-up (retry) → Progress.
 // Talks only to api-service, through nginx at /api (see nginx.conf and docs/DESIGN.md §6).
 import {
-  num, mean, median, fmt, pct, pretty,
+  num, mean, median, fmt, pct, pretty, qualityTips,
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
-  verdict, metricOf,
+  verdict, metricOf, skillOf,
 } from "./logic.js";
 import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
+import { STEPS, analysisProgress, WAIT_TIPS } from "./progress.js";
+import { startLiveGaze } from "./live-gaze.js";
 
 const $ = (id) => document.getElementById(id);
 const API = (document.querySelector('meta[name="api-base"]')?.content ?? "/api").replace(/\/$/, "");
@@ -14,8 +16,10 @@ const api = (path) => API + path;
 const EXT = [".mp4", ".mov", ".webm", ".mkv", ".avi"];
 const MAX_MB = 500;
 const MAX_REC_S = 180;
+const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let file = null, fileSource = "", xhr = null, attemptId = "";
+let fileSeconds = null;        // the answer's length when known: sizes the progress estimates
 let question = null;           // {question_id, question_text, company_context?} or null: what /analyze sends
 let picked = null;             // the question chosen on the Practice page (a retry borrows `question`)
 let retry = null;              // {parent, question, exercise, when} while preparing a retry
@@ -551,9 +555,11 @@ async function cameraOn() {
   $("preview").hidden = false; $("playback").hidden = true; $("cam-empty").hidden = true;
   $("rec-start").disabled = false;
   applyHide();
+  liveGazeOn();
   return true;
 }
 function cameraOff() {
+  liveGazeOff();
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
   $("preview").srcObject = null;
@@ -562,6 +568,52 @@ function cameraOff() {
   applyHide();
 }
 $("cam-on").addEventListener("click", cameraOn);
+
+// Live eye-contact hint (live-gaze.js): a ring and a short label on the preview while the camera is on.
+let liveGaze = null, liveShareNow = null, recordingGaze = false;
+const GAZE_TEXT = {
+  loading: "Loading eye-contact hint…", starting: "Finding your face…", on: "Looking at the camera",
+  away: "Look back at the lens", noface: "Can't see your face",
+};
+const gazeWanted = () => store.get("grc_live_gaze") !== "0";
+$("gaze-live").checked = gazeWanted();
+// One short fix per lighting problem (lighting.js flags), most important first.
+const LIGHT_TEXT = {
+  backlit: "Bright light behind you: face the light or close the blind",
+  too_dim: "Too dark: add light in front of you",
+  too_bright: "Too bright: move back from the light",
+  uneven_light: "Light from one side: brighten the darker side",
+};
+function drawLight(light) {
+  const issue = light && light.active && light.active[0];
+  $("light-chip").hidden = !issue;
+  $("light-chip").dataset.flag = issue || "";
+  $("light-text").textContent = issue ? LIGHT_TEXT[issue] : "";
+}
+function drawLiveGaze(u) {
+  drawLight(u && u.light);
+  const show = !!u && u.status !== "unavailable";
+  $("gaze-ring").hidden = !show; $("gaze-chip").hidden = !show;
+  if (u && u.status === "unavailable") { $("gaze-summary").hidden = false; $("gaze-summary").textContent = "The live hints couldn't load here (it needs an internet connection). Recording works as usual."; }
+  if (!show) return;
+  $("gaze-ring").dataset.state = u.status; $("gaze-chip").dataset.state = u.status;
+  $("gaze-text").textContent = GAZE_TEXT[u.status] || "";
+  liveShareNow = recordingGaze ? u.share : null;
+}
+function liveGazeOn() {
+  if (liveGaze || !stream || !gazeWanted()) return;
+  $("gaze-summary").hidden = true;
+  liveGaze = startLiveGaze($("preview"), drawLiveGaze);
+}
+function liveGazeOff() {
+  if (liveGaze) liveGaze.stop();
+  liveGaze = null;
+  drawLiveGaze(null);
+}
+$("gaze-live").addEventListener("change", (e) => {
+  store.set("grc_live_gaze", e.target.checked ? "1" : "0");
+  if (e.target.checked) liveGazeOn(); else { liveGazeOff(); $("gaze-summary").hidden = true; }
+});
 
 // "Hide video": the camera keeps recording; only the live preview is covered (remembered per browser).
 let hidePreview = store.get("grc_hide_video") === "1";
@@ -589,6 +641,8 @@ function startRec() {
   recorder.onstop = finishRec;
   recorder.start(1000);
   recT0 = performance.now();
+  if (liveGaze) liveGaze.reset();
+  recordingGaze = true; liveShareNow = null; $("gaze-summary").hidden = true;
   $("rec-time").textContent = "0:00";
   $("rec-badge").hidden = false;
   $("rec-goal").hidden = !(retry && retry.exercise && retry.exercise.goalText);
@@ -607,6 +661,12 @@ function startRec() {
 function stopRec() { if (isRecording()) recorder.stop(); }
 function finishRec() {
   clearInterval(recTimer);
+  recordingGaze = false;
+  if (liveGaze && liveShareNow !== null) {
+    $("gaze-summary").hidden = false;
+    $("gaze-summary").textContent = "Live estimate: you looked at the camera about " + Math.round(liveShareNow * 100) +
+      "% of the time your face was visible. The analysis measures it properly.";
+  }
   const seconds = (performance.now() - recT0) / 1000;
   const type = (recorder.mimeType || "video/webm").split(";")[0];
   const ext = type.includes("mp4") ? ".mp4" : ".webm";
@@ -646,7 +706,7 @@ $("err-retry").addEventListener("click", analyze);
 
 function setFile(f, source = "upload", seconds = null) {
   showError("");
-  file = null; fileSource = "";
+  file = null; fileSource = ""; fileSeconds = null;
   $("go").disabled = true;
   $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB";
   $("go-hint").textContent = "Record or choose a video first.";
@@ -655,12 +715,22 @@ function setFile(f, source = "upload", seconds = null) {
   if (!EXT.includes(ext)) return showError("That file type (" + (ext || "none") + ") isn't supported. Use one of " + EXT.join(", ") + ".");
   if (f.size > MAX_MB * 1024 * 1024) return showError("That file is larger than " + MAX_MB + " MB.");
   if (!f.size) return showError("That recording is empty. Check your camera and try again.");
-  file = f; fileSource = source;
+  file = f; fileSource = source; fileSeconds = seconds;
+  if (seconds === null) readDuration(f);
   attemptId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, "").slice(0, 32);
   const mb = (f.size / 1048576).toFixed(1) + " MB";
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
   $("go").disabled = false;
   $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
+}
+// An uploaded video's length, read from its metadata in the browser (nothing is sent).
+function readDuration(f) {
+  const v = document.createElement("video"), url = URL.createObjectURL(f);
+  v.preload = "metadata";
+  const end = () => URL.revokeObjectURL(url);
+  v.onloadedmetadata = () => { if (file === f && Number.isFinite(v.duration)) fileSeconds = v.duration; end(); };
+  v.onerror = end;
+  v.src = url;
 }
 $("choose").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", (e) => setFile(e.target.files[0]));
@@ -670,20 +740,37 @@ const drop = $("drop");
 drop.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
 
 /* ---------- POST /analyze ---------- */
-let stageTimer = null;
-function setStep(active) {
-  const order = ["upload", "speech", "face", "grade"];
-  document.querySelectorAll("#pc-steps li").forEach((li) => {
-    const i = order.indexOf(li.dataset.step);
-    const parallel = active === "speech" && li.dataset.step === "face";
-    li.className = li.dataset.step === active || parallel ? "active" : i < order.indexOf(active) ? "done" : "";
+// The steps on the processing page. Upload is measured; the server steps are estimates (progress.js).
+let stageTimer = null, tipTimer = null;
+const STEP_SUB = {
+  speech: "Transcript, pace, fillers, pauses", face: "Face, gaze and head pose", grade: "Against the interview rubric",
+};
+const SR_TEXT = { upload: "Uploading", speech: "Listening and watching eye contact", grade: "Grading your content" };
+let lastSpoken = "";
+function drawSteps(p, extra = {}) {
+  STEPS.forEach((k) => {
+    const li = document.querySelector('#pc-steps [data-step="' + k + '"]');
+    const s = p.steps[k];
+    li.dataset.state = s.state;
+    li.querySelector(".pstep-bar i").style.width = Math.round(s.frac * 100) + "%";
+    let sub = STEP_SUB[k] || "";
+    if (k === "upload") sub = s.state === "done" ? "Done" : extra.uploadText || "Starting…";
+    else if (s.state === "skipped") sub = "Skipped: no question, so content isn't graded";
+    else if (k === "grade" && s.state === "waiting") sub = "Starts once the transcript is ready";
+    else if (s.state === "done") sub = "Done";
+    li.querySelector(".pstep-sub").textContent = sub;
   });
+  const now = STEPS.find((k) => p.steps[k].state === "active");
+  const text = now ? SR_TEXT[now] || SR_TEXT.speech : "Done";
+  if (text !== lastSpoken) { $("stage").textContent = text + "…"; lastSpoken = text; }
+  $("pc-slow").hidden = !p.slow;
 }
-function setBar(text, p) {
-  $("stage").textContent = text;
-  const bar = $("bar");
-  if (p === null) { bar.classList.add("indeterminate"); bar.removeAttribute("aria-valuenow"); $("bar-i").style.width = ""; }
-  else { bar.classList.remove("indeterminate"); $("bar-i").style.width = p + "%"; bar.setAttribute("aria-valuenow", Math.round(p)); }
+function startTips() {
+  let i = Math.floor(Math.random() * WAIT_TIPS.length);
+  const next = () => { $("pc-tip").textContent = WAIT_TIPS[i % WAIT_TIPS.length]; i += 1; };
+  next();
+  clearInterval(tipTimer);
+  tipTimer = setInterval(next, 7000);
 }
 
 function analyze() {
@@ -704,30 +791,38 @@ function analyze() {
 
   showError("");
   $("pc-file").textContent = fileSource === "recorded" ? "Recorded answer" : file.name;
-  setBar("Uploading… 0%", 0); setStep("upload");
-  const t0 = performance.now();
-  $("elapsed").textContent = "0 s";
+  const t0 = performance.now(), hasQuestion = !!question, durationS = fileSeconds;
+  let uploadFrac = 0, uploadedAt = null, uploadText = "";
+  const tick = () => {
+    const now = performance.now();
+    $("elapsed").textContent = Math.round((now - t0) / 1000) + " s";
+    drawSteps(analysisProgress({ uploadFrac, hasQuestion, durationS,
+      sinceUpload: uploadedAt === null ? null : (now - uploadedAt) / 1000 }), { uploadText });
+  };
+  tick();
   clearInterval(stageTimer);
-  stageTimer = setInterval(() => {
-    const s = Math.round((performance.now() - t0) / 1000);
-    $("elapsed").textContent = s + " s";
-  }, 1000);
+  stageTimer = setInterval(tick, 250);
+  startTips();
   show("processing");
 
   xhr = new XMLHttpRequest();
   xhr.open("POST", api("/analyze"));
   xhr.responseType = "json";
-  xhr.upload.onprogress = (e) => { if (e.lengthComputable) setBar("Uploading… " + Math.round((e.loaded / e.total) * 100) + "%", (e.loaded / e.total) * 100); };
-  let gradeTimer = null;
-  xhr.upload.onload = () => {
-    setBar("Analyzing speech and eye contact…", null); setStep("speech");
-    if (question) gradeTimer = setTimeout(() => { setBar("Grading the content…", null); setStep("grade"); }, 15000);
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    uploadFrac = e.loaded / e.total;
+    uploadText = Math.round(uploadFrac * 100) + "% of " + (e.total / 1048576).toFixed(1) + " MB";
   };
-  const done = () => { clearInterval(stageTimer); clearTimeout(gradeTimer); xhr = null; };
+  xhr.upload.onload = () => { uploadFrac = 1; uploadedAt = performance.now(); };
+  const done = () => { clearInterval(stageTimer); clearInterval(tipTimer); xhr = null; };
   xhr.onload = () => {
     const status = xhr.status, body = xhr.response;
     done();
-    if (status === 200 && body) return onResult(body);
+    if (status === 200 && body) {
+      // a short beat with every step checked off, so the finish is visible
+      drawSteps(analysisProgress({ finished: true, hasQuestion }));
+      return setTimeout(() => onResult(body), REDUCED_MOTION ? 0 : 450);
+    }
     const msg = status === 502 ? "Both speech and face analysis failed for this video (" + detailText(body, status) + "). Try again in a moment."
       : status === 413 ? "That video is too large for the server."
       : detailText(body, status);
@@ -754,6 +849,38 @@ function onResult(r) {
   setRetry(null);
   resetAnswer();
   openResult(r, null, from);
+}
+
+// Home's hero: start, or look at a sample first.
+$("hero-start").addEventListener("click", () => {
+  const smooth = { behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" };
+  // A question already waiting, or a round in progress: go there instead of starting over.
+  if (!$("q-continue").hidden) { $("q-continue").scrollIntoView(smooth); $("q-continue-go").focus({ preventScroll: true }); return; }
+  if (!$("round-panel").hidden) { $("round-panel").scrollIntoView(smooth); return; }
+  // Otherwise open the "match a question to a job" card and put the cursor in its first box.
+  if ($("opt-jd-toggle").getAttribute("aria-expanded") !== "true") $("opt-jd-toggle").click();
+  $("opt-jd").scrollIntoView(smooth);
+  $("jd").focus({ preventScroll: true });
+});
+$("hero-sample").addEventListener("click", () => $("sample").click());
+
+// Light / dark. index.html sets the theme before first paint; this keeps the toggle and the system
+// setting in step. A saved choice wins over the system setting.
+const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const dark = theme === "dark";
+  $("theme-toggle").setAttribute("aria-pressed", String(dark));
+  $("theme-toggle").title = dark ? "Light mode" : "Dark mode";
+}
+applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+$("theme-toggle").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  store.set("grc_theme", next);
+  applyTheme(next);
+});
+if (darkQuery && darkQuery.addEventListener) {
+  darkQuery.addEventListener("change", (e) => { if (!store.get("grc_theme")) applyTheme(e.matches ? "dark" : "light"); });
 }
 
 $("sample").addEventListener("click", async () => {
@@ -1030,7 +1157,8 @@ function drawExercises(r, xs) {
   xs.forEach((x, i) => {
     const featured = i === 0 && !x.optional;
     if (!x.optional) n++;
-    const c = el("article", "exercise compact" + (featured ? " featured" : "") + (x.optional ? " optional" : ""));
+    const skill = skillOf(x.item && x.item.kind);
+    const c = el("article", "exercise compact" + (featured ? " featured" : "") + (x.optional ? " optional" : "") + (skill ? " skill-" + skill : ""));
     const head = el("div", "ex-head");
     if (!x.optional) head.append(el("span", "ex-num", String(n)));
     head.append(el("span", "kind", x.kind + (x.optional ? " · optional" : "") + (featured ? " · start here" : "")));
@@ -1157,10 +1285,17 @@ function goalMeter(x) {
 function renderFace(v, W, visible) {
   const flags = $("re-flags"); flags.replaceChildren();
   const qf = v.quality_flags || [];
-  if (!qf.length || qf.every((f) => f === "ok")) flags.append(el("span", "chip soft", "No video quality issues"));
+  const tips = qualityTips(qf, W);
+  if (!tips.length) flags.append(el("span", "chip soft", "No video quality issues"));
   else {
-    qf.filter((f) => f !== "ok").forEach((f) => flags.append(el("span", "chip", "⚠ " + pretty(f))));
-    flags.append(el("span", "small muted", "Eye-contact measurements are less certain with these issues."));
+    const list = el("ul", "quality-tips");
+    tips.forEach((t) => {
+      const li = el("li");
+      li.append(el("strong", "", "⚠ " + t.label + (t.share ? " · " + pct(t.share) + " of the video" : "")));
+      if (t.tip) li.append(el("span", "small", t.tip));
+      list.append(li);
+    });
+    flags.append(list, el("span", "small muted", "Eye-contact numbers are less certain with these issues. The live hints on the record page warn you about lighting before you start."));
   }
   $("t-gaze").textContent = pct(mean(visible.map((w) => w.gaze_on_camera_ratio)));
   $("t-face").textContent = visible.length + " of " + W.length;
@@ -1337,6 +1472,8 @@ function renderDrills() {
   const p = progress[d.id];
 
   $("dr-crumb").textContent = d.trackName;
+  const hero = document.querySelector("#view-drills .drill-hero");
+  if (hero) hero.dataset.skill = { star: "content", delivery: "speech", presence: "eye" }[track.id] || "";
   $("dr-badge").textContent = "Drill " + d.n + " of " + d.of;
   $("dr-status").hidden = !p;
   $("dr-status").textContent = p ? (p.met ? "✓ goal met" : "tried, goal not met yet") : "";
@@ -1457,7 +1594,8 @@ async function loadProgress() {
 }
 
 function metricCard(def, m) {
-  const card = el("div", "metric");
+  const skill = skillOf(Object.keys(METRICS).find((k) => METRICS[k] === def));
+  const card = el("div", "metric" + (skill ? " skill-" + skill : ""));
   card.append(el("span", "muted", def.label));
   const series = (m && m.series) || [];
   if (!series.length) {

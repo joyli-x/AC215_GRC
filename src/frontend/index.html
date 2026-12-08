@@ -6,6 +6,18 @@
 <!-- Where the API lives, seen from this page. nginx (nginx.conf) forwards /api/* to api-service. -->
 <meta name="api-base" content="/api">
 <title>InterviewLens</title>
+<meta name="description" content="Practice interview answers on camera and get honest feedback on what you said, how you said it, and where you looked.">
+<meta name="theme-color" content="#2F54D6">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<script>
+  // Theme before first paint (no flash): the saved choice, else the system setting. app.js keeps it in step.
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem("grc_theme"); } catch (e) { /* storage blocked */ }
+    var dark = saved ? saved === "dark" : !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -14,8 +26,17 @@
 
 <header>
   <div class="brand">
-    <svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="22" height="22" rx="4"/><circle cx="14" cy="12" r="4"/><path d="M7 23c1-4 4-6 7-6s6 2 7 6"/></svg>
-    InterviewLens
+    <!-- the logo: one lens, three arcs, one per skill (content, speech, eye contact) -->
+    <svg class="logo" aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.2" stroke-linecap="round">
+      <g transform="rotate(-90 16 16)">
+        <circle cx="16" cy="16" r="12.5" stroke="var(--c-content)" stroke-dasharray="21.2 57.3" stroke-dashoffset="0"/>
+        <circle cx="16" cy="16" r="12.5" stroke="var(--c-speech)" stroke-dasharray="21.2 57.3" stroke-dashoffset="-26.2"/>
+        <circle cx="16" cy="16" r="12.5" stroke="var(--c-eye)" stroke-dasharray="21.2 57.3" stroke-dashoffset="-52.4"/>
+      </g>
+      <circle cx="16" cy="16" r="5" fill="var(--ink)" stroke="none"/>
+      <circle cx="17.8" cy="14.2" r="1.5" fill="var(--surface)" stroke="none"/>
+    </svg>
+    <span>Interview<span class="brand-lens">Lens</span></span>
   </div>
   <nav aria-label="Main">
     <button type="button" data-view="practice" aria-current="page">Practice</button>
@@ -24,17 +45,37 @@
     <button type="button" data-view="progress">Progress</button>
     <button type="button" data-view="settings">Settings</button>
   </nav>
-  <div class="pill" id="pill" role="status"><span class="dot"></span><span id="pill-text">API · checking</span></div>
+  <div class="row" style="gap:8px">
+    <div class="pill" id="pill" role="status"><span class="dot"></span><span id="pill-text">API · checking</span></div>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false" title="Dark mode">
+      <svg class="icon-moon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="icon-sun" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <span class="sr-only">Dark mode</span>
+    </button>
+  </div>
 </header>
 
 <main>
 
 <!-- ============ Home: three ways to start ============ -->
 <section id="view-practice" class="stack home" aria-labelledby="pr-h">
-  <div class="stack" style="gap:6px">
-    <h1 id="pr-h">Get started with interview practice</h1>
-    <p class="muted">Pick how you want to start. You'll answer on camera and get feedback on what you said, how you said it, and your eye contact.</p>
+  <div class="hero">
+    <div class="hero-text stack">
+      <h1 id="pr-h" class="hero-line">Practice interview answers on camera and get honest feedback on
+        <span class="hl hl-content">what you said</span>, <span class="hl hl-speech">how you said it</span>,
+        and <span class="hl hl-eye">where you looked</span>.</h1>
+      <div class="row" style="gap:12px">
+        <button type="button" class="btn primary" id="hero-start">Start practicing →</button>
+        <button type="button" class="btn link" id="hero-sample">See a sample result</button>
+      </div>
+    </div>
+    <ul class="hero-skills" aria-label="What you get feedback on">
+      <li class="skill-content"><span class="skill-dot" aria-hidden="true"></span><span><strong>Content</strong><span class="small muted">Graded against an interview rubric</span></span></li>
+      <li class="skill-speech"><span class="skill-dot" aria-hidden="true"></span><span><strong>Speech</strong><span class="small muted">Pace, filler words and pauses</span></span></li>
+      <li class="skill-eye"><span class="skill-dot" aria-hidden="true"></span><span><strong>Eye contact</strong><span class="small muted">Where you looked, second by second</span></span></li>
+    </ul>
   </div>
+  <h2 id="start-h">Pick how you want to start</h2>
 
   <div class="continue-strip" id="q-continue" hidden>
     <div class="stack" style="gap:2px; flex:1 1 280px">
@@ -182,6 +223,9 @@
           <p>Video hidden. Your camera is still on and records normally; only the preview is off.</p>
         </div>
         <button type="button" class="cam-toggle small" id="cam-hide" aria-pressed="false" hidden>Hide video</button>
+        <div class="gaze-ring" id="gaze-ring" aria-hidden="true" hidden></div>
+        <div class="gaze-chip small" id="gaze-chip" role="status" hidden><span class="gaze-dot" aria-hidden="true"></span><span id="gaze-text"></span></div>
+        <div class="light-chip small" id="light-chip" role="status" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span id="light-text"></span></div>
         <div class="rec-goal small" id="rec-goal" hidden></div>
       </div>
       <div class="row" style="gap:12px">
@@ -190,6 +234,11 @@
         <button type="button" class="btn link" id="rec-redo" hidden>Record again</button>
         <span class="small muted" id="rec-hint">Look at the camera, answer as you would in the interview. Recording stops at 3 minutes.</span>
       </div>
+      <div class="row small" style="gap:8px 16px">
+        <label class="gaze-opt"><input type="checkbox" id="gaze-live" checked> Live hints: eye contact and lighting</label>
+        <span class="muted">Runs on this device with the same rules as the analysis. Nothing is sent while you record.</span>
+      </div>
+      <p class="small gaze-summary" id="gaze-summary" hidden></p>
     </div>
 
     <div id="pane-upload" role="tabpanel" aria-labelledby="tab-upload" hidden>
@@ -336,22 +385,45 @@
 
 <!-- ============ Processing ============ -->
 <section id="view-processing" class="card stack narrow" aria-labelledby="pc-h" hidden>
-  <h1 id="pc-h" style="font-size:28px">Analyzing your answer</h1>
-  <div class="row mono small"><span class="chip" id="pc-file"></span></div>
-  <div class="stack" style="gap:8px">
-    <div class="bar" id="bar" role="progressbar" aria-label="Analysis progress"><i id="bar-i"></i></div>
-    <div class="row" style="justify-content:space-between">
-      <span class="mono small" id="stage" aria-live="polite">Uploading…</span>
-      <span class="mono small muted" id="elapsed"></span>
+  <div class="row" style="justify-content:space-between; align-items:flex-end">
+    <div class="stack" style="gap:6px">
+      <h1 id="pc-h" style="font-size:28px">Analyzing your answer</h1>
+      <div class="row mono small"><span class="chip" id="pc-file"></span></div>
     </div>
+    <span class="mono muted" id="elapsed" aria-hidden="true"></span>
   </div>
-  <ul class="steps small" id="pc-steps">
-    <li data-step="upload">Upload your video</li>
-    <li data-step="speech">Transcribe speech · pace, fillers, pauses</li>
-    <li data-step="face">Eye contact and head pose</li>
-    <li data-step="grade">Grade the content against the rubric</li>
-  </ul>
-  <p class="small muted">This usually takes about 30 seconds, longer for long answers. Speech and eye contact run at the same time; the steps above are approximate.</p>
+  <p class="sr-only" id="stage" aria-live="polite">Uploading…</p>
+
+  <ol class="pipeline" id="pc-steps">
+    <li class="pstep" data-step="upload">
+      <span class="pstep-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M6 10l6-6 6 6"/><path d="M4 20h16"/></svg></span>
+      <span class="pstep-body"><strong>Uploading your video</strong><span class="pstep-sub small muted"></span><span class="pstep-bar"><i></i></span></span>
+    </li>
+    <li class="pgroup">
+      <span class="pgroup-label small muted">At the same time</span>
+      <ol class="pgroup-steps">
+        <li class="pstep skill-speech" data-step="speech">
+          <span class="pstep-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></span>
+          <span class="pstep-body"><strong>Listening</strong><span class="pstep-sub small muted">Transcript, pace, fillers, pauses</span><span class="pstep-bar"><i></i></span></span>
+        </li>
+        <li class="pstep skill-eye" data-step="face">
+          <span class="pstep-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
+          <span class="pstep-body"><strong>Watching eye contact</strong><span class="pstep-sub small muted">Face, gaze and head pose</span><span class="pstep-bar"><i></i></span></span>
+        </li>
+      </ol>
+    </li>
+    <li class="pstep skill-content" data-step="grade">
+      <span class="pstep-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>
+      <span class="pstep-body"><strong>Grading your content</strong><span class="pstep-sub small muted">Against the interview rubric</span><span class="pstep-bar"><i></i></span></span>
+    </li>
+  </ol>
+
+  <div class="wait-tip" aria-hidden="true">
+    <span class="eyebrow">While you wait</span>
+    <p id="pc-tip"></p>
+  </div>
+  <p class="notice small" id="pc-slow" hidden>Taking longer than usual. The first answer after a quiet spell waits for the servers to wake up; it's still working.</p>
+  <p class="small muted">Upload progress is measured. The other steps are estimates: the server answers once, when everything is done.</p>
   <div class="row" style="justify-content:flex-end; border-top:1.5px solid var(--fill); padding-top:18px">
     <button type="button" class="btn" id="cancel">Cancel</button>
   </div>
@@ -397,12 +469,12 @@
     <div class="scroll" id="cmp-table"><table class="compact"><thead><tr><th scope="col">Measure</th><th scope="col">First attempt</th><th scope="col">This attempt</th><th scope="col">Change</th></tr></thead><tbody id="cmp-rows"></tbody></table></div>
   </section>
 
-  <section class="card stack" aria-labelledby="c-h" style="gap:14px">
+  <section class="card stack skill-section skill-content" aria-labelledby="c-h" style="gap:14px">
     <h2 id="c-h">Content</h2>
     <div id="re-content"></div>
   </section>
 
-  <section class="card stack" aria-labelledby="sp-h" style="gap:14px">
+  <section class="card stack skill-section skill-speech" aria-labelledby="sp-h" style="gap:14px">
     <h2 id="sp-h">Speech</h2>
     <div id="re-speech-na" class="placeholder" hidden></div>
     <div class="tiles" id="re-speech" aria-label="Speech summary">
@@ -417,7 +489,7 @@
     </details>
   </section>
 
-  <section class="card stack" aria-labelledby="fg-h" style="gap:14px">
+  <section class="card stack skill-section skill-eye" aria-labelledby="fg-h" style="gap:14px">
     <h2 id="fg-h">Eye contact</h2>
     <div id="re-face-na" class="placeholder" hidden></div>
     <div id="re-face" class="stack" style="gap:14px">

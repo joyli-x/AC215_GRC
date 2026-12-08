@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke-width="3.2" stroke-linecap="round">
+  <!-- InterviewLens: one lens, three arcs (content, speech, eye contact). Same mark as the header. -->
+  <g transform="rotate(-90 16 16)">
+    <circle cx="16" cy="16" r="12.5" stroke="#6741D9" stroke-dasharray="21.2 57.3"/>
+    <circle cx="16" cy="16" r="12.5" stroke="#0C7C83" stroke-dasharray="21.2 57.3" stroke-dashoffset="-26.2"/>
+    <circle cx="16" cy="16" r="12.5" stroke="#C2257A" stroke-dasharray="21.2 57.3" stroke-dashoffset="-52.4"/>
+  </g>
+  <circle cx="16" cy="16" r="5" fill="#1B1F2A" stroke="none"/>
+  <circle cx="17.8" cy="14.2" r="1.5" fill="#FFFFFF" stroke="none"/>
+</svg>

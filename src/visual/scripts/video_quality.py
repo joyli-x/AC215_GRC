@@ -4,10 +4,15 @@ Lighting quality per frame, measured on the FACE region (from v1 landmarks).
 Debug on a clip (saves annotated frames, prints flag rates):
     uv run -m scripts.video_quality my_clip.mp4 --model models/face_landmarker.task
 
-Thresholds are starting points. May require manual tuning. 
-After finalization, maybe pass into config.py?
+Thresholds for too_bright, too_dim, uneven_light and backlit were calibrated on 2026-12-07 against
+the team's 21 practice clips (data/clips, labelled by eye: 19 fine, elizabeth_2 too dark, umms
+backlit) plus controlled bad-lighting versions of every frame (x0.40 and x0.25 darker, x1.8
+brighter, a 3:1 light ramp across the face). With these values no fine clip has a frame flagged
+too dark, too bright or backlit; the darker versions are flagged 92%, the brighter 95%. See docs/lighting_calibration.md.
+The src/frontend live hint (lighting.js) uses the same values; change both together.
 
-TODO: test a variety of clip qualities, skin tones, lighting situations
+Still uncalibrated: low_contrast, hazy, color_cast (no bad examples yet).
+TODO: more skin tones and real bad-lighting clips.
 """
 
 import argparse
@@ -20,18 +25,24 @@ import pandas as pd
 from .frames import iter_frames
 
 THRESH = dict(
-    bright_mean=190,     # face mean luma at/above this -> too bright (clipping also counts)
+    bright_mean=175,     # face mean luma at/above this -> too bright (clipping also counts); fine clips <= ~160
     clip_val=245,        # pixel value counted as blown out
-    clip_frac=0.10,      # >= this fraction of face pixels blown out -> too bright
+    clip_frac=0.05,      # >= this fraction of face pixels blown out -> too bright; fine clips ~0
     # Skin-tone-independent exposure: judged from the eye whites (sclera), not from skin luma.
-    dim_eye=90,          # eye-white p90 at/below this -> too dim (UNCALIBRATED)
+    dim_eye=75,          # eye-white p90 at/below this ...
+    dim_face=100,        # ... AND face mean luma below this -> too dim. Eye whites alone read dark when
+                         # someone looks down or squints in good light; a lit face rules that out.
     ear_min=0.12,        # eye-openness ratio below this = blink/closed; eye metric skipped
     low_contrast_rel=0.35,  # (p95 - p5) / mean below this -> flat / washed-out / foggy
-    uneven=0.25,         # |L-R| / (L+R) across the face -> side lighting
-    backlit_ratio=0.6,   # face / background luma below this (and bright bg) -> backlit
+    uneven=0.22,         # |L-R| / (L+R) across the face -> side lighting (a 3:1 light ramp gives ~0.25)
+    backlit_ratio=0.45,  # eye whites / background luma below this ...
+    backlit_face=0.6,    # ... AND face mean / background mean below this (and a bright bg) -> backlit.
+                         # A white wall behind a lit face gives ~0.55 for the eyes but >= 0.64 for the
+                         # face; eye whites alone dip whenever someone looks down.
     backlit_bg_min=120,
     near_radius=1.5,     # "near the head" = within this many face-widths of the face center
-    near_clip_frac=0.08, # >= this fraction of NEARBY pixels pure white (a window behind/beside the head) ...
+    near_clip_frac=0.10, # >= this fraction of NEARBY pixels pure white (a window behind/beside the head) ...
+                         # (ceiling lights in frame give ~0.06-0.07; a window right behind ~0.13-0.16)
     near_eye_ratio=0.7,  # ... AND eye-white level below this fraction of that bright level -> backlit
     black_val=10,        # pixel value counted as crushed black
     haze_floor=45,       # frame 1st-percentile luma at/above this: nothing is truly dark ...
@@ -133,12 +144,13 @@ def frame_metrics(rgb, pts, T=THRESH):
              frame_p1=frame_p1, dark_channel=dark_channel, face_blue_red=face_blue_red,
              face_bg_ratio=float(ratio), lr_asymmetry=asym, sharpness=sharp)
     m["too_bright"] = mean >= T["bright_mean"] or clip >= T["clip_frac"]
-    m["too_dim"] = bool(eye <= T["dim_eye"])                      # NaN (blink) -> False
+    m["too_dim"] = bool(eye <= T["dim_eye"] and mean < T["dim_face"])   # NaN (blink) -> False
     m["low_contrast"] = bool((p95 - p5) / (mean + 1e-6) < T["low_contrast_rel"])
     m["uneven_light"] = asym >= T["uneven"]
     # backlit: face much darker than the background, either by mean ratio, or because a
     # big chunk of the background is pure white and the face sits well below it
-    ratio_rule = bool(bg.size and eye < T["backlit_ratio"] * bg_mean and bg_mean > T["backlit_bg_min"])
+    ratio_rule = bool(bg.size and eye < T["backlit_ratio"] * bg_mean and mean < T["backlit_face"] * bg_mean
+                      and bg_mean > T["backlit_bg_min"])
     clip_rule = bool(near.size and near_clip >= T["near_clip_frac"]
                      and eye < T["near_eye_ratio"] * near_p97)
     m["backlit"] = ratio_rule or clip_rule
