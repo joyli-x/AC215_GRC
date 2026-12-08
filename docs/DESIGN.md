@@ -46,12 +46,12 @@ also has a Back button (dashed). The top bar always reaches Practice (Home), Res
 
 ```mermaid
 flowchart TB
-    H["<b>Home</b><br/>a. match questions to a job (JD + résumé)<br/>b. type a question · c. skip"]
+    H["<b>Home</b><br/>hero: start practicing · sample result<br/>a. match questions to a job (JD + résumé)<br/>b. type a question · c. skip"]
     RD["<b>Practice round</b> (on Home)<br/>4 questions for the role · progress"]
-    REC["<b>Record</b><br/>question · record in browser or upload<br/>hide video · Analyze"]
+    REC["<b>Record</b><br/>question · record in browser or upload<br/>live eye-contact + lighting hints · hide video · Analyze"]
     CAL(["Calibrate popup<br/>consent → withdrawal code"])
-    PROC["Processing<br/>~30 s, cancel"]
-    RES["<b>Results</b><br/>left: content · speech · eye contact<br/>right: next steps · round progress"]
+    PROC["Processing<br/>steps: upload · speech · eye contact · grading<br/>~30 s, cancel"]
+    RES["<b>Results</b><br/>left: content · speech · eye contact · lighting tips<br/>right: next steps · round progress"]
     FU["<b>Follow-up</b><br/>exercise goal · question + recorder<br/>tips · last time · different question"]
     DR["<b>Drills</b><br/>model contrast · prompt from the bank<br/>goal · syllabus"]
     PG["<b>Progress</b><br/>trend per skill · past answers"]
@@ -96,17 +96,27 @@ What each screen calls:
 | Progress | `GET /progress`, `GET /sessions`, `GET /sessions/{id}` |
 | Settings | `DELETE /sessions`, `POST /consent/withdraw`, `GET` / `DELETE /learner/memory` |
 
+**Live hints on the Record screen (MS5).** While the camera is on, the page runs MediaPipe Face Landmarker in the
+browser (same model file as the visual service) and applies JavaScript ports of the visual service's on-camera rule
+(`gaze.js`) and lighting rule (`lighting.js`). The ring around the preview shows eye contact; a chip shows a
+lighting problem once it has held for a few seconds. No frames leave the browser; the uploaded video is still
+analyzed by the visual service, so the hint and the results use the same definitions. Unit tests check both
+ports against values computed by the Python code; the lighting thresholds and how they were chosen are in
+[lighting_calibration.md](lighting_calibration.md).
+
 Required states on every screen:
 
 | State | What the user sees |
 |---|---|
-| Loading | spinner with text ("Picking questions for your role…", "Analyzing your answer…"); buttons disabled |
+| Loading | spinner with text ("Picking questions for your role…"); for an answer, four steps: upload (measured), speech, eye contact, grading (estimated); buttons disabled |
 | Partial result | "Eye-contact feedback unavailable for this answer" (one service down; `status: "partial"`) |
 | No face | "We couldn't see your face" rather than "0% eye contact" |
 | No speech | "We didn't hear an answer" (`grading.reason = "no_speech"`) |
 | Errors | can't reach the server · unsupported file (422) · both analyses failed (502) · upload failed, with the recording kept and "Try the upload again" · grading unavailable |
 | Not counted | "This answer didn't count toward your practice round" (`practice.memory_updated: false`) |
 | Fallbacks | rounds unavailable → untracked questions, labelled · follow-ups endpoint down → the page's own exercises · no JD/résumé → drill prompts written by us, labelled |
+| Live hints unavailable | "The live hints couldn't load here", recording works as before (MediaPipe can't load: offline, old browser, blocked CDN) |
+| Poor video | each lighting or visibility problem listed with the share of the video it affected and what to change |
 | Empty | no questions yet · no answer yet · no saved sessions yet (Progress) · nothing to fix in this answer |
 
 ## 2. Solution architecture
@@ -306,6 +316,7 @@ Frontend, backend and data science live in separate folders. Each service has it
 ```text
 src/
   frontend/          FRONTEND   nginx + page (Practice, Results, Progress); /api → api-service
+                                gaze.js, lighting.js, live-gaze.js (live hints, run in the browser)
   api-service/       BACKEND    gateway: main.py (endpoints, fan-out, merge)
                                 sessions_db.py (saved sessions, the only SQL)
                                 practice.py, learner_store.py, learner_memory.py (tracked rounds)

@@ -17,6 +17,19 @@ Try the [real RAG preview](https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
 This preview covers question retrieval and LLM integration; audio/visual services are
 not deployed behind it. The team's existing mock `api-service` deployment is preserved.
 
+## Milestone 5: frontend changes so far
+
+| Change | What the user sees | Where |
+|---|---|---|
+| Live eye-contact hint | While recording, a ring around the camera preview turns green when you look at the camera, amber after about a second of looking away, dashed when your face is out of view. Runs in the browser with the same model file and on-camera rule (12°/15°) as the visual service; frames are not uploaded. Can be turned off; if the model can't load, recording works as before | `src/frontend/live-gaze.js`, `gaze.js` |
+| Live lighting hint | A chip on the preview names the problem and the fix (e.g. "Bright light behind you: face the light or close the blind"). Same rule as the analysis, checked about once a second, shown only after it holds for several checks | `src/frontend/lighting.js` |
+| Better lighting check in the analysis | Thresholds re-calibrated on the team's clips, with two new rules so a shadowed-eye face or a white wall isn't flagged; the results page lists each lighting problem with how much of the video it affected and a fix | [`docs/lighting_calibration.md`](docs/lighting_calibration.md), `src/visual/scripts/video_quality.py` |
+| Analysis steps | "Analyzing your answer" shows upload (measured), speech, eye contact and grading (estimated) instead of one spinner | `src/frontend/progress.js` |
+| New look | Logo, landing hero ("Start practicing", "See a sample result"), one colour per skill, dark mode (follows the system, remembered when toggled) | `src/frontend/index.html`, `styles.css` |
+
+Unit tests compare the JavaScript gaze and lighting rules with the Python code on fixture frames
+(`src/frontend/tests/`); browser system tests cover each change (`tests/system/test_user_flows.py`).
+
 ## Milestone 4: the app, CI and tests
 
 **Run it (no key, no `.env` needed):**

@@ -10,12 +10,19 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
 | `app.js` | page behavior: views, recording, API calls, rendering (ES module) |
 | `logic.js` | pure logic with no DOM or network: measures, exercises, goal checks |
 | `drills.js` | the targeted-drill library (tracks, model contrasts, prompts, goals) and helpers, pure |
-| `tests/drills.test.js` | unit tests for `drills.js` |
-| `tests/logic.test.js` | unit tests for `logic.js` (Node's built-in test runner) |
+| `progress.js` | the "Analyzing your answer" steps: upload is measured, the server steps are estimated from the answer's length, pure |
+| `gaze.js` | live eye contact: a port of the visual service's on-camera rule (`src/visual/scripts/evaluate.py`), plus the smoothing for the ring, pure |
+| `lighting.js` | live lighting: a port of `src/visual/scripts/video_quality.py` (`frame_metrics`), same thresholds, plus the smoothing for the chip, pure |
+| `live-gaze.js` | runs MediaPipe Face Landmarker on the camera preview and feeds `gaze.js` and `lighting.js`; the only file that touches the camera frames |
+| `logo.svg` | the logo |
+| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner) |
+| `tests/fixtures/` | frames with values computed by the Python code, and the scripts that make them (`make_gaze_fixture.py`, `make_lighting_fixture.py`), so the JavaScript ports are checked against Python |
 
 ## Screens and the API calls behind them
 
-- **Home**: three ways to start, each a card that opens in place: match a question to a job, type a question,
+- **Home**: a hero at the top: "Start practicing" scrolls to what's next (an unfinished question, the active round,
+  or the job card, opened with the JD field focused) and "See a sample result" opens a sample Results page.
+  Below it, three ways to start, each a card that opens in place: match a question to a job, type a question,
   or skip (no question). All three lead to Record.
 - **Practice rounds** (docs/LLM_RAG_MS4.md): "Start a practice round" sends the JD + résumé to `POST /practice-rounds`
   (with `revision` from `GET /learner/memory` when the learner has one; a 409 re-reads it and retries once). Home
@@ -32,8 +39,20 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   `grc_client_id` from localStorage) so the answer is saved to this browser's history. A retry also sends
   `parent_session_id`. "Hide video" covers the live preview while the camera keeps recording (remembered in
   localStorage `grc_hide_video`). If the upload fails, the recording is kept and a "Try the upload again" button appears.
+  **Live hints** (`live-gaze.js`, on by default, the checkbox "Live hints: eye contact and lighting" is kept in
+  localStorage `grc_live_gaze`): while the camera is on, about 10 frames a second go to MediaPipe Face Landmarker
+  (tasks-vision 1.3.0 from jsdelivr, the same `face_landmarker.task` model the visual service uses) and to
+  `gaze.js`. The ring around the preview is green when you look at the camera, amber after 1.2 s of looking away,
+  dashed after 1 s with no face. About once a second a 480-px-wide copy of the frame goes to `lighting.js`; a
+  problem is shown only when it appears in at least half of the last 4 checks (and at least 3 were judged), most
+  important first: too bright, backlit, too dark, light from one side. Everything runs in the browser and nothing
+  is uploaded. If the model can't load (offline, old browser, blocked CDN) the hint says so and recording works as
+  before.
   The Calibrate button opens a popup (also opened by Re-calibrate in Settings): `POST /sessions/{id}/consent`,
   then `/calibration`; after consent the popup shows the `withdraw_code` and Settings keeps it.
+- **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and
+  eye contact (in parallel on the server), grading (skipped when there is no question). The server answers once,
+  so the server steps are estimates that never reach 100% before the answer arrives.
 - **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended" from `POST /sessions/{id}/followups`
   (items `{kind, area, instruction, goal: {metric, op, target}, baseline}`; a list, `{followups: [...]}` or a
   single item are all accepted). `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
@@ -47,6 +66,9 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's
   `recommended_follow_up`). It is still a retry; its result checks the goal against the new answer and shows a
   first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`).
+  Video quality: each problem in the visual result's `quality_flags` (too bright, backlit, too dark, side lighting, low contrast,
+  hazy, face not visible, short video) is listed with the share of the video's windows it affected and what to
+  change (`qualityTips` in `logic.js`).
   States: "Eye-contact feedback unavailable for this answer" (visual down), "We couldn't see your face"
   (no visible windows, never "0%"), "We didn't hear an answer", grading unavailable, not saved to history.
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
@@ -63,6 +85,9 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   result shows the goal check; met/tried per drill is kept in localStorage `grc_drills`. Results' exercise
   cards link to the matching drill, and the syllabus marks drills suggested by your latest answer.
 - **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`), `DELETE /sessions`, `POST /consent/withdraw` with `client_id` or a pasted `withdraw_code`.
+
+Look: one colour per skill (content, speech, eye contact) used in Results, Drills and Progress; dark mode follows
+the system and the toggle in the top bar overrides it (localStorage `grc_theme`).
 
 Back buttons: Record → Home, Follow-up → Results (or Drills), Drills → the page you came from, Results → Home (or Progress when opened from there),
 Progress and Settings → the page you came from.
