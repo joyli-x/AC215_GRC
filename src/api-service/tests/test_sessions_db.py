@@ -563,6 +563,8 @@ def test_history_lists_every_answer_a_page_at_a_time(client):
     assert len(page1["sessions"]) == 200 and len(page2["sessions"]) == 5
     assert len({s["session_id"] for s in page1["sessions"] + page2["sessions"]}) == 205
     assert client.get("/sessions", params={"offset": -1}).status_code == 422
+    for past in (2**31, 2**63, 10**30):                              # never reaches the database: no 500, no 503
+        assert client.get("/sessions", params={"offset": past}).status_code == 422
 
 
 def test_a_storage_error_while_cleaning_up_keeps_the_finished_answer(client, monkeypatch):

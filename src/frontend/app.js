@@ -7,7 +7,7 @@ import {
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
   fallsBackToQuestions, roundMemoryDeleted, ROUND_MEMORY_DELETED_TEXT, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
-  noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT,
+  noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT, mergeAnswered,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
   uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
@@ -139,7 +139,7 @@ async function request(path, opts = {}) {
 function show(name) {
   if (["practice", "record", "drills"].includes(name) && retry) setRetry(null);   // a retry lives on its own page
   if (name === "record" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
-  if (name === "practice") showContinue();
+  if (name === "practice") { showContinue(); if (current !== "practice") rereadRound(); }   // back on Home
   if (name !== current && name !== "processing") { previous = current; current = name; }
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
   const retryTab = retry && retry.drill ? "drills" : "results";
@@ -504,10 +504,10 @@ $("re-round-next").addEventListener("click", () => {
 // A new round, or none ("Start a new round"): a question picked from the old one goes with it (no continue strip, no
 // "question i of N"). Not while an answer to it is under way (think time, a recording, a take or video waiting for
 // Analyze, its analysis): that answer still counts for the old round, which the server keeps. Its result clears the
-// pick (onResult), so the next answer starts the new round.
+// pick (onResult), so the next answer starts the new round. A drill or retry under way is no answer to the pick.
+const answeringPick = () => !retry && !!picked && question === picked && !!(isRecording() || prep || job || file);
 function newRound(r) {
-  const answering = isRecording() || prep || job || (file && question === picked);
-  if (!answering && dropRoundPick(r && r.practice_id)) drawChosen();
+  if (!answeringPick() && dropRoundPick(r && r.practice_id)) drawChosen();
   setRound(r);
   showContinue();
 }
@@ -516,14 +516,15 @@ $("round-new").addEventListener("click", () => {
   ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === "opt-jd"));
   $("q-list").replaceChildren();
 });
-// A tracked answer came back: mark it in the round.
+// A tracked answer came back: mark it in the round. A question already marked keeps its first answer, as the server
+// does: another one is a retry, which can't change the round's baseline.
 function recordRoundAnswer(r) {
   const p = r.practice;
   if (!p || !round || p.practice_id !== round.practice_id || !p.memory_updated) return;
   const qid = r.question && r.question.question_id;
   const sc = (graded(r) || {}).scores || {};
   const vals = Object.values(sc).map(num).filter((x) => x !== null);
-  if (qid) round.answered[qid] = { session_id: r.session_id, mean: vals.length ? mean(vals) : null };
+  if (qid && !round.answered[qid]) round.answered[qid] = { session_id: r.session_id, mean: vals.length ? mean(vals) : null };
   saveRound(); renderRound();
 }
 
@@ -556,8 +557,27 @@ async function restoreRound() {
     if (!unchanged()) return;
     round = { practice_id: saved.practice_id, questions: j.questions || [], answered: savedRound().answered || {},
       progress: j.progress, followup: j.followup || null };
-    renderRound();
+    takeServerAnswers(j);
   } catch (e) { if ((e.status === 401 || e.status === 404) && unchanged()) setRound(null); }
+}
+// The active round read again, for an answer the page never saw come back that the server may have counted (Cancel
+// once sent, a 504, another tab): when Home is shown, and right after such an answer (analyze). Its reply counts
+// only for the same round, unchanged meanwhile (roundSeq: a new round or a deleted memory). A failure changes
+// nothing: the next answer or follow-up request finds out if the round is gone.
+async function rereadRound() {
+  if (!round) return;
+  const id = round.practice_id, seq = roundSeq;
+  let j;
+  try { j = await request("/practice-rounds/" + encodeURIComponent(id)); } catch { return; }
+  if (seq === roundSeq && round && round.practice_id === id) takeServerAnswers(j);
+}
+// The server's record of the round's answers wins for a question it lists (mergeAnswered), and is kept for a reload,
+// unless another tab has saved a round of its own since.
+function takeServerAnswers(j) {
+  round.answered = mergeAnswered(round.answered, j.answered);
+  if ((savedRound() || {}).practice_id === round.practice_id) saveRound();
+  renderRound();
+  if (lastResult) showRoundStatus(lastResult);
 }
 function renderMemory(afterDelete = false) {
   const cm = memory && memory.coaching_memory;
@@ -1036,7 +1056,6 @@ $("rec-redo").addEventListener("click", async () => { resetAnswer(); await camer
 function resetAnswer() {
   stopRec();
   setFile(null);
-  $("file").value = "";
   clearTake();
   showError("");
 }
@@ -1074,7 +1093,7 @@ function setFile(f, source = "upload", seconds = null) {
       if (file !== f || s === null) return;
       fileSeconds = s;
       const tooLong = videoTooLong(s);
-      if (tooLong && !job) { setFile(null); $("file").value = ""; showError(tooLong); }
+      if (tooLong && !job) { setFile(null); showError(tooLong); }
     });
   }
   attemptFor = null;                       // a new answer: analyze() gives it a new attempt_id
@@ -1116,11 +1135,13 @@ function readDuration(f) {
 // Not while a recording runs (the Upload tab leaves it running): when it stops it would replace the chosen video.
 const RECORDING_BUSY_TEXT = "You're still recording: go back to “Record here” and stop it first, then choose a video.";
 function chooseUpload(f) {
-  if (isRecording()) { $("file").value = ""; return showError(RECORDING_BUSY_TEXT); }
+  if (isRecording()) return showError(RECORDING_BUSY_TEXT);
   setFile(f);
 }
 $("choose").addEventListener("click", () => { if (isRecording()) showError(RECORDING_BUSY_TEXT); else $("file").click(); });
-$("file").addEventListener("change", (e) => chooseUpload(e.target.files[0]));
+// The input is cleared once its file is read: a browser fires "change" only for a selection that differs from what
+// the input holds, so choosing the same video again (after a recording replaced it, or it was refused) still counts.
+$("file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; chooseUpload(f); });
 const drop = $("drop");
 ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
@@ -1300,7 +1321,9 @@ async function analyze() {
   const release = () => { if (job === me) job = null; };
   runAnalysis(me, f, fields, ui).then((out) => {
     clearInterval(stageTimer); clearInterval(tipTimer);
-    if (analysisMayFinish(out)) sidUsed(sid);          // sent whole, so it may still be saved under its Session ID
+    // Sent whole, so it may still be saved under its Session ID, and counted toward its round: read that again now
+    // (and when Home is next shown), so a question the server counted isn't offered again.
+    if (analysisMayFinish(out)) { sidUsed(sid); if (q && round && q.practice_id === round.practice_id) rereadRound(); }
     if (me.cancelled) { release(); return show(retry ? "retry" : "record"); }
     // No cookie came with the answer although cookies are on: ask for one now, so the next calls go with it.
     // The answer itself isn't sent again by itself (it was analyzed, or refused only after the whole upload).

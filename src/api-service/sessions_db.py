@@ -334,7 +334,7 @@ def install(app, gateway):
         return HTTPException(503, "Session history is unavailable right now.")
 
     @app.get("/sessions")
-    def sessions_list(request: Request, offset: int = Query(0, ge=0)):
+    def sessions_list(request: Request, offset: int = Query(0, ge=0, le=2**31 - 1)):   # past that: 422, not a DB error
         """This browser's saved answers, newest first: PAGE_SIZE of them from `offset`, and how many there are
         in all (Progress counts every answer, so the page can say so and ask for the older ones)."""
         user = user_of(request)

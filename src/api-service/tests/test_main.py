@@ -1,5 +1,6 @@
 """The front desk saves the upload, calls each service with the same path, and merges the answers."""
 import asyncio
+import time
 import json
 import types
 from pathlib import Path
@@ -454,13 +455,15 @@ def test_calibration_validates_the_task(gaze):
     assert gaze == []
 
 
-def test_calibration_survives_visual_outage(monkeypatch, gaze):
+def test_calibration_survives_visual_outage(monkeypatch, gaze, tmp_path):
+    """Visual measured nothing: the reply doesn't claim measurements were kept, and step times alone aren't."""
     async def broken(service, url, payload):
         raise main.ServiceError(service, "unreachable")
     monkeypatch.setattr(main, "post_json", broken)
     consent("s1")
     body = calibration("s1").json()
-    assert body["status"] == "partial" and body["keep_features"] is True
+    assert body["status"] == "partial" and body["keep_features"] is False
+    assert not (tmp_path / "s1" / "gaze_task.json").exists() and (tmp_path / "s1" / "consent.json").exists()
 
 
 def test_withdraw_marks_every_session_of_that_user_and_deletes_features(gaze, tmp_path):
@@ -1382,3 +1385,52 @@ def test_an_answer_refused_for_no_cookie_uses_no_rate_limit(calls):
     r = TestClient(main.app).post("/analyze", files={"video": ("clip.webm", b"fake video")},
                                   data={"session_id": "typed1"}, headers={"X-GRC-Page": "1"})
     assert r.status_code == 403 and not main._hits
+
+
+def test_signing_creates_and_refreshes_the_credentials_once_under_a_lock(monkeypatch):
+    """Two first uploads on a new instance: neither may sign with an object the other made and hasn't refreshed."""
+    import threading
+    import google.auth
+    made, signed, gate = [], [], threading.Barrier(2)
+
+    class Creds:
+        def __init__(self):
+            self.valid, self.token, self.service_account_email = False, None, "default"
+            made.append(self)
+
+        def refresh(self, request):
+            time.sleep(0.05)
+            self.valid, self.token, self.service_account_email = True, "tok", "api@p.iam.gserviceaccount.com"
+
+    def default(scopes=None):
+        time.sleep(0.02)
+        return Creds(), "p"
+
+    class Blob:
+        def generate_signed_url(self, **kw):
+            signed.append((kw.get("service_account_email"), kw.get("access_token")))
+            return "https://signed"
+    monkeypatch.setattr(google.auth, "default", default)
+    monkeypatch.setattr(main, "_signing_creds", None)
+    monkeypatch.setattr(main, "_bucket", lambda: types.SimpleNamespace(blob=lambda key: Blob()))
+
+    def go():
+        gate.wait()
+        main.signed_put_url("uploads/u/a.webm", "video/webm")
+    threads = [threading.Thread(target=go) for _ in range(2)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(made) == 1 and signed == [("api@p.iam.gserviceaccount.com", "tok")] * 2
+
+
+def test_mock_mode_is_charged_for_what_it_writes(monkeypatch, tmp_path):
+    """MOCK saves the model cost, not the folder and history row each answer writes."""
+    monkeypatch.setattr(main, "MOCK", True)
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 2)
+    codes = [upload().status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+    main._hits.clear()
+    assert [calibration(f"cal-{i}").status_code for i in range(3)] == [200, 200, 429]

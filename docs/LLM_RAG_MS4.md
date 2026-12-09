@@ -83,7 +83,7 @@ Same-origin fetch retains cookies; curl/HTTP clients must retain their cookie ja
 | GET /learner/memory | Learner cookie | Readable JSON profile and evidence-linked coaching summary; 204 (no body) when nothing is saved (never saved, or deleted) |
 | DELETE /learner/memory | Learner cookie | deleted + notice; clears résumé, job description, rounds and coaching history. The browser keeps its cookie, so its saved answers stay until DELETE /sessions |
 | POST /practice-rounds | Resume/JD or empty object to reuse saved profile; num_questions defaults to 4 (1–6 supported) | RAG selection plus practice_id, progress, memory_revision, data_persisted |
-| GET /practice-rounds/{id} | Learner cookie | Questions, progress and cached followup |
+| GET /practice-rounds/{id} | Learner cookie | Questions, progress, cached followup, and `answered`: `{question_id: {session_id, mean}}`, the first valid answer to each question (and the follow-up), so the page counts an answer it stopped waiting for |
 | POST /practice-rounds/{id}/answers | question_id, answer_text, attempt_id | session_id, evaluation, progress, memory_updated; comparison for follow-up answers |
 | POST /practice-rounds/{id}/followup | No client grades | question, source_question_id, source_session_id, baseline_mean, baseline_uncertainty, exercise and provenance |
 | POST /analyze | Existing video fields; optionally practice_id, question_id, attempt_id | Existing merged result plus practice when tracked |

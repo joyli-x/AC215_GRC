@@ -483,6 +483,19 @@ const UNTRACKED_TEXT = "These questions aren't part of a round: your answers get
 export const followupRoundGone = (status, body) => (status === 401 || status === 404) && !fromRag(body);
 export const FOLLOWUP_BANK_CHANGED_TEXT = "This round's questions changed in the question bank, so we can't pick its " +
   "follow-up. Start a new round to get one.";
+// A round's answered questions, {question_id: {session_id, mean}}: this browser's, with the server's record
+// (GET /practice-rounds/{id} `answered`: the first valid answer to each question, which a retry can't change) winning
+// for a question it lists. It may list an answer the page never saw come back (Cancel once sent, a 504, a reload).
+// An older api-service sends no `answered`; then this browser's stays as it is.
+export function mergeAnswered(local, server) {
+  const out = { ...(local || {}) };
+  if (!server || typeof server !== "object" || Array.isArray(server)) return out;
+  for (const [qid, a] of Object.entries(server)) {
+    if (!a || typeof a !== "object" || Array.isArray(a)) continue;
+    out[qid] = { session_id: typeof a.session_id === "string" ? a.session_id : "", mean: num(a.mean) };
+  }
+  return out;
+}
 
 // Cookies off: every request is a new browser to api-service, so the calls of a round (or of a calibration:
 // consent, then the clip) can't be tied together, and api-service keeps nothing for a request without its cookie.

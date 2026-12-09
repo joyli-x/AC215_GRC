@@ -226,9 +226,12 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   env.nav = (view) => nav.find((b) => b.dataset.view === view);
   env.storage = storage;
   env.paths = () => env.calls.map((c) => c.path);
-  // picks a video file the way the file input does
+  // picks a video file the way the file input does. Like Chromium, picking the file the input already holds fires
+  // no "change" (only "cancel"): the page sees the same file again only if it cleared the input's value.
   env.chooseFile = (name = "answer.webm", bytes = 2048) => {
-    const input = byId("file");
+    const input = byId("file"), path = "C:\\fakepath\\" + name;
+    if (input.value === path) return input.dispatch("cancel");
+    input.value = path;
     input.files = [new File([new Uint8Array(bytes)], name, { type: "video/webm" })];
     return input.dispatch("change");
   };

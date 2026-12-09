@@ -573,3 +573,22 @@ def test_a_write_landing_between_reload_and_download_is_read_again(tmp_path):
     bucket.interfere = 1
     store.delete(token)                                    # no KeyError, no 500
     assert store.read(token)["deleted"] is True
+
+
+def test_reading_a_round_lists_the_servers_answered_questions(setup):
+    """An answer the page stopped waiting for (Cancel once sent, a 504, a reload) still counts: the page reads
+    the server's record back, baseline first (a retry can't change it), the follow-up too."""
+    client, _ = setup
+    pid = create(client)
+    assert client.get(f"/practice-rounds/{pid}").json()["answered"] == {}
+    assert answer(client, pid, "q1", "first").status_code == 200
+    assert answer(client, pid, "q1", "again").status_code == 200       # a retry of q1
+    answered = client.get(f"/practice-rounds/{pid}").json()["answered"]
+    assert list(answered) == ["q1"] and answered["q1"]["session_id"].endswith("_first")
+    assert isinstance(answered["q1"]["mean"], float)
+    complete(client, pid)
+    client.post(f"/practice-rounds/{pid}/followup")
+    assert answer(client, pid, "q5", "retry").status_code == 200
+    answered = client.get(f"/practice-rounds/{pid}").json()["answered"]
+    assert sorted(answered) == ["q1", "q2", "q3", "q4", "q5"] and answered["q5"]["session_id"].endswith("_retry")
+    assert answered["q1"]["session_id"].endswith("_first")

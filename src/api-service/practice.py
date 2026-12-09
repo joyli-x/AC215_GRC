@@ -172,6 +172,23 @@ def prepare_answer(gateway, request, practice_id, question_id, attempt_id, diges
             "answer_digest": digest, "memory_context": context(document), "existing": existing}
 
 
+def answered_state(document, practice):
+    """The server's record of each answered round question, {question_id: {session_id, mean}}: the first valid
+    answer to each original question (the baseline a retry can't change) and to the follow-up. An answer the
+    page stopped waiting for (Cancel once sent, a 504, a reload) still counts, so the page reads it back here."""
+    first = {a["question_id"]: a for a in baseline_attempts(document, practice)}
+    followup = practice.get("followup")
+    if followup:
+        qid = followup["question"]["question_id"]
+        for attempt in document["attempts"].values():
+            if attempt["practice_id"] == practice["practice_id"] and attempt["question_id"] == qid:
+                first.setdefault(qid, attempt)
+                break
+    return {qid: {"session_id": a["session_id"],
+                  "mean": round(sum(a["scores"].values()) / len(a["scores"]), 2) if a["scores"] else None}
+            for qid, a in first.items()}
+
+
 def record_answer(gateway, prepared, evaluation, answer_text):
     assessment = evaluation.get("evaluation", {})
     if not valid_scores(assessment):
@@ -324,7 +341,7 @@ def install(app, gateway):
         document = document_for(gateway, identity(request))
         practice = get_round(document, practice_id)
         return {"practice_id": practice_id, "questions": practice["questions"], "progress": progress(document, practice),
-                "followup": practice["followup"]}
+                "followup": practice["followup"], "answered": answered_state(document, practice)}
 
     @app.post("/practice-rounds/{practice_id}/answers", tags=["Practice rounds"])
     async def text_answer(practice_id: str, body: AnswerInput, request: Request):

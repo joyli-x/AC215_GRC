@@ -449,6 +449,7 @@ def save_result(session_id: str, result: dict):
 # ---- direct uploads: browser -> signed URL -> uploads/<user>/<upload_id>, then /analyze ----
 
 _signing_creds = None
+_signing_lock = threading.Lock()      # requests sign in worker threads: one creates and refreshes the credentials
 
 
 def staged_key(user: str, upload_id: str) -> str:
@@ -464,14 +465,17 @@ def signed_put_url(key: str, content_type: str) -> str:
     import google.auth
     import google.auth.transport.requests
 
-    if _signing_creds is None:
-        _signing_creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-    if not _signing_creds.valid:
-        _signing_creds.refresh(google.auth.transport.requests.Request())
-    extra = {}
-    if not hasattr(_signing_creds, "sign_bytes"):           # no key file: sign through IAM
-        extra = {"service_account_email": _signing_creds.service_account_email,
-                 "access_token": _signing_creds.token}
+    # Create, refresh and read the credentials under one lock, then sign with what was read: another request
+    # can't swap in a fresh, unrefreshed object between the refresh and the read (email 'default', no token).
+    with _signing_lock:
+        if _signing_creds is None:
+            _signing_creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        creds = _signing_creds
+        if not creds.valid:
+            creds.refresh(google.auth.transport.requests.Request())
+        extra = {}
+        if not hasattr(creds, "sign_bytes"):                # no key file: sign through IAM
+            extra = {"service_account_email": creds.service_account_email, "access_token": creds.token}
     # The size range is part of the signature, so GCS itself refuses a bigger body (the page sends
     # exactly the headers POST /uploads returns).
     return _bucket().blob(key).generate_signed_url(version="v4", method="PUT", content_type=content_type,
@@ -1018,7 +1022,9 @@ async def _analyze(
     elif typed_id:
         identity.require(request, "an answer under a Session ID")
     # After the identity checks, so a request they refuse doesn't use up the shared cookieless budget.
-    if not MOCK and video is not None:
+    # MOCK saves the model cost, not the writes (a folder, result.json, a history row): it is charged every time,
+    # a direct upload too (mock doesn't mark one analyzed, so one ticket could otherwise buy any number).
+    if video is not None or MOCK:
         rate_limit(request)
     fresh = getattr(request.state, "browser_fresh", False)   # no cookie: nothing is kept (keep_answer)
     question = question_text.strip() or None
@@ -1443,8 +1449,8 @@ async def session_calibration(session_id: str, request: Request, video: UploadFi
     task["session_id"] = session_id
     identity.require(request, "a calibration")
     check_not_practice(session_id)
-    if not MOCK:                           # before the claim: refused requests reserve no session ids
-        rate_limit(request)
+    rate_limit(request)                    # before the claim: refused requests reserve no session ids. MOCK too:
+                                           # it saves no model cost, but still writes a folder each time
     user = current_user(request)
     await asyncio.to_thread(claim_session, session_id, user)     # consent comes first, from this browser
     keep = await asyncio.to_thread(may_keep, session_id, user)
@@ -1453,6 +1459,7 @@ async def session_calibration(session_id: str, request: Request, video: UploadFi
     # Named calibration<ext>: visual names the kept features after it (calibration_evaluate.parquet).
     media = await asyncio.to_thread(store_write, session_id, f"calibration{ext}", await video.read())
     status, unavailable = "complete", []
+    measured = MOCK                        # mock measures nothing and keeps the demo's step times, as before
     try:
         if keep:                           # step times are training data: only with consent
             await asyncio.to_thread(store_write, session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
@@ -1462,12 +1469,15 @@ async def session_calibration(session_id: str, request: Request, video: UploadFi
             _busy["n"] += 1
             try:
                 await call("visual", session_id, f"{VISUAL_URL}/analyze", job)
+                measured = True
             except ServiceError as e:
                 status, unavailable = "partial", [{"service": "visual", "detail": str(e)}]
             finally:
                 _busy["n"] -= 1
     finally:
         await asyncio.to_thread(delete_media, media)
+        if not measured:                   # visual measured nothing (down, or a bug): step times alone aren't kept,
+            keep = False                   # and the reply doesn't say measurements were
         if keep:                           # consent withdrawn while visual was measuring: keep nothing
             keep = await asyncio.to_thread(may_keep, session_id, user)
         if not keep:                       # visual's shadow mode writes gaze aggregates next to the clip

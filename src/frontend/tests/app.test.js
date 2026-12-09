@@ -2130,3 +2130,149 @@ test("a video chosen on the Upload tab after a recording: the Record tab no long
     assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "interview.mp4");
   } finally { env.cleanup(); }
 });
+
+test("the same video chosen again after a recording replaced it is the answer again (the file input is cleared after each pick)", async () => {
+  const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("tab-upload").click();
+    await env.chooseFile("interview.mp4"); await settle();
+    assert.match(env.$("file-hint").textContent, /^interview\.mp4/);
+    await env.$("tab-record").click();
+    await startRecording(env);
+    await env.$("rec-stop").click(); await settle();
+    assert.match(env.$("file-hint").textContent, /^Recorded answer/);
+    await env.$("tab-upload").click();
+    await env.chooseFile("interview.mp4"); await settle();             // the same file as before the take
+    assert.match(env.$("file-hint").textContent, /^interview\.mp4/);
+    assert.equal(env.$("playback").hidden, true);
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "interview.mp4");
+  } finally { env.cleanup(); }
+});
+
+test("a new round that arrives while a drill answer is analyzed drops the old round's pick: the next answer isn't filed under the old round", async () => {
+  const second = deferred(), drill = deferred();
+  let n = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/practice-rounds") {
+      return ++n === 1 ? { status: 200, body: { practice_id: "p1", questions: [{ question_id: "q1", question_text: "Q1" },
+        { question_id: "q2", question_text: "Q2" }], progress: {} } } : second.promise;
+    }
+    if (req.path === "/analyze") return req.body.has("practice_id") ? { status: 200, body: RESULT } : drill.promise;
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();                                    // round p1
+    await env.$("re-round-next").click();                           // its first question, on Record
+    await env.$("record-back").click();                             // back Home, nothing recorded
+    const asked = env.$("q-go").click();                            // a second round, answered late
+    await env.nav("drills").click();                                // meanwhile, a drill answer is analyzed
+    await env.$("dr-start").click();
+    await env.chooseFile(); await settle();
+    await env.$("go").click(); await settle();
+    second.resolve({ status: 200, body: { practice_id: "p2", questions: [{ question_id: "b1", question_text: "B1" }], progress: {} } });
+    await asked;
+    drill.resolve({ status: 200, body: RESULT });
+    await settle(10);
+    assert.equal(env.$("view-results").hidden, false);
+    await env.nav("practice").click();
+    assert.equal(env.$("q-continue").hidden, true);                 // p1's question went with the new round
+    await env.$("re-round-next").click();
+    assert.equal(env.$("q-chosen-label").textContent, "Practice round · question 1 of 1");
+    assert.equal(env.$("q-chosen-text").textContent, "B1");
+  } finally { env.cleanup(); }
+});
+
+// A round of two (or three) questions restored from localStorage; GET /practice-rounds/p1 may list `answered`.
+const TWO_QS = [{ question_id: "q1", question_text: "Q1" }, { question_id: "q2", question_text: "Q2" }];
+const roundGet = (questions, answered) => ({ status: 200, body: { practice_id: "p1", questions, progress: {}, followup: null,
+  ...(answered ? { answered } : {}) } });
+const roundChips = (env) => env.$("round-list").children.map((li) => li.children.at(-1).textContent);
+
+test("start-up: the saved round takes the server's record of its answers (its score wins); an older api-service's reply keeps this browser's", async () => {
+  const qs = [...TWO_QS, { question_id: "q3", question_text: "Q3" }];
+  const local = { q1: { session_id: "pA_2", mean: 4 }, q2: { session_id: "pA_3", mean: 3 } };
+  const server = { q1: { session_id: "pA_1", mean: 2 }, q3: { session_id: "pA_4", mean: null } };
+  for (const [how, answered, count, chips] of [["server lists q1 and q3", server, "3 of 3 answered", ["2.0 / 5", "3.0 / 5", "answered"]],
+    ["older api-service, no `answered`", undefined, "2 of 3 answered", ["4.0 / 5", "3.0 / 5", "Answer"]]]) {
+    const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: local }) },
+      route: (req) => { if (req.path === "/practice-rounds/p1") return roundGet(qs, answered); } });
+    try {
+      await settle();
+      assert.equal(env.$("round-count").textContent, count, how);
+      assert.deepEqual(roundChips(env), chips, how);
+      assert.deepEqual(JSON.parse(env.storage.get("grc_round")).answered, { ...local, ...answered }, how);   // kept for a reload
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a round answer the page stopped waiting for (Cancel once sent, a 504): the round is read again at once and when Home is shown, and the server's score stays", async () => {
+  const firsts = [["Cancel once sent", (req) => { req.bodySent(); return deferred().promise; }], ["504", () => ({ status: 504 })]];
+  for (const [how, first] of firsts) {
+    let answered = {}, reads = 0, answers = 0;
+    const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+      if (req.path === "/practice-rounds/p1") { reads++; return roundGet(TWO_QS, answered); }
+      if (req.path === "/analyze") {
+        return ++answers === 1 ? first(req) : { status: 200, body: { ...RESULT, session_id: "pA_2",
+          question: { question_id: "q1", question_text: "Q1" }, practice: { practice_id: "p1", memory_updated: true } } };
+      }
+    } });
+    try {
+      await settle();
+      assert.equal(env.$("round-count").textContent, "0 of 2 answered", how);
+      await env.$("round-list").children[0].children.at(-1).click();   // Q1, on Record
+      await env.chooseFile(); await settle();
+      await env.$("go").click(); await settle(10);
+      if (how.startsWith("Cancel")) { await env.$("cancel").click(); await settle(); }
+      assert.equal(env.$("view-record").hidden, false, how);
+      assert.equal(reads, 2, how);                                     // at start-up, and once right away
+      answered = { q1: { session_id: "pA_1", mean: 2 } };             // the server finished it later: q1's baseline
+      await env.nav("practice").click(); await settle();
+      assert.equal(reads, 3, how);                                     // read again on Home
+      assert.equal(env.$("round-count").textContent, "1 of 2 answered", how);
+      assert.deepEqual(roundChips(env), ["2.0 / 5", "Answer"], how);
+      assert.deepEqual(JSON.parse(env.storage.get("grc_round")).answered, answered, how);
+      // another take of Q1 (still picked) is only a retry to the server: the round keeps the first answer's score
+      await env.$("q-continue-go").click();
+      await env.chooseFile("again.webm"); await settle();
+      await env.$("go").click(); await settle(20);
+      assert.equal(env.$("view-results").hidden, false, how);
+      assert.deepEqual(roundChips(env), ["2.0 / 5", "Answer"], how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a round read when Home is shown, answered after the round changed (a new round, memory deleted), changes nothing", async () => {
+  for (const change of ["a new round", "memory deleted"]) {
+    const late = deferred();
+    let reads = 0;
+    const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+      if (req.path === "/practice-rounds/p1") return ++reads === 1 ? roundGet(TWO_QS) : late.promise;
+      if (req.path === "/practice-rounds") return { status: 200, body: { practice_id: "p2", questions: [{ question_id: "n1", question_text: "NEW Q" }], progress: {} } };
+      if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 200, body: { deleted: true } };
+    } });
+    try {
+      await settle();
+      await env.nav("settings").click();
+      await env.nav("practice").click();                            // back on Home: the round is read again
+      assert.equal(reads, 2, change);
+      if (change === "a new round") {
+        env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+        await env.$("q-go").click();
+      } else { await env.nav("settings").click(); await env.$("mem-delete").click(); await env.nav("practice").click(); }
+      late.resolve(roundGet(TWO_QS, { q1: { session_id: "pA_1", mean: 2 }, n1: { session_id: "pB_1", mean: 2 } }));
+      await settle();
+      const saved = env.storage.has("grc_round") ? JSON.parse(env.storage.get("grc_round")) : null;
+      if (change === "a new round") {
+        assert.equal(env.$("round-count").textContent, "0 of 1 answered", change);
+        assert.deepEqual(saved, { practice_id: "p2", answered: {} }, change);
+      } else {
+        assert.equal(env.$("round-panel").hidden, true, change);
+        assert.equal(saved, null, change);
+      }
+    } finally { env.cleanup(); }
+  }
+});

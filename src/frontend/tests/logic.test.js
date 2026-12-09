@@ -11,7 +11,7 @@ import {
   uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
-  withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText, roundMemoryDeleted,
+  withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText, roundMemoryDeleted, mergeAnswered,
 } from "../logic.js";
 
 // A small /analyze result in the shape api-service returns.
@@ -790,4 +790,18 @@ test("questionKey changes with the question, so an attempt_id is never reused fo
   assert.notEqual(questionKey(a), questionKey({ ...a, practice_id: "" }));
   assert.notEqual(questionKey({ question_id: "", question_text: "A" }), questionKey({ question_id: "", question_text: "B" }));
   assert.equal(questionKey(null), "");
+});
+
+test("a round's answers: the server's record wins for a question it lists; the rest of this browser's stays", () => {
+  const local = { q1: { session_id: "s-retry", mean: 4 }, q2: { session_id: "s2", mean: 3 } };
+  const server = { q1: { session_id: "s-first", mean: 2 }, q3: { session_id: "s3", mean: null } };
+  assert.deepEqual(mergeAnswered(local, server), { q1: { session_id: "s-first", mean: 2 }, q2: { session_id: "s2", mean: 3 },
+    q3: { session_id: "s3", mean: null } });
+  assert.deepEqual(local.q1, { session_id: "s-retry", mean: 4 }, "the local record isn't changed in place");
+  // an older api-service sends no `answered`; odd values change nothing
+  for (const none of [undefined, null, [], "q1", 3]) assert.deepEqual(mergeAnswered(local, none), local);
+  assert.deepEqual(mergeAnswered(undefined, server), { q1: { session_id: "s-first", mean: 2 }, q3: { session_id: "s3", mean: null } });
+  // an entry that isn't an object is skipped; a mean that isn't a number is "answered" without a score
+  assert.deepEqual(mergeAnswered({}, { q1: null, q2: "yes", q3: { mean: "4" }, q4: { session_id: "s4", mean: 3.5 } }),
+    { q3: { session_id: "", mean: null }, q4: { session_id: "s4", mean: 3.5 } });
 });

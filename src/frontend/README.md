@@ -17,7 +17,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 | `lighting.js` | live lighting: a port of `src/visual/scripts/video_quality.py` (`frame_metrics`), same thresholds, plus the smoothing for the chip, pure |
 | `live-gaze.js` | runs MediaPipe Face Landmarker on the camera preview and feeds `gaze.js` and `lighting.js`; the only file that touches the camera frames |
 | `logo.svg` | the logo |
-| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, an optional fake camera and recorder whose tracks a test can end, an optional fake face model for the live hints (`tests/fake-mediapipe.js`), and a way to run the page's timers early) |
+| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, a file input that, like Chromium, fires no `change` for the file it already holds, an optional fake camera and recorder whose tracks a test can end, an optional fake face model for the live hints (`tests/fake-mediapipe.js`), and a way to run the page's timers early) |
 | `tests/fixtures/` | frames with values computed by the Python code, and the scripts that make them (`make_gaze_fixture.py`, `make_lighting_fixture.py`), so the JavaScript ports are checked against Python |
 
 ## Screens and the API calls behind them
@@ -42,7 +42,14 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   round id and answered questions are kept in localStorage `grc_round` (merged, not overwritten, when two tabs
   answer the same round) and restored with `GET /practice-rounds/{id}`. That start-up reply is dropped when the round
   changed while it was out (a new round, a deleted memory, another tab's round in `grc_round`), so a late one never
-  brings back the old round or removes the new one. After a round starts the page re-reads
+  brings back the old round or removes the new one. Its `answered` (`{question_id: {session_id, mean}}`: the server's
+  record of the first valid answer to each question and to the follow-up, which a retry can't change) is merged in
+  and wins for a question it lists (`mergeAnswered`; an older api-service sends none, and this browser's record
+  stays), so Home shows the server's score for it. The page reads the round again whenever Home is shown and right
+  after a round answer it stopped waiting for (Cancel once the video was sent, a 504, no answer;
+  `analysisMayFinish`), so an answer the server counted anyway isn't offered again; that reply too is dropped if the
+  round changed meanwhile, and a failed read changes nothing. A later answer to a question already marked keeps the
+  first one's score, as the server does. After a round starts the page re-reads
   `GET /learner/memory` (204 = no memory), so Settings is current. A saved résumé/JD pre-fills the card; each is
   checked against the server's 18,000-character limit before sending. If rounds are unavailable (RAG down, or mock
   mode, where the endpoint returns 502), the question service has no unused question left (a 4xx with
@@ -65,8 +72,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   recording on a round question waits, and Delete itself is refused during think time or a recording. "Start a new
   round", and a new round, drop a question picked from the old one too (no continue strip, no "question i of N"),
   unless an answer to it is under way (think time, a recording, a take or chosen video waiting for Analyze, or its
-  analysis): that answer still counts for the old round, which the server keeps, and its result clears the pick, so
-  the next answer starts the new round.
+  analysis, with the pick as the question: a drill or retry under way doesn't keep it): that answer still counts for
+  the old round, which the server keeps, and its result clears the pick, so the next answer starts the new round.
   `GET /companies` fills the company list.
 - **Record**: the chosen question, then record in the browser (MediaRecorder, webcam + mic, capped at
   1.2 Mbit/s video + 96 kbit/s audio, stops at 3 min, so an answer stays under 30 MB) or upload a file. Sending
@@ -120,7 +127,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   exercise or drill the answer belongs to). Analyze waits during think time (disabled until it is cancelled or the
   recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
   recording runs is refused, and one chosen after a recording replaces the take: the Record tab drops its player and
-  "Record again", so it never shows a take Analyze won't send. If the camera stops on its own (unplugged, or its permission taken back: its tracks
+  "Record again", so it never shows a take Analyze won't send. The file input is cleared once its file is read, so
+  choosing the same video again (after a take replaced it, or after it was refused) still counts. If the camera stops on its own (unplugged, or its permission taken back: its tracks
   end), the page turns it off, ends think time, gives back Start recording and Analyze and says "The camera stopped.
   Turn it on again."; the same if the recorder can't start. That message (only that one) goes when the camera is on again,
   and the text under the preview goes back to its usual wording (not "access was blocked" from an earlier refusal). The camera turns off when the analysis starts, and Results' "Review your video" plays
@@ -167,7 +175,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 - **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and
   eye contact (in parallel on the server), grading (skipped when there is no question). The server answers once,
   so the server steps are estimates that never reach 100% before the answer arrives. Cancel stops the upload;
-  once the video is uploaded the server still finishes and saves the analysis. Cancel also ends at once a wait for
+  once the video is uploaded the server still finishes and saves the analysis, and a round answer still counts
+  toward its round (the page reads the round again, see Practice rounds). Cancel also ends at once a wait for
   `GET /me` (the start-up one, or the one asked after a refused `POST /uploads`) and goes back to Record. After a
   round answer refused with 401/404, Cancel also stops the check whether the round still exists, and the error is shown.
 - **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended":
