@@ -9,7 +9,7 @@ import {
   fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
-  uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
+  uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "./logic.js";
 import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
@@ -252,7 +252,17 @@ function drawChosen(note = "") {
 // Advanced Session ID with it and leaves it for the next other answer: say so next to the field.
 const roundAnswer = () => !retry && !!(question && question.practice_id);
 function drawSidNote() { $("sid-round").hidden = !(roundAnswer() && $("sid").value.trim()); }
-$("sid").addEventListener("input", drawSidNote);
+$("sid").addEventListener("input", () => { $("sid-used").hidden = true; drawSidNote(); });
+// The answer sent with this Session ID may still be saved under it (Cancel once it was sent, a 504, no answer): it is
+// used, as after a result (onResult), so the next answer doesn't silently replace that one. The note says why it's empty.
+function sidUsed(sent) {
+  if (!sent || $("sid").value.trim() !== sent) return;
+  $("sid").value = "";
+  $("sid-used").textContent = "Session ID “" + sent + "” was cleared: the answer sent with it may still be saved under it. " +
+    "Type it again only if your next answer should replace that one.";
+  $("sid-used").hidden = false;
+  drawSidNote();
+}
 // Home shows a "continue" strip when a question is already chosen.
 function showContinue() {
   $("q-continue").hidden = !chosen;
@@ -358,7 +368,8 @@ window.addEventListener("storage", (e) => {
   round.answered = { ...(other.answered || {}), ...round.answered };
   renderRound();
 });
-function setRound(r) { round = r; saveRound(); renderRound(); }
+let roundSeq = 0;                 // bumped by setRound: a start-up restore answered after a change is dropped
+function setRound(r) { round = r; roundSeq++; saveRound(); renderRound(); }
 const roundTotal = () => (round ? round.questions.length : 0);
 const roundAnswered = () => (round ? round.questions.filter((q) => round.answered[q.question_id]).length : 0);
 const roundQuestion = (q, i) => ({ ...q, practice_id: round.practice_id, round_index: i });
@@ -522,15 +533,19 @@ async function loadMemory() {
   renderMemory(seq > memDeleteEnd);
   return memory;
 }
+// Its reply counts only if the round is still the one it asked for: none set or dropped here meanwhile (roundSeq, a
+// new round or a deleted memory), and still the saved one (another tab may have saved its own).
 async function restoreRound() {
-  const saved = savedRound();
+  const saved = savedRound(), seq = roundSeq;
   if (!saved || !saved.practice_id) return;
+  const unchanged = () => seq === roundSeq && (savedRound() || {}).practice_id === saved.practice_id;
   try {
     const j = await request("/practice-rounds/" + encodeURIComponent(saved.practice_id));
-    round = { practice_id: saved.practice_id, questions: j.questions || [], answered: saved.answered || {},
+    if (!unchanged()) return;
+    round = { practice_id: saved.practice_id, questions: j.questions || [], answered: savedRound().answered || {},
       progress: j.progress, followup: j.followup || null };
     renderRound();
-  } catch (e) { if (e.status === 401 || e.status === 404) setRound(null); }
+  } catch (e) { if ((e.status === 401 || e.status === 404) && unchanged()) setRound(null); }
 }
 function renderMemory(afterDelete = false) {
   const cm = memory && memory.coaching_memory;
@@ -1206,7 +1221,7 @@ async function analyze() {
   const tooLong = videoTooLong(fileSeconds);
   if (tooLong) return showError(tooLong);
   if (uploadRoute(file.size, navigator.cookieEnabled) === "needs_cookies") return showError(NEEDS_COOKIES_TEXT);
-  // The Advanced Session ID belongs to the Record page's non-round answer only, and is used once (see onResult); a
+  // The Advanced Session ID belongs to the Record page's non-round answer only, and is used once (onResult, sidUsed); a
   // round answer leaves it in place (drawSidNote says so). With cookies off, or shaped like a round answer's own ID,
   // it is refused here: the server would refuse it too, but only after the whole upload.
   const sid = retry || roundAnswer() ? "" : $("sid").value.trim();
@@ -1222,6 +1237,7 @@ async function analyze() {
   if (retry && retry.parent) fields.push(["parent_session_id", retry.parent]);
 
   showError("");
+  $("sid-used").hidden = true;             // about the answer before this one
   $("pc-file").textContent = fileSource === "recorded" ? "Recorded answer" : f.name;
   $("pc-nav").hidden = true;
   const t0 = performance.now(), hasQuestion = !!q, durationS = fileSeconds;
@@ -1250,6 +1266,7 @@ async function analyze() {
   const release = () => { if (job === me) job = null; };
   runAnalysis(me, f, fields, ui).then((out) => {
     clearInterval(stageTimer); clearInterval(tipTimer);
+    if (analysisMayFinish(out)) sidUsed(sid);          // sent whole, so it may still be saved under its Session ID
     if (me.cancelled) { release(); return show(retry ? "retry" : "record"); }
     // No cookie came with the answer although cookies are on: ask for one now, so the next calls go with it.
     // The answer itself isn't sent again by itself (it was analyzed, or refused only after the whole upload).

@@ -37,7 +37,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   area; it opens on the Follow-up page with its goal (`content.scores.<dim>`), and the result shows
   `practice.comparison`. `practice.memory_updated: false` shows a "didn't count toward your round" notice. The active
   round id and answered questions are kept in localStorage `grc_round` (merged, not overwritten, when two tabs
-  answer the same round) and restored with `GET /practice-rounds/{id}`. After a round starts the page re-reads
+  answer the same round) and restored with `GET /practice-rounds/{id}`. That start-up reply is dropped when the round
+  changed while it was out (a new round, a deleted memory, another tab's round in `grc_round`), so a late one never
+  brings back the old round or removes the new one. After a round starts the page re-reads
   `GET /learner/memory` (204 = no memory), so Settings is current. A saved résumé/JD pre-fills the card; each is
   checked against the server's 18,000-character limit before sending. If rounds are unavailable (RAG down, or mock
   mode, where the endpoint returns 502), the question service has no unused question left (a 4xx with
@@ -96,7 +98,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   (`recordingStoppedText`). The answer is saved to this browser's history
   (the cookie, see below). A retry also sends `parent_session_id`; a round answer sends `practice_id` and an
   `attempt_id` that changes with the question. The Advanced Session ID is sent for the Record page's answer only
-  and cleared after it is used; it is not sent with a practice-round answer (the round gives the answer its own ID),
+  and cleared after it is used: after a result, and also when that answer may still be saved under it (Cancel once
+  the request was sent whole, a 504, no answer; `analysisMayFinish`), with a note next to the field, so the next
+  answer never silently replaces that one. It is not sent with a practice-round answer (the round gives the answer its own ID),
   where a note next to the field says so and it stays for the next other answer. It is refused before anything is
   uploaded (`sessionIdProblem`; api-service would refuse it only after the whole video) with cookies off (Advanced
   says it needs cookies; the server's 403) and when it has the form of a round answer's own ID, `p` + 24 hex + `_`

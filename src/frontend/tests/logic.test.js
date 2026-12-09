@@ -8,7 +8,7 @@ import {
   errorDetail, sentence, fromRag, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT,
   historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary, noIdentity, identityText, UPLOAD_LOST_AGAIN_TEXT,
   uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey,
-  uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure,
+  uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
   withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText,
@@ -561,6 +561,15 @@ test("/analyze given up by the proxy (504), or the connection lost after the who
   // a 504 before /analyze (POST /uploads, the PUT) is no analysis: as before
   assert.equal(analysisFailure({ status: 504, body: null, stage: "ticket" }).canRetry, true);
   assert.equal(analysisFailure({ status: 504, body: null, stage: "put" }).canRetry, true);
+});
+
+test("an answer may still be saved (so its typed Session ID is used): a 504, or no answer (Cancel too) once /analyze was sent whole", () => {
+  assert.equal(analysisMayFinish({ status: 504, stage: "analyze" }), true);
+  assert.equal(analysisMayFinish({ status: 0, stage: "analyze", sent: true }), true);       // Cancel or a dropped connection
+  assert.equal(analysisMayFinish({ status: 0, stage: "analyze", sent: false }), false);     // cut off during the upload
+  assert.equal(analysisMayFinish({ status: 0, stage: "put", sent: true }), false);          // the PUT only: /analyze never went
+  assert.equal(analysisMayFinish({ status: 502, stage: "analyze", sent: true }), false);
+  assert.equal(analysisMayFinish({}), false);                                               // cancelled before anything was sent
 });
 
 test("upload errors: the server's reason whenever it answered, 'check your connection' only when nothing came back", () => {

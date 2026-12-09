@@ -1143,6 +1143,21 @@ async def test_a_client_that_leaves_mid_body_gets_a_4xx_not_a_500():
     assert sent[0]["type"] == "http.response.start" and sent[0]["status"] == 400
 
 
+def test_odd_numbers_in_a_gaze_task_are_refused_not_a_500(gaze):
+    consent("odd1")
+    for start, end in ((0, int("1" + "0" * 400)), (0, float("inf")), (-5, 3)):
+        task = {"schema_version": 1, "steps": [{"target": "camera", "start_s": start, "end_s": end}]}
+        r = browser().post("/sessions/odd1/calibration", files={"video": ("c.webm", b"v")},
+                           data={"gaze_task": json.dumps(task)})
+        assert r.status_code == 422, (start, end, r.text)
+
+
+def test_an_odd_earlier_page_id_is_refused_not_a_500(gaze):
+    r = TestClient(main.app).post("/consent/withdraw", content=b'{"client_id": "\\ud800"}',
+                                  headers={"content-type": "application/json"})
+    assert r.status_code == 422
+
+
 def test_json_nested_too_deep_is_a_bad_request_not_a_500(calls):
     deep = "[" * 100000 + "]" * 100000
     headers = {"content-type": "application/json"}
@@ -1259,11 +1274,49 @@ def test_a_staged_copy_that_fails_late_leaves_no_video_behind(monkeypatch):
 
 
 def test_a_typed_id_claimed_by_a_failed_answer_is_left_empty(calls, bucket, monkeypatch):
-    def landed_then_failed(user, upload_id, session_id):
-        bucket.objects[f"sessions/{session_id}/raw-1234abcd.webm"] = b"video"
-        raise RuntimeError("storage error after the copy")
-    monkeypatch.setattr(main, "take_staged_upload", landed_then_failed)
+    def failed(user, upload_id, session_id):                # (take_staged_upload removes a copy that landed)
+        raise RuntimeError("storage error during the copy")
+    monkeypatch.setattr(main, "take_staged_upload", failed)
     with pytest.raises(RuntimeError):                       # a 500 (the test client re-raises it)
         browser().post("/analyze", data={"upload_id": "0" * 32 + ".webm", "session_id": "mine2"})
     assert not [k for k in bucket.objects if k.startswith("sessions/mine2/")]
     assert upload(session_id="mine2").status_code == 200          # the same browser can use it again
+
+
+def test_a_failed_claim_leaves_another_answer_in_that_folder_alone(calls, bucket, monkeypatch):
+    """Two answers of one browser under a new typed id at once: the one that fails gives back the claim
+    only if nothing else is in the folder, never the other answer's video."""
+    def failed(user, upload_id, session_id):
+        bucket.objects[f"sessions/{session_id}/raw-other000.webm"] = b"the other answer's video"
+        raise RuntimeError("storage error during the copy")
+    monkeypatch.setattr(main, "take_staged_upload", failed)
+    with pytest.raises(RuntimeError):
+        browser().post("/analyze", data={"upload_id": "0" * 32 + ".webm", "session_id": "mine3"})
+    assert {"sessions/mine3/owner.json", "sessions/mine3/raw-other000.webm"} <= set(bucket.objects)
+
+
+def test_two_claims_of_one_typed_id_have_one_claimer_on_gcs(monkeypatch, tmp_path):
+    """GCS: a create that meets the same bytes reads as one's own write (bucket_create). A nonce in the claim
+    makes exactly one of two concurrent claims from one browser the claimer."""
+    stored = {}
+
+    def gcs_create(name, data):
+        if name in stored:
+            return stored[name] == data
+        stored[name] = data
+        return True
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "b")
+    monkeypatch.setattr(main, "bucket_create", gcs_create)
+    reads = iter([None, None])                                          # both read "no owner" first
+    monkeypatch.setattr(main, "session_owner", lambda sid: next(reads, "u"))
+    assert (main.claim_session("t1", "u"), main.claim_session("t1", "u")) == (True, False)
+
+
+def test_a_mock_demo_on_cloud_run_still_takes_big_videos_directly(calls, bucket, monkeypatch):
+    """Cloud Run refuses bodies over 32 MiB in demo mode too: the direct upload must stay on."""
+    monkeypatch.setattr(main, "MOCK", True)
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: "https://signed/" + key)
+    up = browser().post("/uploads", json={"filename": "big.mp4", "content_type": "video/mp4", "size": 50_000_000})
+    assert up.status_code == 200, up.text
+    r = browser().post("/analyze", data={"upload_id": up.json()["upload_id"]})
+    assert r.status_code == 200 and r.json()["mock"] is True

@@ -1323,6 +1323,58 @@ test("/analyze given up by the proxy (504), or no answer after the whole video w
   }
 });
 
+test("a typed Session ID an answer may still be saved under (Cancel once sent, a 504, no answer) is cleared, so the next answer can't replace it", async () => {
+  const firsts = [["Cancel once sent", (req) => { req.bodySent(); return deferred().promise; }], ["504", () => ({ status: 504 })],
+    ["no answer once sent", () => ({ status: 0 })]];
+  for (const [how, first] of firsts) {
+    const sids = [];
+    const env = await loadApp({ route: (req) => {
+      if (req.path !== "/analyze") return undefined;
+      sids.push(req.body.get("session_id"));
+      return sids.length === 1 ? first(req) : { status: 200, body: { ...RESULT, session_id: "s2" } };
+    } });
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      env.$("sid").value = "interview-1";
+      await env.chooseFile();
+      await settle();
+      await env.$("go").click();
+      await settle(10);
+      if (how.startsWith("Cancel")) { await env.$("cancel").click(); await settle(); }
+      assert.equal(env.$("view-record").hidden, false, how);
+      assert.equal(env.$("sid").value, "", how);
+      assert.equal(env.$("sid-used").hidden, false, how);                // the note says why the field is empty
+      assert.match(env.$("sid-used").textContent, /“interview-1”.*may still be saved/, how);
+      await env.chooseFile("another.webm");
+      await settle();
+      await env.$("go").click();
+      await settle(10);
+      assert.deepEqual(sids, ["interview-1", null], how);                 // the next answer gets a new ID
+      assert.equal(env.$("sid-used").hidden, true, how);                  // about the answer before, so gone with the next one
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a typed Session ID stays when nothing can have been saved under it: Cancel during the upload, or a 502 with 'Try the upload again'", async () => {
+  for (const [how, first] of [["Cancel during the upload", () => deferred().promise], ["502", () => ({ status: 502 })]]) {
+    const env = await loadApp({ route: (req) => (req.path === "/analyze" ? first(req) : undefined) });
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      env.$("sid").value = "interview-1";
+      await env.chooseFile();
+      await settle();
+      await env.$("go").click();
+      await settle(10);
+      if (how.startsWith("Cancel")) { await env.$("cancel").click(); await settle(); }
+      assert.equal(env.$("view-record").hidden, false, how);
+      assert.equal(env.$("sid").value, "interview-1", how);
+      assert.equal(env.$("sid-used").hidden, true, how);
+    } finally { env.cleanup(); }
+  }
+});
+
 test("the camera allowed after a refusal: 'access was blocked' goes, and the usual text is back whenever the camera is off", async () => {
   const env = await loadApp(CAMERA);
   const real = navigator.mediaDevices.getUserMedia;
@@ -1488,6 +1540,36 @@ test("a new round that arrives during a recording of the old round's question le
     await settle(10);
     assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("practice_id"), "p1");
   } finally { env.cleanup(); }
+});
+
+test("start-up: the saved round's GET answered after the round changed (a new round, memory deleted, another tab's round) changes nothing", async () => {
+  const OLD = { status: 200, body: { questions: [{ question_id: "o1", question_text: "OLD Q" }], progress: {}, followup: null } };
+  const GONE = { status: 404, body: { detail: "Practice round not found" } };
+  const titles = (env) => env.$("round-list").children.map((li) => li.children[1].children[0].textContent);
+  for (const change of ["a new round", "memory deleted", "another tab's round"]) {
+    for (const late of [OLD, GONE]) {
+      const how = change + ", then " + late.status, old = deferred();
+      const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "rOLD", answered: {} }) }, route: (req) => {
+        if (req.path === "/practice-rounds/rOLD") return old.promise;
+        if (req.path === "/practice-rounds") return { status: 200, body: { practice_id: "rNEW", questions: [{ question_id: "n1", question_text: "NEW Q" }], progress: {} } };
+        if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 200, body: { deleted: true } };
+      } });
+      try {
+        await settle();
+        if (change === "a new round") {
+          env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+          await env.$("q-go").click();
+        } else if (change === "memory deleted") await env.$("mem-delete").click();
+        else env.storage.set("grc_round", JSON.stringify({ practice_id: "rTAB", answered: {} }));
+        old.resolve(late);
+        await settle();
+        const kept = { "a new round": "rNEW", "memory deleted": undefined, "another tab's round": "rTAB" }[change];
+        assert.equal(env.storage.has("grc_round") ? JSON.parse(env.storage.get("grc_round")).practice_id : undefined, kept, how);
+        assert.deepEqual(titles(env), change === "a new round" ? ["NEW Q"] : [], how);   // never the old round's
+        if (change === "a new round") assert.equal(env.$("round-panel").hidden, false, how);
+      } finally { env.cleanup(); }
+    }
+  }
 });
 
 test("calibration: reopened while consent or the camera is awaited, the popup keeps its status and the run goes on", async () => {

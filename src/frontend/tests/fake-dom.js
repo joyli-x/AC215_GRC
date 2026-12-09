@@ -8,6 +8,8 @@
 // page's setInterval callbacks of that period once; `env.fire(ms)` runs its pending setTimeout callbacks of that delay now.
 // With `face` the live hints' model loads (tests/fake-mediapipe.js) and each frame it reads is face() (a Face
 // Landmarker result); without it the model fails to load, as it does offline. `env.fire(100)` runs the next frame.
+// An XHR's upload ends when its reply comes, unless the route calls `req.bodySent()`: the whole body is sent, and a
+// reply it holds back is still to come (Cancel then aborts an upload that has finished).
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
 
@@ -173,13 +175,15 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     open(method, url) { this.method = method; this.url = url; }
     setRequestHeader(k, v) { this.headers[k] = v; }
     send(data) {
+      let uploaded = false;
+      const bodySent = () => { if (!uploaded && !this.aborted) { uploaded = true; if (this.upload.onload) this.upload.onload(); } };
       const req = { path: String(this.url).replace(/^\/api/, ""), method: this.method, cookie: env.cookie,
-        headers: this.headers, body: data, xhr: true };
+        headers: this.headers, body: data, xhr: true, bodySent: () => { Promise.resolve().then(bodySent); } };
       env.calls.push(req);
       reply(req).then((res) => {
         if (this.aborted) return;
         this.status = res.status; this.response = res.body === undefined ? null : res.body;
-        if (this.upload.onload) this.upload.onload();
+        bodySent();
         if (this.onload) this.onload();
       });
     }

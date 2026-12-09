@@ -644,6 +644,9 @@ export const uploadAlreadyAnalyzed = (status, body) => status === 409 && /upload
 // platform not getting an answer from api-service.
 // A 504 from /analyze (nginx stopped waiting), or no answer once the request was sent whole (`sent`): api-service
 // keeps going and saves the answer, so sending it again at once would analyze it twice. ANALYSIS_MAY_FINISH_TEXT, no retry.
+// analysisMayFinish is that test, also true for Cancel once /analyze was sent whole (an aborted request answers status
+// 0): the answer may be saved under its typed Session ID, so app.js clears it (sidUsed).
+export const analysisMayFinish = ({ status, stage, sent }) => stage === "analyze" && (status === 504 || (!status && !!sent));
 export const IDENTITY_RETRY_TEXT = "The server couldn't set up this browser for this answer. Try again.";
 export const ANALYSIS_MAY_FINISH_TEXT = "The page stopped waiting for the analysis, but it may still finish and be saved " +
   "to your history. Check Progress in a few minutes before you send this answer again.";
@@ -653,7 +656,7 @@ export function analysisFailure({ status, body, stage, direct, sent }, { practic
   const lost = stage === "analyze" && !!direct && uploadNotFound(status, body), again = lost && lostAgain;
   const bothFailed = status === 502 && !!body && typeof body.detail === "string" && !!body.detail.trim();
   const reidentified = stage === "analyze" && !!identified && cookieEnabled !== false && noIdentity(status, body);
-  const mayFinish = stage === "analyze" && (status === 504 || (!status && !!sent));
+  const mayFinish = analysisMayFinish({ status, stage, sent });
   const msg = stage === "cookies" ? NEEDS_COOKIES_TEXT
     : mayFinish ? ANALYSIS_MAY_FINISH_TEXT
     : again ? UPLOAD_LOST_AGAIN_TEXT

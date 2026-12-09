@@ -36,6 +36,7 @@ import contextvars
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import shutil
@@ -365,7 +366,9 @@ def claim_session(session_id: str, user: str) -> bool:
     True when this call made the claim (owner.json is new)."""
     owner = session_owner(session_id)
     if owner is None:
-        if store_create_json(session_id, "owner.json", {"user_hash": user}):
+        # The nonce makes exactly one of two concurrent claims (the same browser's, say) the claimer: on GCS
+        # identical bytes would read as each one's own write (bucket_create).
+        if store_create_json(session_id, "owner.json", {"user_hash": user, "claimed_by": uuid.uuid4().hex}):
             return True
         owner = session_owner(session_id)                    # lost a race: whoever won owns it
     if owner != user:
@@ -411,14 +414,25 @@ def save_upload(session_id: str, ext: str, fileobj) -> str:
     """Store the video and return the address audio and visual should read it from."""
     if SESSIONS_BUCKET:
         name = f"sessions/{session_id}/raw-{uuid.uuid4().hex[:8]}{ext}"
-        bucket_upload(name, fileobj)
+        try:
+            bucket_upload(name, fileobj)
+        except BaseException:              # it may have landed all the same: nothing would ever reach it
+            try:
+                bucket_delete(name)
+            except Exception:
+                pass
+            raise
         return f"gs://{SESSIONS_BUCKET}/{name}"
     # A name of its own per request, as in the bucket: two runs for one session never share a file.
     session_dir = SESSIONS_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
     media_path = session_dir / f"raw-{uuid.uuid4().hex[:8]}{ext}"
-    with media_path.open("wb") as f:
-        shutil.copyfileobj(fileobj, f)
+    try:
+        with media_path.open("wb") as f:
+            shutil.copyfileobj(fileobj, f)
+    except BaseException:                  # a partial file: nothing would ever reach it
+        media_path.unlink(missing_ok=True)
+        raise
     return str(media_path)
 
 
@@ -725,6 +739,9 @@ document.getElementById("go").addEventListener("click", async () => {
 </script></body></html>"""
 
 
+LEGACY_CLIENT_ID = re.compile(r"[A-Za-z0-9-]{1,200}")
+
+
 @app.get("/")
 def index(request: Request):
     """This is the API. The page is the frontend service (src/frontend), which forwards /api here. A browser
@@ -862,7 +879,8 @@ async def create_upload(request: Request):
     """Start a direct upload: a signed URL the page PUTs the video to (Cloud Run refuses request
     bodies over 32 MiB, so big answers can't go through /analyze). 404 without a sessions bucket
     (docker compose): the page then sends the file to /analyze as before."""
-    if not SESSIONS_BUCKET or MOCK:
+    # (MOCK too: a demo on Cloud Run still can't take bodies over 32 MiB, and mock /analyze takes an upload_id)
+    if not SESSIONS_BUCKET:
         raise HTTPException(404, "Direct upload isn't available here; send the video to /analyze.")
     # Without the cookie the next /analyze would run as another identity and never find this upload.
     identity.require(request, "a direct upload")
@@ -1039,8 +1057,8 @@ async def _analyze(
     except BaseException:                  # no video (expired upload, storage error): no folder either
         if made_folder:
             await asyncio.to_thread(delete_session_files, session_id)
-        elif claimed:                      # a typed id this request claimed (its folder was empty): free again
-            await asyncio.to_thread(delete_session_files, session_id)
+        elif claimed:                      # a typed id this request claimed: free again, unless another answer
+            await asyncio.to_thread(release_claim, session_id)   # of this browser is using the folder meanwhile
         raise
     # From here the video is stored: whatever happens next (a failed call, a bug), it is deleted.
     try:
@@ -1191,6 +1209,12 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
             await asyncio.to_thread(store_delete_quietly, sid, name)
 
 
+def release_claim(session_id: str):
+    """Give back a typed id whose answer stored nothing (its own failed upload removes what it wrote)."""
+    if store_files(session_id) in ([], ["owner.json"]):
+        store_delete_quietly(session_id, "owner.json")
+
+
 def still_ours(session_id: str, user: str) -> bool:
     """A typed id's folder is still this browser's: its owner.json, put back if a "Delete my history"
     running meanwhile removed it (a no-op when it is there)."""
@@ -1289,8 +1313,10 @@ def validate_gaze_task(task) -> dict:
             bad(f"step {i}: target must be one of {sorted(GAZE_TARGETS)}")
         try:
             start, end = float(st["start_s"]), float(st["end_s"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):   # OverflowError: an integer too big for a float
             bad(f"step {i}: start_s and end_s must be numbers")
+        if not (math.isfinite(start) and math.isfinite(end)) or start < 0:   # Infinity isn't JSON for training
+            bad(f"step {i}: start_s and end_s must be seconds from 0")
         if not end > start:
             bad(f"step {i}: end_s must be greater than start_s")
         if start < last_end:
@@ -1434,7 +1460,8 @@ async def consent_withdraw(request: Request):
             raise HTTPException(422, "withdraw_code must be 64 hex characters.")
         h = code.strip().lower()
     elif legacy is not None:
-        if not isinstance(legacy, str) or not 0 < len(legacy) <= 200:
+        # That page made crypto.randomUUID() values, or digits where it had none.
+        if not isinstance(legacy, str) or not LEGACY_CLIENT_ID.fullmatch(legacy):
             raise HTTPException(422, "client_id must be the earlier page's id.")
         h = user_hash(legacy)
     else:
