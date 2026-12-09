@@ -368,6 +368,13 @@ def install(app, gateway):
         try:
             gone = forget(user, rows=done)
         except SQLAlchemyError as exc:
+            # The files went but the rows stay: each folder must stay this browser's, or another browser
+            # could claim a typed id that a row here still names (and its answers could never be saved).
+            for sid, _ in done:
+                try:
+                    gateway.still_ours(sid, user)
+                except Exception:
+                    pass
             raise unavailable(exc) from exc
         # A row an answer replaced meanwhile stays (forget), and so must its folder's owner: the delete above
         # may have removed owner.json after that answer checked it. Only rows still listed: one another

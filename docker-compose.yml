@@ -51,8 +51,9 @@ services:
   sessions-init:
     image: busybox:1.36
     user: "0:0"
-    # Already uid 1000's (e.g. a root-squashed NFS home, where root may change nothing): leave it as it is.
-    command: ["sh", "-c", "[ \"$$(stat -c %u /sessions)\" = 1000 ] || chown 1000:1000 /sessions || chmod 777 /sessions"]
+    # Already uid 1000's or open to everyone (e.g. a root-squashed NFS home, where root may change nothing):
+    # leave it as it is. If nothing works, warn and let the stack start: api-service's own write error says more.
+    command: ["sh", "-c", "[ \"$$(stat -c %u /sessions)\" = 1000 ] || [ \"$$(stat -c %a /sessions)\" = 777 ] || chown 1000:1000 /sessions || chmod 777 /sessions || echo 'sessions-init: could not give /sessions to uid 1000; make it writable for uid 1000 yourself' >&2"]
     volumes:
       - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
     network_mode: none

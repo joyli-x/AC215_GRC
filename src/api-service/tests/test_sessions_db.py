@@ -504,3 +504,23 @@ def test_a_history_check_that_ends_between_polls_still_counts(monkeypatch):
         return first, await main.cached_history_status(0.05)
     assert asyncio.run(two_polls()) == ("postgres", "down")
     assert len(checks) == 1
+
+
+def test_a_delete_whose_rows_stay_keeps_their_folders_claimed(client, tmp_path, monkeypatch):
+    """Files deleted, then the database fails: the rows stay, so their folders must stay this browser's."""
+    analyze(client, session_id="kept1")
+    user = main.user_hash(client.cookies[identity.COOKIE])
+
+    def broken(*a, **k):
+        raise OperationalError("delete", {}, Exception("connection refused"))
+    monkeypatch.setattr(sessions_db, "forget", broken)
+    assert client.delete("/sessions").status_code == 503
+    assert main.session_owner("kept1") == user
+
+
+def test_an_answer_under_an_id_another_browsers_row_still_holds_says_so(client, monkeypatch):
+    """Another browser's row for this id outlived its delete: the answer can't be saved, and that isn't an
+    outage the user should wait out."""
+    sessions_db.record(result("held"), "someone-else")
+    r = analyze(client, session_id="held")
+    assert r.status_code == 200 and r.json()["history"] == {"saved": False, "reason": "session_id_taken"}

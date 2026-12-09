@@ -1522,6 +1522,120 @@ test("calibration: reopened while consent or the camera is awaited, the popup ke
   } finally { env.cleanup(); }
 });
 
+test("calibration: Calibrate or Re-calibrate during the task opens no popup over it; the task goes on, and Cancel still ends it", async () => {
+  for (const end of ["runs to its end", "cancelled"]) {
+    let task = null;
+    const env = await loadApp({ ...CAMERA, route: (req) => {
+      if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+      if (/\/calibration$/.test(req.path)) { task = JSON.parse(req.body.get("gaze_task")); return { status: 200, body: { keep_features: false, status: "complete" } }; }
+    } });
+    try {
+      await settle();
+      await env.nav("settings").click();
+      await env.$("st-recal").click();
+      const run = env.$("cal-start").click();
+      await settle(20);
+      await calSteps(env, 2);
+      await env.$("cal-open").click();                              // Space or Enter on a button behind the overlay
+      await env.$("st-recal").click();
+      assert.equal(env.$("cal-dialog").open, false, end);
+      assert.equal(env.$("cal").hidden, false, end);
+      assert.equal(env.recorders.length, 1, end);
+      assert.equal(env.recorders[0].state, "recording", end);
+      if (end === "cancelled") {
+        await env.$("cal-cancel").click();
+        await run;
+        assert.equal(task, null, end);
+        assert.equal(env.$("cal-status").textContent, CAL_CANCELLED, end);
+      } else {
+        for (let i = 2; i < CAL_STEP_MS.length; i++) {
+          env.fire(CAL_STEP_MS[i]); await settle();
+          if (i < CAL_STEP_MS.length - 1) { env.fire(800); await settle(); }
+        }
+        await run;
+        assert.equal(task.completed, true, end);
+        assert.equal(task.steps.length, CAL_STEP_MS.length, end);
+        assert.match(env.$("cal-status").textContent, /^Calibration saved/, end);
+      }
+      assert.equal(env.$("cal-dialog").open, true, end);           // the popup comes back only after the task
+      assert.equal(env.$("cal").hidden, true, end);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration: reopened during the upload, the popup and Settings keep 'Uploading calibration…', then show the outcome", async () => {
+  const upload = deferred();
+  const env = await loadApp({ ...CAMERA, route: (req) => {
+    if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+    if (/\/calibration$/.test(req.path)) return upload.promise;
+  } });
+  const both = () => [env.$("cal-status").textContent, env.$("st-cal-status").textContent];
+  try {
+    await settle();
+    await env.nav("settings").click();
+    await env.$("st-recal").click();
+    const run = env.$("cal-start").click();
+    await settle(20);
+    await calSteps(env);
+    await settle(20);
+    assert.deepEqual(both(), ["Uploading calibration…", "Uploading calibration…"]);
+    for (const button of ["st-recal", "cal-open"]) {
+      await closePopup(env);
+      await env.$(button).click();
+      assert.equal(env.$("cal-dialog").open, true, button);
+      assert.deepEqual(both(), ["Uploading calibration…", "Uploading calibration…"], button);
+      assert.equal(env.$("cal-start").disabled, true, button);
+    }
+    upload.resolve({ status: 200, body: { keep_features: false, status: "complete" } });
+    await run;
+    assert.match(env.$("cal-status").textContent, /^Calibration saved/);
+    assert.equal(env.$("st-cal-status").textContent, env.$("cal-status").textContent);
+    assert.equal(env.$("cal-start").disabled, false);
+    await closePopup(env);
+    await env.$("st-recal").click();                                // the run is over: a fresh popup, as before
+    assert.deepEqual(both(), ["", ""]);
+  } finally { env.cleanup(); }
+});
+
+test("Settings: a delete status ('Deleted.', 'Couldn't delete') goes once a later read finds a practice memory; 'Deleting…' stays until it answers", async () => {
+  const saved = { revision: 1, profile: { job_description: "JD", resume_text: "CV" }, coaching_memory: null };
+  let mem = { status: 200, body: saved }, del = () => { mem = { status: 204 }; return { status: 204 }; };
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "DELETE") return del();
+    if (req.path === "/learner/memory") return mem;
+    if (req.path === "/practice-rounds") { mem = { status: 200, body: { ...saved, revision: 2 } }; return ROUND; }
+  } });
+  const reopen = async () => { await env.nav("practice").click(); await env.nav("settings").click(); await settle(); };
+  try {
+    await settle();
+    await env.nav("settings").click(); await settle();
+    await env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+    await env.nav("practice").click();
+    env.$("jd").value = "JD"; env.$("cv").value = "CV";
+    await env.$("q-go").click(); await settle();                    // a new round saves the résumé again
+    await env.nav("settings").click(); await settle();
+    assert.match(env.$("mem-status").textContent, /^Saved: your résumé/);
+    assert.equal(env.$("mem-delete").hidden, false);
+    assert.equal(env.$("mem-delete-status").textContent, "");
+    del = () => ({ status: 500, body: { detail: "Storage is down." } });
+    await env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Couldn't delete: Storage is down.");
+    await reopen();
+    assert.equal(env.$("mem-delete-status").textContent, "");
+    const slow = deferred();
+    del = () => slow.promise;
+    const deleting = env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Deleting…");
+    await reopen();                                                 // a read that finds it while the DELETE is out
+    assert.equal(env.$("mem-delete-status").textContent, "Deleting…");
+    slow.resolve({ status: 204 });
+    await deleting;
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+    assert.match(env.$("mem-status").textContent, /^Nothing saved/);
+  } finally { env.cleanup(); }
+});
+
 test("live hints that couldn't run: their notice stays through the recording and after it", async () => {
   const env = await loadApp({ camera: true, storage: { grc_think: "0" } });
   const make = document.createElement;

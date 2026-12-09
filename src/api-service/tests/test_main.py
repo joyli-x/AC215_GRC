@@ -1,6 +1,7 @@
 """The front desk saves the upload, calls each service with the same path, and merges the answers."""
 import asyncio
 import json
+import types
 from pathlib import Path
 import re
 import httpx
@@ -179,6 +180,7 @@ class FakeBucket:
     def __init__(self):
         self.objects = {}
         self.uploaded = {}
+        self.staged_missing = False              # True: /analyze looks the staged upload up for real
 
     def write(self, name, data):
         self.objects[name] = data
@@ -212,6 +214,15 @@ def use_fake_bucket(monkeypatch):
     monkeypatch.setattr(main, "SESSIONS_BUCKET", "my-bucket")
     for fn in ("write", "upload", "create", "read", "delete", "list"):
         monkeypatch.setattr(main, f"bucket_{fn}", getattr(fake, fn))
+    real = main.staged_upload
+
+    def staged(user, upload_id):                 # a direct upload is in place unless a test says otherwise
+        if fake.staged_missing:
+            return real(user, upload_id)
+        if main.upload_taken(user, upload_id):
+            raise main.HTTPException(409, main.ALREADY_ANALYZED)
+        return types.SimpleNamespace(md5_hash="fake-md5")
+    monkeypatch.setattr(main, "staged_upload", staged)
     return fake
 
 
@@ -1161,3 +1172,45 @@ def test_consent_from_the_earlier_page_can_still_be_withdrawn(gaze, tmp_path):
     page = TestClient(main.app).get("/", headers={"accept": "text/html,*/*"})
     assert page.headers["content-type"].startswith("text/html") and "grc_client_id" in page.text
     assert "connect-src 'self'" in page.headers["content-security-policy"]
+
+
+def test_a_made_up_upload_id_claims_nothing(calls, bucket, monkeypatch):
+    """/analyze doesn't charge a direct upload (POST /uploads did): an upload_id that isn't this browser's
+    live upload must be refused before any write, or it could claim typed Session IDs for free."""
+    class Missing:
+        def reload(self):
+            raise main.NotFound("no such upload")
+    monkeypatch.setattr(main, "_bucket", lambda: types.SimpleNamespace(blob=lambda name: Missing()))
+    bucket.staged_missing = True
+    for i in range(5):
+        r = browser().post("/analyze", data={"upload_id": f"{i:032x}.webm", "session_id": f"interview{i}"})
+        assert r.status_code == 422
+    assert not [k for k in bucket.objects if k.startswith("sessions/")]
+    assert upload(who="browser-2", session_id="interview3").status_code == 200
+
+
+def test_a_typed_id_whose_upload_cant_be_taken_stays_free(calls, bucket, monkeypatch):
+    def expired(user, upload_id, session_id):
+        raise main.HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    monkeypatch.setattr(main, "take_staged_upload", expired)
+    r = browser().post("/analyze", data={"upload_id": "0" * 32 + ".webm", "session_id": "mine1"})
+    assert r.status_code == 422 and "sessions/mine1/owner.json" not in bucket.objects
+    assert upload(who="browser-2", session_id="mine1").status_code == 200
+
+
+def test_a_question_the_bank_no_longer_has_is_graded_by_its_text(calls, monkeypatch):
+    """The bank was rebuilt after the page got the id: grade against the question the user saw."""
+    asked = []
+    plain = main.post_json
+
+    async def rag_without_that_id(service, url, payload):
+        if service == "rag":
+            asked.append(dict(payload))
+            if "question_id" in payload:
+                raise main.ServiceError("rag", "HTTP 404", 404, {"error": "Unknown question_id"})
+        return await plain(service, url, payload)
+    monkeypatch.setattr(main, "post_json", rag_without_that_id)
+    r = upload(question_id="gone-123", question_text="Tell me about a conflict.").json()
+    assert r["grading"] == {"status": "done", "reason": None} and r["status"] == "complete"
+    assert [("question_id" in a, a.get("question")) for a in asked] == [(True, None),
+                                                                      (False, "Tell me about a conflict.")]

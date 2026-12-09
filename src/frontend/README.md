@@ -141,6 +141,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   the camera is asked for, the status says so ("Saving your consent…", "Waiting for the camera…"); closing the popup
   then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
   started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on.
+  During the task the overlay has the keyboard focus (on Cancel), and Calibrate / Re-calibrate do nothing: a popup
+  would cover the targets, so only Cancel stops the task. Reopened during the upload, the popup and Settings keep
+  "Uploading calibration…" until the outcome arrives; only a reopen after the run clears the old outcome.
   If the camera stops during the task (unplugged, or its permission taken back), nothing is uploaded and the popup
   says to start again: only a task that ran every step is sent, with `completed: true`.
   Every status is written to the popup and to Settings' calibration line, so an outcome that comes after the popup
@@ -217,7 +220,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 - **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`, re-read whenever Settings opens;
   deleting it keeps the history; "Nothing saved" and no Delete button only when the read answered 204: when it
   fails, Settings says it couldn't check and keeps Delete, and a Delete answered 404 says there was nothing; only the
-  newest read counts, and a read answered after a Delete is ignored, so it can't bring the deleted résumé back), `DELETE /sessions` (saved answers and their stored results; the reply's
+  newest read counts, and a read answered after a Delete is ignored, so it can't bring the deleted résumé back;
+  a delete status such as "Deleted." goes once a later read finds a memory again, but "Deleting…" stays until the
+  DELETE answers), `DELETE /sessions` (saved answers and their stored results; the reply's
   `not_deleted` counts answers that couldn't be deleted now, and the page says how many and to press the button
   again, never "nothing to delete", `forgetText`), `POST
   /consent/withdraw` (the button sends `{}` for this browser's cookie, then `{withdraw_code}` once per code in

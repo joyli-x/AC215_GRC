@@ -55,6 +55,7 @@ from google.api_core.exceptions import NotFound, PreconditionFailed
 import identity
 import practice
 import sessions_db
+from sqlalchemy.exc import IntegrityError
 
 AUDIO_URL = os.environ.get("AUDIO_URL", "http://localhost:8002")    # the ports the service READMEs use
 VISUAL_URL = os.environ.get("VISUAL_URL", "http://localhost:8003")
@@ -358,17 +359,19 @@ def session_owner(session_id: str) -> str | None:
     return "?" if store_files(session_id) else None
 
 
-def claim_session(session_id: str, user: str):
+def claim_session(session_id: str, user: str) -> bool:
     """The first browser to use a session id owns it; anyone else gets 409. A session id typed into
-    the page (or reused by a script) can't overwrite, read or re-consent someone else's answer."""
+    the page (or reused by a script) can't overwrite, read or re-consent someone else's answer.
+    True when this call made the claim (owner.json is new)."""
     owner = session_owner(session_id)
     if owner is None:
         if store_create_json(session_id, "owner.json", {"user_hash": user}):
-            return
+            return True
         owner = session_owner(session_id)                    # lost a race: whoever won owns it
     if owner != user:
         # The page adds where to change it ("Clear the Session ID under Advanced").
         raise HTTPException(409, "That session ID is already used by another browser.")
+    return False
 
 
 def delete_session_files(session_id: str):
@@ -505,6 +508,18 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
 ALREADY_ANALYZED = "That upload was already analyzed."
 
 
+def staged_upload(user: str, upload_id: str):
+    """This browser's direct upload, not yet analyzed: its blob (metadata loaded), else 409 or 422."""
+    if upload_taken(user, upload_id):
+        raise HTTPException(409, ALREADY_ANALYZED)
+    blob = _bucket().blob(staged_key(user, upload_id))
+    try:
+        blob.reload()
+    except NotFound:
+        raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    return blob
+
+
 def upload_taken(user: str, upload_id: str) -> bool:
     return bucket_read(staged_key(user, upload_id) + ".taken") is not None
 
@@ -571,6 +586,11 @@ async def post_json(service: str, url: str, payload: dict) -> dict:
         return body
     except ValueError as exc:
         raise ServiceError(service, "Invalid JSON response") from exc
+
+
+def unknown_question(e: ServiceError) -> bool:
+    """RAG's 404 for a question_id its bank doesn't have."""
+    return e.status_code == 404 and isinstance(e.payload, dict) and e.payload.get("error") == "Unknown question_id"
 
 
 async def call(service: str, session_id: str, url: str, payload: dict) -> dict:
@@ -948,21 +968,19 @@ async def _analyze(
     elif typed_id:
         identity.require(request, "an answer under a Session ID")
     question = question_text.strip() or None
+    staged = None
+    if video is None:
+        # Before anything is claimed or written (a round's claim, a typed id's owner.json, a generated folder):
+        # a direct upload isn't charged here, so an upload_id that isn't this browser's live upload buys nothing.
+        staged = await asyncio.to_thread(staged_upload, user, upload_id)
     prepared = None
+    claimed = False
     if practice_id:
         # Stable attempt IDs make retries safe; the digest tells a retry from a different answer.
         if video is not None:
             digest = await asyncio.to_thread(_upload_digest, video.file)
         else:
-            # before prepare_answer writes a claim: an upload used once must not buy more claims
-            if await asyncio.to_thread(upload_taken, user, upload_id):
-                raise HTTPException(409, ALREADY_ANALYZED)
-            blob = _bucket().blob(staged_key(user, upload_id))
-            try:
-                await asyncio.to_thread(blob.reload)
-            except NotFound:
-                raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
-            digest = "md5:" + (blob.md5_hash or "")
+            digest = "md5:" + (staged.md5_hash or "")
         prepared = await asyncio.to_thread(practice.prepare_answer, sys.modules[__name__], request, practice_id,
                                            question_id, attempt_id or uuid.uuid4().hex, digest)
         session_id = prepared["session_id"]
@@ -979,7 +997,7 @@ async def _analyze(
             # Graded before, but its full result wasn't stored: answer with the saved grade.
             return await asyncio.to_thread(saved_grade_result, prepared, question_id, question)
     elif typed_id:
-        await asyncio.to_thread(claim_session, session_id, user)
+        claimed = await asyncio.to_thread(claim_session, session_id, user)
 
     if MOCK:
         if prepared:
@@ -1009,6 +1027,8 @@ async def _analyze(
     except BaseException:                  # no video (expired upload, storage error): no folder either
         if made_folder:
             await asyncio.to_thread(delete_session_files, session_id)
+        elif claimed:                      # a typed id this request claimed: it stays free without a video
+            await asyncio.to_thread(store_delete_quietly, session_id, "owner.json")
         raise
     # From here the video is stored: whatever happens next (a failed call, a bug), it is deleted.
     try:
@@ -1067,7 +1087,14 @@ async def _analyze(
         # A bank id lets RAG use the question's competencies; free text works too.
         ask.update({"question_id": question_id} if question_id else {"question": question})
         try:
-            evaluation = await call("rag", session_id, f"{RAG_URL}/v1/answers/evaluate", ask)
+            try:
+                evaluation = await call("rag", session_id, f"{RAG_URL}/v1/answers/evaluate", ask)
+            except ServiceError as e:
+                # The bank was rebuilt since the page got this id: grade against the question the user saw.
+                if not (question and question_id and unknown_question(e)):
+                    raise
+                ask = {k: v for k, v in ask.items() if k != "question_id"} | {"question": question}
+                evaluation = await call("rag", session_id, f"{RAG_URL}/v1/answers/evaluate", ask)
             grading = {"status": "done", "reason": None}
         except ServiceError as e:
             unavailable.append({"service": "rag", "detail": str(e)})
@@ -1210,6 +1237,9 @@ async def remember(result: dict, user: str, parent_session_id: str = ""):
         row = await asyncio.wait_for(record, DB_WAIT_S)
         result["history"] = {"saved": True, "parent_session_id": row["parent_session_id"]}
         log_stage(result["session_id"], "history", started)
+    except IntegrityError as exc:  # another browser's row still holds this session id (its delete failed)
+        result["history"] = {"saved": False, "reason": "session_id_taken"}
+        log_stage(result["session_id"], "history", started, "error", type(exc).__name__)
     except Exception as exc:  # SQLAlchemy, driver or disk errors, or no answer within DB_WAIT_S, alike
         result["history"] = {"saved": False, "reason": "history_unavailable"}
         log_stage(result["session_id"], "history", started, "error", type(exc).__name__)

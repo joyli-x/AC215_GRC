@@ -540,6 +540,7 @@ function renderMemory() {
     return;
   }
   if (!memory) { $("mem-status").textContent = "Nothing saved. Memory starts when you start a practice round."; return; }
+  if (!memDeletes) $("mem-delete-status").textContent = "";   // a memory saved since: an old "Deleted." no longer holds
   const weak = ((cm && cm.recurring_weaknesses) || []).map((w) => pretty(w.dimension));
   $("mem-status").textContent = "Saved: your résumé and job description" +
     (cm ? ", " + cm.attempt_count + " graded round answer" + (cm.attempt_count === 1 ? "" : "s") : "") +
@@ -1425,6 +1426,7 @@ function setCalStatus(text) { $("cal-status").textContent = text; $("st-cal-stat
 const CAL_CANCELLED_TEXT = "Calibration cancelled, nothing uploaded.";
 const CAL_CAMERA_STOPPED_TEXT = "The camera stopped, so the calibration wasn't saved. Start it again.";
 let calWait = null;               // {closed} while calibrate waits for consent and the camera, before the task starts
+let calBusy = false;              // from Start until the run's outcome (consent, camera, task, upload)
 
 async function runCalibration() {
   const start = $("cal-start");
@@ -1434,8 +1436,8 @@ async function runCalibration() {
   if (isRecording()) { setCalStatus("Stop your recording first."); return; }
   if (window.isSecureContext === false) { setCalStatus("The calibration needs a secure page (https://) or localhost."); return; }
   if (!navigator.mediaDevices || !window.MediaRecorder) { setCalStatus("This browser can't record video, so it can't run the calibration."); return; }
-  start.disabled = true;                            // one calibration at a time (a double click sent two)
-  try { await calibrate(); } finally { start.disabled = false; }
+  start.disabled = true; calBusy = true;            // one calibration at a time (a double click sent two)
+  try { await calibrate(); } finally { start.disabled = false; calBusy = false; }
 }
 async function calibrate() {
   cameraOff();
@@ -1474,6 +1476,7 @@ async function calibrate() {
   camStream.getTracks().forEach((tr) => tr.addEventListener("ended", endEarly));
   $("cal-dialog").close();                          // a modal dialog would sit above the task overlay
   const overlay = $("cal"); overlay.hidden = false; calBlank();
+  $("cal-cancel").focus();                          // keys go to the overlay, not to the Calibrate button behind it
   try { await overlay.requestFullscreen(); } catch { /* fullscreen is optional */ }
 
   const stopped = new Promise((resolve) => { rec.onstop = resolve; });
@@ -1530,12 +1533,17 @@ $("cal-open").addEventListener("click", () => {
   reopenCalibration();
 });
 $("st-recal").addEventListener("click", reopenCalibration);
-// Reopened while consent or the camera is awaited: that run goes on, and its status ("Waiting for the camera…") stays.
+// During the task it does nothing: the popup would cover the task's targets (only the overlay's Cancel stops it).
+// Reopened while consent, the camera or the upload is awaited: that run goes on, and its status
+// ("Waiting for the camera…", "Uploading calibration…") stays. Only once the run is over is the old outcome cleared.
 function reopenCalibration() {
-  if (calWait) calWait.closed = false; else setCalStatus(calNote());
+  if (cal && !cal.over) return;
+  if (calWait) calWait.closed = false;
+  if (!calBusy) setCalStatus(calNote());
   openCalibration();
 }
-// Closed (✕ or Esc) while consent or the camera is awaited: calibrate gives up when they answer.
+// Closed (✕ or Esc) while consent or the camera is awaited: calibrate gives up when they answer. Closed during the
+// upload: the upload goes on, and its outcome still shows in Settings.
 $("cal-dialog").addEventListener("close", () => { if (calWait) calWait.closed = true; });
 $("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = true; if (cal.wake) cal.wake(); } });
 
