@@ -68,6 +68,9 @@ stopping that needs an edge limit by IP (e.g. Cloud Armor), which this project d
 
 If one of audio or visual fails, the response is still `200` with `status: "partial"` and an `unavailable` list naming the
 missing service (grading is skipped when audio is missing). Only when both fail is it `502` with `{"detail": "..."}`.
+Audio or visual answering Cloud Run's `429` (every instance busy: visual takes one video per instance, at most 3) is
+not a failure: the call is sent again with backoff for up to `BUSY_WAIT_S` (600 s), and `/health` reads that service
+as `busy`, not down.
 A video longer than 10 minutes (`MAX_MEDIA_S` in audio and visual, which measure it) is `422` "This video is longer
 than 10 minutes. ...", so a length the browser couldn't read is still capped.
 `grading` = `{"status": "done"|"skipped"|"unavailable", "reason": null|"no_question"|"audio_unavailable"|"no_speech"|"rag_unavailable"}`. A silent recording is `complete` with reason `no_speech` (audio worked, heard nothing); an audio HTTP failure is `partial` with `audio_unavailable`.
@@ -152,7 +155,7 @@ Contract and flow: `docs/gaze_training_data.md`. The page's "Eye-contact calibra
 | Request | Body | Does |
 |---|---|---|
 | `POST /sessions/{id}/consent` | JSON `{"training_consent": bool, "consent_version": "2026-11-v1"}` | claims the session id for this browser (409 if another owns it; practice-round ids are refused), writes `consent.json` with this browser's `user_hash` and an index entry `consents/<user_hash>/<id>`; returns `withdraw_code`. The page uses a separate session id for calibration, not an answer's |
-| `POST /sessions/{id}/calibration` | multipart `video` (.webm) + `gaze_task` (JSON string, validated: known targets, `end_s > start_s`, in order, at least one `camera` step; else 422) | saves `calibration.webm` + `gaze_task.json`, then calls visual with `keep_features = consent given and not withdrawn`; visual keeps `calibration_evaluate.parquet` only then. Consent is read again after visual: withdrawn meanwhile → nothing is kept. Visual down → `status: "partial"` and `keep_features: false`: nothing was measured, so `gaze_task.json` isn't kept either. |
+| `POST /sessions/{id}/calibration` | multipart `video` (.webm) + `gaze_task` (JSON string, validated: known targets, `end_s > start_s`, in order, at least one `camera` step; else 422) | saves `calibration.webm` + `gaze_task.json`, then calls visual with `keep_features = consent given and not withdrawn`; visual keeps `calibration_evaluate.parquet` only then. Consent is read again after visual: withdrawn meanwhile → nothing is kept. Visual down → `status: "partial"` and `keep_features: false`: nothing was measured, so `gaze_task.json` isn't kept either. A clip whose store fails part-way is removed. `POST /sessions/{id}/consent` answers the same `429` as the running cap before the one-minute task, so a full browser or instance is refused before it, not after. |
 | `POST /consent/withdraw` | JSON `{}` (this browser, by its cookie), `{"withdraw_code": "<code>"}`, or `{"client_id": "<id>"}` (the random id of the page served at `/` until 2 Dec 2026, which never showed a code; `GET /` in a browser still offers that withdrawal, and the id grants nothing else). An empty body counts as `{}`; a body that isn't JSON is `400`, and one that isn't an object or has other keys `422` (never read as "this browser") | for every session with that user's hash (found through the `consents/<user_hash>/` index, not by reading every consent; the first withdrawal on an older store builds the index once): sets `withdrawn_at`, deletes `calibration_evaluate.parquet` and any calibration clip left; returns the count |
 
 Withdrawing without the page: the consent response includes `withdraw_code` (the 64-hex pseudonym). The page
@@ -228,6 +231,8 @@ AUDIO_URL=http://localhost:8002 VISUAL_URL=http://localhost:8003 RAG_URL=http://
 These are the same host ports `docker-compose.yml` publishes (audio 8002, interview-rag 8090; visual has none, so
 8003 is free). Audio and visual open the video at the path api-service sends them, so give api-service an absolute
 `SESSIONS_DIR`. Or skip the others: `MOCK=1 uv run uvicorn main:app --port 8000` answers from `static/sample.json`.
+Mock mode never grades, so it starts no practice rounds (`POST /practice-rounds` is `503`, and the page offers untracked
+questions instead).
 
 ## Tests
 

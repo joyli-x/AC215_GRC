@@ -592,3 +592,11 @@ def test_reading_a_round_lists_the_servers_answered_questions(setup):
     answered = client.get(f"/practice-rounds/{pid}").json()["answered"]
     assert sorted(answered) == ["q1", "q2", "q3", "q4", "q5"] and answered["q5"]["session_id"].endswith("_retry")
     assert answered["q1"]["session_id"].endswith("_first")
+
+
+def test_mock_mode_starts_no_round_so_answers_arent_refused_later(setup, monkeypatch):
+    """Mock never grades: a round would refuse every answer. The page falls back to untracked questions."""
+    client, seen = setup
+    monkeypatch.setattr(main, "MOCK", True)
+    r = client.post("/practice-rounds", json={"resume_text": "Built an API", "job_description": "Backend engineer"})
+    assert r.status_code == 503 and "mock mode" in r.json()["detail"] and not seen

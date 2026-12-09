@@ -340,6 +340,8 @@ $("q-go").addEventListener("click", async () => {
    The server keeps the round and the learner's memory behind an HttpOnly cookie. This browser remembers
    which round is active and which of its questions were answered (localStorage grc_round). */
 let round = null;                 // {practice_id, questions, answered: {question_id: {session_id, mean}}, progress, followup}
+let roundUnread = false;          // the saved round's last read failed (no answer, 5xx, 429): Home offers to read it again
+let restoring = false;            // that read is out: one at a time
 let memory = null;                // GET /learner/memory, or null when there is none
 let memoryUnknown = false;        // the last GET /learner/memory failed: there may be a memory we couldn't read
 
@@ -379,7 +381,7 @@ window.addEventListener("storage", (e) => {
   renderRound();
 });
 let roundSeq = 0;                 // bumped by setRound: a start-up restore answered after a change is dropped
-function setRound(r) { round = r; roundSeq++; saveRound(); renderRound(); }
+function setRound(r) { round = r; roundSeq++; roundUnread = false; saveRound(); renderRound(); }
 const roundTotal = () => (round ? round.questions.length : 0);
 const roundAnswered = () => (round ? round.questions.filter((q) => round.answered[q.question_id]).length : 0);
 const roundQuestion = (q, i) => ({ ...q, practice_id: round.practice_id, round_index: i });
@@ -392,6 +394,8 @@ const nextRoundQuestion = () => {
 function renderRound() {
   const panel = $("round-panel");
   panel.hidden = !round;
+  $("round-unread").hidden = !!round || !roundUnread;
+  $("round-unread-retry").disabled = restoring;
   if (!round) { $("re-round").hidden = true; return; }
   const n = roundAnswered(), total = roundTotal();
   $("round-count").textContent = n + " of " + total + " answered";
@@ -546,6 +550,7 @@ function recordRoundAnswer(r) {
 // Only the newest read counts, and none sent before a Delete answered (memorySeq): a late one would bring it back.
 // memDeleteEnd: memorySeq when the last Delete answered, so only a read sent after that clears its status.
 let memorySeq = 0, memDeleteEnd = 0;
+let prefilled = null;             // {jd, cv}: what the memory filled Home's fields with, so Delete clears only that
 async function loadMemory() {
   const seq = ++memorySeq;
   let m = null, unknown = false;
@@ -555,30 +560,42 @@ async function loadMemory() {
   const p = (memory && memory.profile) || {};
   if (p.job_description && p.resume_text && !$("jd").value && !$("cv").value) {
     $("jd").value = p.job_description; $("cv").value = p.resume_text; $("q-saved").hidden = false;
+    prefilled = { jd: p.job_description, cv: p.resume_text };
   }
   renderMemory(seq > memDeleteEnd);
   return memory;
 }
 // Its reply counts only if the round is still the one it asked for: none set or dropped here meanwhile (roundSeq, a
 // new round or a deleted memory), and still the saved one (another tab may have saved its own).
+// Only a 401/404 means the round is gone. Any other failure (no answer, 5xx, 429) is "not read yet": grc_round is
+// kept, and Home says so with "Try again"; it is also read again whenever Home is shown (rereadRound).
 async function restoreRound() {
   const saved = savedRound(), seq = roundSeq;
-  if (!saved || !saved.practice_id) return;
+  if (!saved || !saved.practice_id) { roundUnread = false; renderRound(); return; }   // dropped meanwhile, maybe in another tab
+  if (restoring) return;
   const unchanged = () => seq === roundSeq && (savedRound() || {}).practice_id === saved.practice_id;
+  restoring = true; renderRound();
   try {
     const j = await request("/practice-rounds/" + encodeURIComponent(saved.practice_id));
     if (!unchanged()) return;
     round = { practice_id: saved.practice_id, questions: j.questions || [], answered: savedRound().answered || {},
       progress: j.progress, followup: j.followup || null };
+    roundUnread = false;
     takeServerAnswers(j);
-  } catch (e) { if ((e.status === 401 || e.status === 404) && unchanged()) setRound(null); }
+  } catch (e) {
+    if (!unchanged()) return;
+    if (e.status === 401 || e.status === 404) setRound(null);
+    else roundUnread = true;
+  } finally { restoring = false; renderRound(); }
 }
+$("round-unread-retry").addEventListener("click", () => restoreRound());
 // The active round read again, for an answer the page never saw come back that the server may have counted (Cancel
 // once sent, a 504, another tab): when Home is shown, and right after such an answer (analyze). Its reply counts
 // only for the same round, unchanged meanwhile (roundSeq: a new round or a deleted memory). A failure changes
-// nothing: the next answer or follow-up request finds out if the round is gone.
+// nothing: the next answer or follow-up request finds out if the round is gone. A saved round not read yet
+// (restoreRound failed) is read now.
 async function rereadRound() {
-  if (!round) return;
+  if (!round) { if (roundUnread) restoreRound(); return; }
   const id = round.practice_id, seq = roundSeq;
   let j;
   try { j = await request("/practice-rounds/" + encodeURIComponent(id)); } catch { return; }
@@ -637,7 +654,9 @@ $("mem-delete").addEventListener("click", async () => {
   const onScreen = ["record", "retry"].includes(current) && stillOn(current) && !!(question && question.practice_id);
   if (onScreen) roundLost(ROUND_DELETED_TEXT); else if (dropRoundSelection()) chosen = true;
   renderMemory();
-  if (!$("q-saved").hidden) { $("jd").value = ""; $("cv").value = ""; }   // Home's copy came from the memory
+  // Home's copy of the memory goes with it: a field only while it still holds the filled-in text, never what was typed since
+  if (prefilled) for (const id of ["jd", "cv"]) { if ($(id).value === prefilled[id]) $(id).value = ""; }
+  prefilled = null;
   $("q-saved").hidden = true;
   drillPool = []; try { localStorage.removeItem("grc_drill_pool"); } catch { /* no storage */ }   // it came from the résumé
   s.textContent = text;
@@ -1518,9 +1537,14 @@ const CAL_CANCELLED_TEXT = "Calibration cancelled, nothing uploaded.";
 const CAL_CAMERA_STOPPED_TEXT = "The camera stopped, so the calibration wasn't saved. Start it again.";
 let calWait = null;               // {closed} while calibrate waits for consent and the camera, before the task starts
 let calBusy = false;              // from Start until the run's outcome (consent, camera, task, upload)
+// {sid, video, task}: a recorded task whose upload was refused as busy (429), failed (5xx) or got no answer. "Upload
+// again" sends the same clip and step times (no new task), until the popup is closed or a new calibration starts.
+let calKept = null;
+function keepCal(k) { calKept = k; $("cal-retry").hidden = !k; }
 
 async function runCalibration() {
   const start = $("cal-start");
+  keepCal(null);
   setCalStatus("");
   // consent and the clip would come from two different browsers to the server: refuse before the minute is spent
   if (cookiesOff()) { setCalStatus(CALIBRATION_NEEDS_COOKIES_TEXT); return; }
@@ -1600,17 +1624,32 @@ async function calibrate() {
   // 3. upload the clip + the step times
   const task = { schema_version: 1, session_id: sid, completed: c.finished, app_version: APP_VERSION,
     screen: { width_px: window.screen.width, height_px: window.screen.height }, steps: c.steps };
+  await uploadCal({ sid, video: new Blob(parts, { type: "video/webm" }), task });
+}
+// Refused as busy (429: places filled during the minute), a server error or no answer: sending the same clip again
+// can help, so it is kept for "Upload again" while the popup is open. Not after the popup was closed during the upload.
+async function uploadCal(k) {
   const fd = new FormData();
-  fd.append("video", new Blob(parts, { type: "video/webm" }), "calibration.webm");
-  fd.append("gaze_task", JSON.stringify(task));
+  fd.append("video", k.video, "calibration.webm");
+  fd.append("gaze_task", JSON.stringify(k.task));
   setCalStatus("Uploading calibration…");
   try {
-    const j = await request("/sessions/" + sid + "/calibration", { method: "POST", body: fd });
+    const j = await request("/sessions/" + k.sid + "/calibration", { method: "POST", body: fd });
     setCalStatus("Calibration saved" + (j.keep_features ? " · measurements kept for training (thank you)" : " · nothing kept for training") +
       (j.status === "partial" ? " · face analysis was unavailable, so no measurements were made" : ""));
-  } catch (e) { setCalStatus((e.status === 403 ? "" : "Upload failed: ") + e.message); }   // 403: needs cookies
+  } catch (e) {
+    setCalStatus((e.status === 403 ? "" : "Upload failed: ") + e.message);   // 403: needs cookies
+    if ((!e.status || e.status === 429 || e.status >= 500) && $("cal-dialog").open) keepCal(k);
+  }
 }
 $("cal-start").addEventListener("click", runCalibration);
+$("cal-retry").addEventListener("click", async () => {
+  const k = calKept;
+  if (!k || calBusy) return;
+  keepCal(null);
+  $("cal-start").disabled = true; calBusy = true;
+  try { await uploadCal(k); } finally { $("cal-start").disabled = false; calBusy = false; }
+});
 function openCalibration() {
   const d = $("cal-dialog");
   if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
@@ -1634,8 +1673,8 @@ function reopenCalibration() {
   openCalibration();
 }
 // Closed (✕ or Esc) while consent or the camera is awaited: calibrate gives up when they answer. Closed during the
-// upload: the upload goes on, and its outcome still shows in Settings.
-$("cal-dialog").addEventListener("close", () => { if (calWait) calWait.closed = true; });
+// upload: the upload goes on, and its outcome still shows in Settings. Closed after a failed upload: its kept clip goes.
+$("cal-dialog").addEventListener("close", () => { if (calWait) calWait.closed = true; keepCal(null); });
 $("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = true; if (cal.wake) cal.wake(); } });
 
 /* ================= Results ================= */

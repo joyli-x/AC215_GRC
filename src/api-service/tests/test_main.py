@@ -1505,3 +1505,65 @@ def test_uploads_to_the_bucket_read_small_chunks(monkeypatch):
     monkeypatch.setattr(main, "_bucket", lambda: types.SimpleNamespace(blob=lambda name: Blob()))
     main.bucket_upload("sessions/s/raw.webm", io.BytesIO(b"video"))
     assert seen["chunk"] == 8 * 1024 * 1024
+
+
+def test_a_calibration_that_would_be_refused_is_refused_before_the_task(gaze):
+    """Consent is the page's last call before the one-minute task: a full browser or instance says so then."""
+    main._running.update({"*": main.RUNNING_PER_INSTANCE})
+    r = consent("full1")
+    assert r.status_code == 429 and "busy" in r.json()["detail"]
+
+
+def test_a_clip_whose_store_fails_part_way_leaves_nothing(tmp_path, monkeypatch):
+    import io
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "")
+
+    def disk_full(src, dst):
+        dst.write(b"part")
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(main.shutil, "copyfileobj", disk_full)
+    with pytest.raises(OSError):
+        main.store_stream("cal1", "calibration.webm", io.BytesIO(b"a face video"))
+    assert not (tmp_path / "cal1" / "calibration.webm").exists()
+
+
+def test_a_busy_audio_or_visual_is_waited_for_not_lost(monkeypatch):
+    """Visual takes 3 videos at once; Cloud Run answers 429 to a 4th. That half of the answer waits its turn."""
+    waits, answers = [], iter([429, 429, 200])
+
+    async def no_wait(s):
+        waits.append(s)
+
+    async def busy_then_free(service, url, payload):
+        status = next(answers)
+        if status != 200:
+            raise main.ServiceError(service, f"HTTP {status}", status)
+        return {"ok": True}
+    monkeypatch.setattr(main, "_sleep", no_wait)
+    monkeypatch.setattr(main, "post_json", busy_then_free)
+    assert asyncio.run(main.call("visual", "s1", "http://visual/analyze", {})) == {"ok": True}
+    assert waits == [2.0, 4.0]
+
+    async def always_busy(service, url, payload):
+        raise main.ServiceError(service, "HTTP 429", 429)
+    monkeypatch.setattr(main, "post_json", always_busy)
+    monkeypatch.setattr(main, "BUSY_WAIT_S", 0)                     # no time left: reported unavailable
+    with pytest.raises(main.ServiceError):
+        asyncio.run(main.call("visual", "s1", "http://visual/analyze", {}))
+    monkeypatch.setattr(main, "BUSY_WAIT_S", 600)
+    waits.clear()
+    with pytest.raises(main.ServiceError):                          # the question service's 429 isn't waited for
+        asyncio.run(main.call("rag", "s1", "http://rag/v1/evaluate", {}))
+    assert waits == []
+
+
+def test_a_busy_service_reads_busy_on_health_not_down(monkeypatch):
+    real = httpx.AsyncClient
+
+    async def no_auth(*a, **k):
+        return {}
+    monkeypatch.setattr(main, "auth_headers", no_auth)
+    monkeypatch.setattr(main.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(lambda req: httpx.Response(429)), **kw))
+    assert asyncio.run(main.service_status("http://visual")) == "busy"

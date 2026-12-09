@@ -390,6 +390,12 @@ test("a failed practice round falls back to untracked questions, except for api-
   assert.equal(errorDetail({ detail: { message: "Not enough matching questions", rag: 422 } }, 422), "Not enough matching questions");
   assert.equal(fallsBackToQuestions(422, { detail: [{ loc: ["body", "company"], msg: "bad" }] }), false);
   assert.equal(fallsBackToQuestions(403, { detail: "Practice rounds need cookies. Turn them on for this site." }), true);
+  // mock mode: api-service has no rounds (503), so the page asks POST /questions instead; a round answer's mock
+  // /analyze is refused with the same text (422), which sending again can't change
+  const mock = { detail: "Practice rounds aren't available in this demo (mock mode). Choose or type a question instead." };
+  assert.equal(fallsBackToQuestions(503, mock), true);
+  assert.deepEqual(analysisFailure({ status: 422, body: mock, stage: "analyze" }, { practiceId: "p1", cookieEnabled: true }),
+    { msg: mock.detail, canRetry: false });
 });
 
 test("the fallback note gives the server's own reason: the question service's (in detail) or the 403 for no cookie", () => {

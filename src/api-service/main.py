@@ -95,6 +95,11 @@ RATE_PER_INSTANCE = int(os.environ.get("RATE_PER_INSTANCE", "400"))
 # per instance below its 10-slot concurrency, so short calls (GET /me, /health, history) always find a slot.
 RUNNING_PER_BROWSER = int(os.environ.get("RUNNING_PER_BROWSER", "2"))
 RUNNING_PER_INSTANCE = int(os.environ.get("RUNNING_PER_INSTANCE", "6"))
+# How long an analysis waits for audio or visual when all their instances are busy (Cloud Run's 429): within
+# the request's time, before the half is reported unavailable.
+BUSY_WAIT_S = float(os.environ.get("BUSY_WAIT_S", "600"))
+MOCK_NO_ROUNDS = "Practice rounds aren't available in this demo (mock mode). Choose or type a question instead."
+_sleep = asyncio.sleep                     # tests replace it
 HEALTH_TTL_S = 120          # how long an all-"ok" probe is reused
 HEALTH_RETRY_S = 15         # a "down" or "starting" answer is re-checked sooner, so a recovered service shows up fast
 
@@ -343,16 +348,28 @@ def store_write(session_id: str, name: str, data: bytes) -> str:
 
 
 def store_stream(session_id: str, name: str, fileobj) -> str:
-    """store_write for a file object, streamed (an upload's spooled file)."""
+    """store_write for a file object, streamed (an upload's spooled file). A store that fails part-way removes
+    what it wrote, as save_upload does: nothing else would ever reach that clip (no row, no media to delete)."""
     if SESSIONS_BUCKET:
         key = f"sessions/{session_id}/{name}"
-        bucket_upload(key, fileobj)
+        try:
+            bucket_upload(key, fileobj)
+        except BaseException:              # it may have landed all the same
+            try:
+                bucket_delete(key)
+            except Exception:
+                pass
+            raise
         return f"gs://{SESSIONS_BUCKET}/{key}"
     session_dir = SESSIONS_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
     fileobj.seek(0)
-    with open(session_dir / name, "wb") as out:
-        shutil.copyfileobj(fileobj, out)
+    try:
+        with open(session_dir / name, "wb") as out:
+            shutil.copyfileobj(fileobj, out)
+    except BaseException:
+        (session_dir / name).unlink(missing_ok=True)
+        raise
     return str(session_dir / name)
 
 
@@ -708,13 +725,23 @@ def unknown_question(e: ServiceError) -> bool:
 
 
 async def call(service: str, session_id: str, url: str, payload: dict) -> dict:
-    """post_json with a stage log line."""
-    started = time.monotonic()
-    try:
-        result = await post_json(service, url, payload)
-    except ServiceError as e:
-        log_stage(session_id, service, started, "error", str(e))
-        raise
+    """post_json with a stage log line. Audio and visual answering 429 are waited for (see BUSY_WAIT_S)."""
+    started, delay = time.monotonic(), 2.0
+    while True:
+        try:
+            result = await post_json(service, url, payload)
+            break
+        except ServiceError as e:
+            # Cloud Run's 429: every instance of that service is busy (visual runs 3 videos at once, while up
+            # to 18 analyses may run here). The request never reached it, so send it again a little later rather
+            # than lose that half of the answer; within BUSY_WAIT_S.
+            if (service in ("audio", "visual") and e.status_code == 429
+                    and time.monotonic() - started + delay <= BUSY_WAIT_S):
+                await _sleep(delay)
+                delay = min(delay * 2, 30.0)
+                continue
+            log_stage(session_id, service, started, "error", str(e))
+            raise
     log_stage(session_id, service, started)
     return result
 
@@ -724,6 +751,8 @@ async def service_status(url: str) -> str:
         # Private Cloud Run services scale to zero; a cold start of audio/visual can take ~30 s.
         async with httpx.AsyncClient(timeout=httpx.Timeout(40, connect=10)) as client:
             r = await client.get(f"{url}/health", headers=await auth_headers(url))
+        if r.status_code == 429:           # Cloud Run: every instance is busy (visual takes one video each)
+            return "busy"
         return "ok" if r.status_code == 200 else f"HTTP {r.status_code}"
     except httpx.TimeoutException:
         return "starting"
@@ -1124,7 +1153,8 @@ async def _analyze(
 
     if MOCK:
         if prepared:
-            raise HTTPException(503, "Tracked practice requires the real gateway; mock only the downstream services")
+            # Not a 5xx: trying again can't help (mock never grades, and POST /practice-rounds refuses in MOCK).
+            raise HTTPException(422, MOCK_NO_ROUNDS)
         result = sample_result()
         result.update({"session_id": session_id, "mock": True,
                        "question": {"question_id": question_id or None, "question_text": question}})
@@ -1458,6 +1488,9 @@ async def session_consent(session_id: str, request: Request):
     check_not_practice(session_id)
     user = current_user(request)
     rate_limit(request, "consent", per_browser=30, per_instance=300)
+    # The page sends this right before the one-minute task: a calibration `running` would refuse is refused
+    # now, not after the task (best effort: places can fill during the minute).
+    check_room(request)
     await asyncio.to_thread(claim_session, session_id, user)     # 409 if another browser owns it
     record = {
         "schema_version": CONSENT_SCHEMA,

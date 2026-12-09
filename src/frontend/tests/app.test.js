@@ -2391,3 +2391,193 @@ test("calibration busy (429, analyses already running): the server's message in 
     assert.match(env.$("cal-status").textContent, /^Calibration saved/);
   } finally { env.cleanup(); }
 });
+
+/* ---------- a saved round that couldn't be read, Home's edited fields, a calibration clip kept for "Upload again" ---------- */
+test("start-up: a saved round whose read fails (no answer, 5xx, 429) is kept, and read again from Home's 'Try again' or when Home is shown", async () => {
+  const fails = [["no answer", () => Promise.reject(new Error("unreachable"))], ["503", () => ({ status: 503 })],
+    ["500", () => ({ status: 500, body: { detail: "Internal Server Error" } })], ["429", () => ({ status: 429, body: { detail: "Rate exceeded." } })]];
+  for (const [how, fail] of fails) {
+    for (const via of ["Try again", "Home shown"]) {
+      const what = how + ", " + via;
+      let reads = 0;
+      const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+        if (req.path === "/practice-rounds/p1") return ++reads === 1 ? fail() : roundGet(TWO_QS, { q1: { session_id: "pA_1", mean: 2 } });
+      } });
+      try {
+        await settle();
+        assert.equal(reads, 1, what);
+        assert.equal(env.$("round-panel").hidden, true, what);
+        assert.equal(env.$("round-unread").hidden, false, what);                       // Home says so
+        assert.equal(JSON.parse(env.storage.get("grc_round")).practice_id, "p1", what);  // and keeps it
+        if (via === "Try again") await env.$("round-unread-retry").click();
+        else { await env.nav("settings").click(); await env.nav("practice").click(); }
+        await settle();
+        assert.equal(reads, 2, what);
+        assert.equal(env.$("round-panel").hidden, false, what);
+        assert.equal(env.$("round-count").textContent, "1 of 2 answered", what);
+        assert.equal(env.$("round-unread").hidden, true, what);
+      } finally { env.cleanup(); }
+    }
+  }
+});
+
+test("start-up: a saved round answered 401/404 (gone) is dropped at once, with no 'Try again', and not read again on Home", async () => {
+  for (const status of [401, 404]) {
+    let reads = 0;
+    const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+      if (req.path === "/practice-rounds/p1") { reads++; return { status, body: { detail: "Practice round not found" } }; }
+    } });
+    try {
+      await settle();
+      assert.equal(env.storage.has("grc_round"), false, String(status));
+      assert.equal(env.$("round-unread").hidden, true, String(status));
+      await env.nav("settings").click(); await env.nav("practice").click(); await settle();
+      assert.equal(reads, 1, String(status));
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a saved round that couldn't be read: one read again at a time; a new round replaces it as it would a shown one, and a late read of the old one changes nothing", async () => {
+  const late = deferred();
+  let reads = 0;
+  const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ++reads === 1 ? { status: 503 } : late.promise;
+    if (req.path === "/practice-rounds") return { status: 200, body: { practice_id: "p2", questions: [{ question_id: "n1", question_text: "NEW Q" }], progress: {} } };
+  } });
+  try {
+    await settle();
+    const again = env.$("round-unread-retry").click();               // answered late
+    await settle();
+    assert.equal(env.$("round-unread-retry").disabled, true);
+    await env.$("round-unread-retry").click();
+    await env.nav("settings").click(); await env.nav("practice").click(); await settle();
+    assert.equal(reads, 2);
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();
+    assert.equal(env.$("round-unread").hidden, true);
+    assert.deepEqual(JSON.parse(env.storage.get("grc_round")), { practice_id: "p2", answered: {} });
+    late.resolve(roundGet(TWO_QS));
+    await again; await settle();
+    assert.equal(env.$("round-count").textContent, "0 of 1 answered");
+    assert.deepEqual(JSON.parse(env.storage.get("grc_round")), { practice_id: "p2", answered: {} });
+    assert.equal(env.$("round-unread").hidden, true);
+  } finally { env.cleanup(); }
+});
+
+test("'Delete practice memory' clears Home's job description and résumé only while they still hold the text filled in from the memory", async () => {
+  const saved = { revision: 3, profile: { job_description: "OLD JD", resume_text: "OLD CV" }, coaching_memory: null };
+  for (const edited of ["jd", "cv", "both"]) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/learner/memory" && req.method === "GET") return { status: 200, body: saved };
+      if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 204 };
+    } });
+    try {
+      await settle();
+      assert.equal(env.$("jd").value, "OLD JD", edited);
+      assert.equal(env.$("q-saved").hidden, false, edited);
+      if (edited !== "cv") env.$("jd").value = "NEW JD pasted";           // typed on Home, never sent
+      if (edited !== "jd") env.$("cv").value = "NEW CV pasted";
+      await env.nav("settings").click(); await settle();
+      await env.$("mem-delete").click();
+      assert.equal(env.$("mem-delete-status").textContent, "Deleted.", edited);
+      assert.equal(env.$("jd").value, edited === "cv" ? "" : "NEW JD pasted", edited);
+      assert.equal(env.$("cv").value, edited === "jd" ? "" : "NEW CV pasted", edited);
+      assert.equal(env.$("q-saved").hidden, true, edited);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration: an upload refused as busy (429), failed (5xx) or not answered keeps the clip: 'Upload again' sends the same clip and step times, with no new task", async () => {
+  const firsts = [["429", () => SERVER_BUSY], ["503", () => ({ status: 503 })], ["no answer", () => Promise.reject(new Error("unreachable"))]];
+  for (const [how, first] of firsts) {
+    const sent = [];
+    const env = await loadApp({ ...CAMERA, route: (req) => {
+      if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+      if (/\/calibration$/.test(req.path)) {
+        sent.push({ path: req.path, task: req.body.get("gaze_task"), video: req.body.get("video") });
+        return sent.length === 1 ? first() : { status: 200, body: { keep_features: false, status: "complete" } };
+      }
+    } });
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      const run = env.$("cal-start").click();
+      await settle(20);
+      await calSteps(env);
+      await run;
+      assert.match(env.$("cal-status").textContent, /^Upload failed: /, how);
+      assert.equal(env.$("cal-retry").hidden, false, how);
+      await env.$("cal-retry").click();
+      assert.equal(sent.length, 2, how);
+      assert.equal(sent[1].path, sent[0].path, how);                    // the same session
+      assert.equal(sent[1].task, sent[0].task, how);                    // the same step times
+      assert.deepEqual(new Uint8Array(await sent[1].video.arrayBuffer()), new Uint8Array(await sent[0].video.arrayBuffer()), how);
+      assert.equal(env.recorders.length, 1, how);                       // no new task
+      assert.equal(env.paths().filter((p) => /\/consent$/.test(p)).length, 1, how);
+      assert.match(env.$("cal-status").textContent, /^Calibration saved/, how);
+      assert.equal(env.$("st-cal-status").textContent, env.$("cal-status").textContent, how);
+      assert.equal(env.$("cal-retry").hidden, true, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration: a clip kept for 'Upload again' goes when the popup is closed or a new calibration starts; a refusal sending it again can't fix (403, 422) keeps none", async () => {
+  for (const how of ["popup closed", "new calibration", "422", "403", "closed during the upload"]) {
+    let uploads = 0;
+    const held = deferred();
+    const refusal = how === "422" ? { status: 422, body: { detail: "gaze_task must be JSON" } }
+      : how === "403" ? { status: 403, body: { detail: "Calibration needs cookies." } } : SERVER_BUSY;
+    const env = await loadApp({ ...CAMERA, route: (req) => {
+      if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+      if (/\/calibration$/.test(req.path)) {
+        if (++uploads > 1) return { status: 200, body: { keep_features: false, status: "complete" } };
+        return how === "closed during the upload" ? held.promise.then(() => refusal) : refusal;
+      }
+    } });
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      const run = env.$("cal-start").click();
+      await settle(20);
+      await calSteps(env);
+      if (how === "closed during the upload") { await settle(20); await closePopup(env); held.resolve(); }
+      await run;
+      assert.match(env.$("st-cal-status").textContent, /^(Upload failed: )?\S/, how);
+      if (how === "popup closed") {
+        assert.equal(env.$("cal-retry").hidden, false, how);
+        await closePopup(env);
+        assert.equal(env.$("cal-retry").hidden, true, how);
+        await env.$("cal-open").click();
+        assert.equal(env.$("cal-retry").hidden, true, how);
+      } else if (how === "new calibration") {
+        const again = env.$("cal-start").click();
+        assert.equal(env.$("cal-retry").hidden, true, how);
+        await settle(20);
+        assert.equal(env.recorders.length, 2, how);                     // a new task
+        await calSteps(env);
+        await again;
+        assert.match(env.$("cal-status").textContent, /^Calibration saved/, how);
+      } else assert.equal(env.$("cal-retry").hidden, true, how);
+      if (how !== "new calibration") assert.equal(uploads, 1, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("mock mode: 'Start a practice round' answered 503 (rounds aren't available in this demo) falls back to POST /questions", async () => {
+  const MOCK_NO_ROUNDS = { status: 503, body: { detail: "Practice rounds aren't available in this demo (mock mode). Choose or type a question instead." } };
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/practice-rounds") return MOCK_NO_ROUNDS;
+    if (req.path === "/questions") return { status: 200, body: { mock: true, questions: [{ question_id: "s1", question_text: "Sample Q" }] } };
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();
+    assert.deepEqual(env.paths().filter((p) => ["/practice-rounds", "/questions"].includes(p)), ["/practice-rounds", "/questions"]);
+    assert.equal(env.$("q-err").hidden, true);
+    assert.equal(env.storage.has("grc_round"), false);              // no round
+    const [note, item] = env.$("q-list").children;
+    assert.match(note.textContent, /^Mock mode: .*Practice rounds are unavailable right now/);
+    assert.equal(item.children[0].textContent, "Sample Q");
+  } finally { env.cleanup(); }
+});

@@ -279,6 +279,10 @@ def install(app, gateway):
 
     @app.post("/practice-rounds", tags=["Practice rounds"])
     async def create_round(body: RoundInput, request: Request):
+        # Mock mode never grades, so every answer to a round would be refused: no round (before any model call).
+        # The page then offers untracked questions from POST /questions.
+        if gateway.MOCK:
+            raise HTTPException(503, gateway.MOCK_NO_ROUNDS)
         browser.require(request, "practice rounds")
         token = identity(request)
         document = await asyncio.to_thread(lambda: store(gateway).read(token))   # the client is built off the loop

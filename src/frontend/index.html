@@ -78,6 +78,11 @@
   </div>
   <h2 id="start-h">Pick how you want to start</h2>
   <div class="notice" id="round-gone" role="status" hidden>Your practice round is no longer available, so that answer wasn't analyzed. Start a new round or pick another question; your recording is kept.</div>
+  <!-- the saved round's read failed (no answer, 5xx, 429): it is kept, and read again from here or when Home is shown -->
+  <div class="notice row" id="round-unread" role="status" hidden>
+    <span style="flex:1 1 280px">We couldn't load your practice round right now. Try again; starting a new round replaces it.</span>
+    <button type="button" class="btn small-btn" id="round-unread-retry">Try again</button>
+  </div>
 
   <div class="continue-strip" id="q-continue" hidden>
     <div class="stack" style="gap:2px; flex:1 1 280px">
@@ -710,6 +715,7 @@
     </label>
     <div class="row" style="gap:16px">
       <button type="button" class="btn primary" id="cal-start">Start calibration</button>
+      <button type="button" class="btn" id="cal-retry" hidden>Upload again</button>
       <span class="small muted" id="cal-status" aria-live="polite"></span>
     </div>
     <div class="code-box stack" id="cal-code" style="gap:8px" hidden>

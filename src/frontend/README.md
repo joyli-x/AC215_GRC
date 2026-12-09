@@ -45,15 +45,21 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   brings back the old round or removes the new one. Its `answered` (`{question_id: {session_id, mean}}`: the server's
   record of the first valid answer to each question and to the follow-up, which a retry can't change) is merged in
   and wins for a question it lists (`mergeAnswered`; an older api-service sends none, and this browser's record
-  stays), so Home shows the server's score for it. The page reads the round again whenever Home is shown, right
+  stays), so Home shows the server's score for it. Only a 401/404 drops the saved round (it is gone); any
+  other failure of that start-up read (no answer, a 5xx, a 429) keeps `grc_round`, and Home says the round couldn't be
+  loaded, with "Try again" (one read at a time), and reads it again whenever Home is shown. Starting a new round
+  meanwhile replaces it, as it would a round on screen (the notice says so). The page reads the round again whenever Home is shown, right
   after a round answer it stopped waiting for (Cancel once the video was sent, a 504, no answer;
   `analysisMayFinish`), and when a round answer's result counts more of the round than the page does
   (`practice.progress.answered`), so an answer the server counted anyway isn't offered again, on Home or in
   Results' round box; that reply too is dropped if the round changed meanwhile, and a failed read changes nothing.
   A later answer to a question already marked keeps the first one's score, as the server does. After a round starts the page re-reads
-  `GET /learner/memory` (204 = no memory), so Settings is current. A saved résumé/JD pre-fills the card; each is
+  `GET /learner/memory` (204 = no memory), so Settings is current. A saved résumé/JD pre-fills the card (only when
+  both fields are empty); "Delete practice memory" clears a field only while it still holds that filled-in text, never
+  what was typed or pasted since. Each is
   checked against the server's 18,000-character limit before sending. If rounds are unavailable (RAG down, or mock
-  mode, where the endpoint returns 502), the question service has no unused question left (a 4xx with
+  mode, where the endpoint returns 503 "Practice rounds aren't available in this demo"; a round answer's mock
+  `/analyze` is refused 422 with the same text, and no retry is offered), the question service has no unused question left (a 4xx with
   `detail: {message, rag}`) or the request had no cookie (403, after the identity safety net below), the page falls
   back to untracked `POST /questions` and says why, with the server's own message when it gave one
   (`roundFallbackNote`; with cookies on, that the server couldn't set up this browser and to reload, never "cookies
@@ -167,8 +173,11 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `addWithdrawCode`); the one code older pages kept in `grc_withdraw_code` is copied into it on load and left in
   place (`withdrawCodesFrom`). Settings shows the newest. Cancel stops the task at once. With cookies off the popup
   says the calibration needs cookies and Start refuses before the task (consent and the clip would reach the server
-  as two different browsers); a 403 from either call is shown with the server's message, and so is the upload's
-  429 when analyses are already running (Start runs it again). While consent is sent and
+  as two different browsers); a 403 from either call is shown with the server's message. When analyses are already running, api-service refuses
+  the consent with a 429 before the task; places that fill during the minute can still get the upload a 429. After a
+  429, a 5xx or no answer, the clip and step times are kept and "Upload again" sends them as they are (same session,
+  no new task), until the popup is closed or a new calibration starts (an upload that fails after the popup was
+  closed keeps nothing; Settings shows its outcome). Start runs a new calibration. While consent is sent and
   the camera is asked for, the status says so ("Saving your consent…", "Waiting for the camera…"); closing the popup
   then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
   started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on.
