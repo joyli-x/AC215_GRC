@@ -251,8 +251,8 @@ def test_an_answer_history_couldnt_save_keeps_no_result(client, monkeypatch, tmp
     monkeypatch.setattr(sessions_db, "record", broken)
     body = analyze(client).json()                                  # a generated id: nothing is left
     assert body["history"]["saved"] is False and not (tmp_path / body["session_id"]).exists()
-    analyze(client, session_id="t1")                               # a typed id stays claimed, no result
-    assert sorted(p.name for p in (tmp_path / "t1").iterdir()) == ["owner.json"]
+    analyze(client, session_id="t1")                               # a typed id it claimed: free again, no result
+    assert not (tmp_path / "t1").exists() or not list((tmp_path / "t1").iterdir())
 
 
 def test_without_a_cookie_nothing_is_kept(client, tmp_path):
@@ -270,7 +270,8 @@ def test_a_row_never_reaches_files_another_browser_now_owns(client, tmp_path):
     analyze(client, session_id="demo")
     main.delete_session_files("demo")
     other = page_client()
-    assert analyze(other, session_id="demo").status_code == 200    # B claims the id (its own row can't be saved)
+    assert analyze(other, session_id="demo").status_code == 200    # B's answer under the id (its row can't be saved)
+    (tmp_path / "demo" / "owner.json").write_text(json.dumps({"user_hash": "browser-b"}))   # B owns the folder now
     (tmp_path / "demo" / "result.json").write_text('{"session_id": "demo", "by": "B"}')
     assert client.get("/sessions/demo").json()["result"] is None   # A's row, B's folder: not shown
     assert client.delete("/sessions").json() == {"deleted": 1}     # A's row goes, B's files stay
@@ -404,7 +405,7 @@ def test_a_typed_id_answer_kept_without_a_row_leaves_no_shadow_output(client, tm
         return await plain(service, url, payload)
     monkeypatch.setattr(main, "post_json", with_shadow)
     assert analyze(client, session_id="t3").json()["history"]["reason"] == "history_unavailable"
-    assert not (tmp_path / "t3" / "visual_shadow.json").exists() and (tmp_path / "t3" / "owner.json").exists()
+    assert not (tmp_path / "t3" / "visual_shadow.json").exists() and not (tmp_path / "t3" / "owner.json").exists()
 
 
 def test_delete_racing_an_answer_under_the_same_id_keeps_that_answer_reachable(client, tmp_path, monkeypatch):

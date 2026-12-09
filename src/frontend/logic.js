@@ -16,9 +16,15 @@ export const pretty = (k) => String(k).replace(/_/g, " ");
 export const clock = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 export const when = (iso) => { const d = iso ? new Date(iso) : new Date(); return isNaN(d) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
 
+// The question an answer was for, as /analyze takes it again (a retry, an exercise), or null. A company practice
+// answer keeps its company (the grader's `evaluation.company_context`), so the retry is graded with the same guidance.
 export function questionOf(r) {
   const q = r.question || {};
-  return q.question_text || q.question_id ? { question_id: q.question_id || "", question_text: q.question_text || "" } : null;
+  if (!q.question_text && !q.question_id) return null;
+  const out = { question_id: q.question_id || "", question_text: q.question_text || "" };
+  const c = r.evaluation && r.evaluation.company_context;
+  if (c && typeof c.company === "string" && c.company) out.company_context = { company: c.company };
+  return out;
 }
 
 export const NOT_GRADED = {
@@ -452,6 +458,16 @@ export const fromRag = (body) =>
 // (blank, too long or invalid inputs: show them), but yes for the question service's 4xx (it says `rag`,
 // e.g. no unused question left for this role), for a 403 (no cookie) and for outages.
 export const fallsBackToQuestions = (status, body) => status !== 422 || fromRag(body);
+// POST /practice-rounds refused (409) because the practice memory was deleted while it ran (api-service practice.py
+// mutate), here or in another tab. Unlike a stale revision it is never sent again (that would save the deleted résumé
+// and JD anew), and Home doesn't send them to /questions instead: the user has just deleted them.
+export function roundMemoryDeleted(status, body) {
+  const d = body && body.detail;
+  const text = typeof d === "string" ? d : d && typeof d.reason === "string" ? d.reason : "";
+  return status === 409 && /deleted/i.test(text);
+}
+export const ROUND_MEMORY_DELETED_TEXT = "Your practice memory was deleted while this round was being set up, so the " +
+  "round wasn't started and nothing was saved. Start it again if you want one.";
 // The note above those untracked questions: the server's own reason when it gave one (a 403 says rounds need
 // cookies, or with cookies on that the server couldn't set up this browser; the question service's says why it had
 // no round), else that rounds are unavailable.

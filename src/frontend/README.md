@@ -30,7 +30,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   Below it, three ways to start, each a card that opens in place: match a question to a job, type a question,
   or skip (no question). All three lead to Record.
 - **Practice rounds** (docs/LLM_RAG_MS4.md): "Start a practice round" sends the JD + résumé to `POST /practice-rounds`
-  (with `revision` from `GET /learner/memory` when the learner has one; a 409 re-reads it and retries once). Home
+  (with `revision` from `GET /learner/memory` when the learner has one; a 409 re-reads it and retries once, except
+  when the memory was deleted meanwhile: the server's 409 says so, or "Delete practice memory" was sent from this page
+  since. Then the request isn't sent again, which would save the deleted résumé and JD anew, nor sent to
+  `POST /questions` instead, and Home says the round wasn't started; `roundMemoryDeleted`). Home
   then shows the round's questions with progress. Each round answer goes to `/analyze` with `practice_id`,
   `question_id` and an `attempt_id` that stays the same when an upload is retried. Results shows "n of 4" and the
   next question. After all four, `POST /practice-rounds/{id}/followup` returns a related question for the weakest
@@ -96,7 +99,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   again" (`ANALYSIS_MAY_FINISH_TEXT`): api-service keeps going, so an immediate re-upload would analyze it twice.
   In-page recording stops itself at 3 minutes and says so
   (`recordingStoppedText`). The answer is saved to this browser's history
-  (the cookie, see below). A retry also sends `parent_session_id`; a round answer sends `practice_id` and an
+  (the cookie, see below). A retry also sends `parent_session_id`, and a retry or exercise of a company practice
+  answer sends the same `company_specific`/`company` (`questionOf` reads the result's `evaluation.company_context`),
+  so it is graded with the same company guidance; the interviewer's follow-up, a new question, isn't. A round answer sends `practice_id` and an
   `attempt_id` that changes with the question. The Advanced Session ID is sent for the Record page's answer only
   and cleared after it is used: after a result, and also when that answer may still be saved under it (Cancel once
   the request was sent whole, a 504, no answer; `analysisMayFinish`), with a note next to the field, so the next
@@ -109,7 +114,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   while recording or analyzing, until the result or the error is on screen (a click before that would drop the
   exercise or drill the answer belongs to). Analyze waits during think time (disabled until it is cancelled or the
   recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
-  recording runs is refused. If the camera stops on its own (unplugged, or its permission taken back: its tracks
+  recording runs is refused, and one chosen after a recording replaces the take: the Record tab drops its player and
+  "Record again", so it never shows a take Analyze won't send. If the camera stops on its own (unplugged, or its permission taken back: its tracks
   end), the page turns it off, ends think time, gives back Start recording and Analyze and says "The camera stopped.
   Turn it on again."; the same if the recorder can't start. That message (only that one) goes when the camera is on again,
   and the text under the preview goes back to its usual wording (not "access was blocked" from an earlier refusal). The camera turns off when the analysis starts, and Results' "Review your video" plays
@@ -120,7 +126,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   **Think time**: "Start recording" first shows the question with time to think ("I'm ready" skips it, Cancel or
   Esc goes back), then a 3-2-1, then the recorder starts (`prepPhase` in `logic.js`). The "Think time" choice
   (None, 15 s, 30 s, 1 min, 2 min; default 30 s) is kept for every question (localStorage `grc_think`); None still
-  keeps the countdown.
+  keeps the countdown. It and the Live hints checkbox are read from the controls (storage only sets them at load),
+  so with storage blocked (cookies off for the site) the choice still holds until the page is reloaded.
   **Live hints** (`live-gaze.js`, on by default, the checkbox "Live hints: eye contact and lighting" is kept in
   localStorage `grc_live_gaze`): while the camera is on, about 10 frames a second go to MediaPipe Face Landmarker
   (tasks-vision 1.3.0 from jsdelivr, the same `face_landmarker.task` model the visual service uses) and to

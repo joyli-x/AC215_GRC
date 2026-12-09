@@ -487,6 +487,11 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
         raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
     if not blob.size:
         raise HTTPException(422, "That upload is empty. Upload the video again.")
+    # The signed URL can't forbid an extra Content-Encoding header: a gzip object 500 MB in the bucket could
+    # unpack to far more in audio's and visual's in-memory /tmp. A video is never sent encoded.
+    if (blob.content_encoding or "identity").lower() != "identity":
+        blob.delete()
+        raise HTTPException(422, "That upload was sent compressed. Upload the video file as it is.")
     if blob.size > UPLOAD_MAX_BYTES:
         blob.delete()
         raise HTTPException(413, "That video is larger than 500 MB.")
@@ -1038,7 +1043,7 @@ async def _analyze(
         result.setdefault("grading", {"status": "done", "reason": None})
         made_folder = not typed_id and await asyncio.to_thread(store_create_json, session_id, "owner.json",
                                                                 {"user_hash": user, "made_by": uuid.uuid4().hex})
-        await keep_answer(result, user, parent_session_id, made_folder, fresh)
+        await keep_answer(result, user, parent_session_id, made_folder, fresh, claimed)
         log_stage(session_id, "total", total)
         return result
 
@@ -1082,6 +1087,8 @@ async def _analyze(
         log_stage(session_id, "total", total, "error", "video_too_long")
         if made_folder:
             await asyncio.to_thread(delete_session_files, session_id)
+        elif claimed:                      # a typed id this request claimed: free again (nothing was saved)
+            await asyncio.to_thread(release_claim, session_id)
         raise HTTPException(422, TOO_LONG_TEXT)
     unavailable, found = [], {}
     for service, outcome in zip(("audio", "visual"), outcomes):
@@ -1097,6 +1104,8 @@ async def _analyze(
         unreadable = all(isinstance(o, ServiceError) and o.status_code in (400, 415, 422) for o in outcomes)
         if made_folder:                    # nothing was saved: don't leave an empty folder holding owner.json
             await asyncio.to_thread(delete_session_files, session_id)
+        elif claimed:
+            await asyncio.to_thread(release_claim, session_id)
         raise HTTPException(422 if unreadable else 502, detail)
     audio, visual = found.get("audio"), found.get("visual")
 
@@ -1159,7 +1168,7 @@ async def _analyze(
                                   "error": "Memory storage unavailable; retry with the same attempt_id"}
     elif prepared:
         result["practice"] = {"practice_id": practice_id, "memory_updated": False}
-    await keep_answer(result, user, parent_session_id, made_folder, fresh)
+    await keep_answer(result, user, parent_session_id, made_folder, fresh, claimed)
     log_stage(session_id, "total", total)
     return result
 
@@ -1176,7 +1185,8 @@ def too_long(outcome) -> bool:
     return isinstance(detail, dict) and detail.get("error") == "video_too_long"
 
 
-async def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bool, fresh: bool):
+async def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bool, fresh: bool,
+                      claimed: bool = False):
     """Save the answer's full result, then its history row, or neither. "Delete my history" lists rows, deletes
     each one's files, then those rows: with result.json written first, any row a delete can list already has its
     files in place, so none are left behind. A result.json without a row could never be deleted, so when the row
@@ -1207,6 +1217,8 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
     else:                                 # a typed id's folder, kept without a row: no delete would reach these
         for name in ("result.json", "visual_shadow.json"):
             await asyncio.to_thread(store_delete_quietly, sid, name)
+        if claimed:                       # claimed by this answer: free again, as nothing of it is kept
+            await asyncio.to_thread(release_claim, sid)
 
 
 def release_claim(session_id: str):

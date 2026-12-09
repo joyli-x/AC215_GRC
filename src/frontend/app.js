@@ -6,7 +6,7 @@ import {
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
-  fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
+  fallsBackToQuestions, roundMemoryDeleted, ROUND_MEMORY_DELETED_TEXT, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
   uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
@@ -320,7 +320,8 @@ $("q-go").addEventListener("click", async () => {
         $("round-panel").scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       } catch (e) {
-        if (!fallsBackToQuestions(e.status, e.body)) throw e;   // a problem with the inputs: say so, don't fall back
+        // a problem with the inputs, or the memory deleted meanwhile: say so, don't fall back
+        if (e.memoryDeleted || !fallsBackToQuestions(e.status, e.body)) throw e;
         note = roundFallbackNote(e.status, e.body, navigator.cookieEnabled);   // the server's reason (403: no cookie), if any
       }
     }
@@ -341,14 +342,22 @@ let round = null;                 // {practice_id, questions, answered: {questio
 let memory = null;                // GET /learner/memory, or null when there is none
 let memoryUnknown = false;        // the last GET /learner/memory failed: there may be a memory we couldn't read
 
+// A 409 for a stale revision re-reads the memory and goes once more. Not when the memory was deleted meanwhile (the
+// server's 409 says so, or a Delete was sent from this page since: memDeletesSent): a retry would save the deleted
+// résumé and JD again. That one stops with its own message (e.memoryDeleted), and Home doesn't fall back.
+const memoryGone = (e) => Object.assign(e, { message: ROUND_MEMORY_DELETED_TEXT, memoryDeleted: true });
 async function startRound(body) {
-  const post = (extra) => request("/practice-rounds", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...body, ...extra }) });
-  try { return await post(memory ? { revision: memory.revision } : {}); }
+  const deletes = memDeletesSent;
+  const deleted = (e) => roundMemoryDeleted(e.status, e.body) || memDeletesSent !== deletes;
+  const post = () => request("/practice-rounds", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...body, ...(memory ? { revision: memory.revision } : {}) }) });
+  try { return await post(); }
   catch (e) {
     if (e.status !== 409) throw e;
+    if (deleted(e)) throw memoryGone(e);
     await loadMemory();            // stale revision: read the latest one and try once more
-    return post(memory ? { revision: memory.revision } : {});
+    if (deleted(e)) throw memoryGone(e);
+    return await post().catch((again) => { throw again.status === 409 && deleted(again) ? memoryGone(again) : again; });
   }
 }
 const savedRound = () => { try { return JSON.parse(store.get("grc_round") || "null"); } catch { return null; } };
@@ -564,7 +573,8 @@ function renderMemory(afterDelete = false) {
     (weak.length ? ". Recurring weak areas: " + weak.join(", ") + "." : ".");
 }
 // While a DELETE is out no take starts on a round question (beginPrep): the round may be gone when it ends.
-let memDeletes = 0;
+// memDeletesSent counts every Delete sent: a round request that started before one is never sent again (startRound).
+let memDeletes = 0, memDeletesSent = 0;
 const MEM_DELETING_TEXT = "Wait a moment: your practice memory is being deleted, and this practice round with it.";
 const ROUND_DELETED_TEXT = "Your practice memory was deleted, and its practice round with it. Start a new round or pick another question.";
 $("mem-delete").addEventListener("click", async () => {
@@ -574,7 +584,7 @@ $("mem-delete").addEventListener("click", async () => {
   if (!window.confirm("Delete your saved résumé, job description, practice rounds and coaching history? Your saved answers stay in your history. This can't be undone.")) return;
   s.textContent = "Deleting…";
   let text = "Deleted.";
-  memDeletes++;
+  memDeletes++; memDeletesSent++;
   try { await request("/learner/memory", { method: "DELETE" }); }
   catch (e) {
     // 404: there was none (Delete stays offered when the read failed): the same clean-up, without "Deleted."
@@ -825,8 +835,10 @@ const GAZE_TEXT = {
   loading: "Loading eye-contact hint…", starting: "Finding your face…", on: "Looking at the camera",
   away: "Look back at the lens", noface: "Can't see your face",
 };
-const gazeWanted = () => store.get("grc_live_gaze") !== "0";
-$("gaze-live").checked = gazeWanted();
+// The checkbox is the choice; storage only sets it at load, so with storage blocked (cookies off for the site) it
+// still holds until the page is reloaded.
+$("gaze-live").checked = store.get("grc_live_gaze") !== "0";
+const gazeWanted = () => $("gaze-live").checked;
 // One short fix per lighting problem (lighting.js flags), most important first.
 const LIGHT_TEXT = {
   backlit: "Bright light behind you: face the light or close the blind",
@@ -954,14 +966,15 @@ function finishRec() {
 }
 // Think time and a 3-2-1 countdown before the recorder starts (logic.js prepPhase). The camera and the
 // live hints are already on, so this is also the time to fix the light. The length is a choice kept for every
-// question (localStorage `grc_think`); "No think time" still keeps the countdown.
+// question (localStorage `grc_think`), read from the select itself, so it holds with storage blocked too; "No think
+// time" still keeps the countdown.
 $("think-opt").value = String(thinkSeconds(store.get("grc_think")));
 $("think-opt").addEventListener("change", (e) => store.set("grc_think", String(thinkSeconds(e.target.value))));
 function beginPrep() {
   if (!stream || prep || isRecording()) return;
   if (!camLive()) return cameraStopped();
   if (memDeletes && question && question.practice_id) { $("go-hint").textContent = MEM_DELETING_TEXT; return; }
-  prep = { t0: performance.now(), thinkS: thinkSeconds(store.get("grc_think")), timer: null };
+  prep = { t0: performance.now(), thinkS: thinkSeconds($("think-opt").value), timer: null };
   $("prep-q").textContent = question && question.question_text
     ? "“" + question.question_text + "”" : "No question: answer whatever you'd like to practice.";
   $("prep").hidden = false;
@@ -1014,11 +1027,15 @@ function resetAnswer() {
   stopRec();
   setFile(null);
   $("file").value = "";
+  clearTake();
+  showError("");
+}
+// The last take's player and "Record again" go, and the camera's place shows again: the answer is no longer that take.
+function clearTake() {
   if (playbackUrl) { URL.revokeObjectURL(playbackUrl); playbackUrl = null; }
   $("playback").removeAttribute("src"); $("playback").hidden = true;
   $("preview").hidden = false; $("rec-redo").hidden = true;
   if (!stream) $("cam-empty").hidden = false;
-  showError("");
 }
 
 function showError(msg, canRetry = false) {
@@ -1035,6 +1052,8 @@ function setFile(f, source = "upload", seconds = null) {
   $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB and " + MAX_VIDEO_S / 60 + " min";
   goHint();
   if (!f) return;
+  // A chosen video replaces the last take, so the Record tab stops showing it: Analyze sends the video.
+  if (source !== "recorded") clearTake();
   const ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
   if (!EXT.includes(ext)) return showError("That file type (" + (ext || "none") + ") isn't supported. Use one of " + EXT.join(", ") + ".");
   if (f.size > MAX_MB * 1024 * 1024) return showError("That file is larger than " + MAX_MB + " MB.");

@@ -106,7 +106,7 @@ def test_both_analysis_services_failing_is_502(monkeypatch, tmp_path):
     r = upload(session_id="abc")
     assert r.status_code == 502
     assert "audio service failed" in r.json()["detail"] and "visual service failed" in r.json()["detail"]
-    assert (tmp_path / "abc" / "owner.json").exists()             # a typed id stays claimed for the retry
+    assert not (tmp_path / "abc" / "owner.json").exists()         # claimed by this answer, nothing saved: free again
     assert upload().status_code == 502
     assert sorted(x.name for x in tmp_path.iterdir()) == ["abc"]  # a generated id leaves no empty folder behind
 
@@ -657,7 +657,7 @@ def test_take_staged_upload_moves_the_callers_own_upload(monkeypatch):
         def __init__(self, store, name):
             self.store, self.name = store, name
             self.size, self.md5_hash = (len(store[name]), "abc==") if name in store else (None, None)
-            self.generation = 7
+            self.generation, self.content_encoding = 7, None
 
         def reload(self):
             if self.name not in self.store:
@@ -1237,6 +1237,7 @@ def test_a_staged_copy_that_fails_late_leaves_no_video_behind(monkeypatch):
     class Blob:
         def __init__(self, store, name):
             self.store, self.name, self.size, self.md5_hash, self.generation = store, name, 5, "abc==", 7
+            self.content_encoding = None
 
         def reload(self):
             pass
@@ -1320,3 +1321,30 @@ def test_a_mock_demo_on_cloud_run_still_takes_big_videos_directly(calls, bucket,
     assert up.status_code == 200, up.text
     r = browser().post("/analyze", data={"upload_id": up.json()["upload_id"]})
     assert r.status_code == 200 and r.json()["mock"] is True
+
+
+def test_a_staged_upload_sent_compressed_is_refused(monkeypatch):
+    """The signed URL can't forbid Content-Encoding: gzip; audio and visual would unpack it past 500 MB."""
+    deleted = []
+
+    class Blob:
+        size, md5_hash, generation, content_encoding = 300_000, "abc==", 7, "gzip"
+
+        def reload(self):
+            pass
+
+        def delete(self, if_generation_match=None):
+            deleted.append(1)
+    monkeypatch.setattr(main, "_bucket", lambda: types.SimpleNamespace(blob=lambda name: Blob()))
+    monkeypatch.setattr(main, "bucket_create", lambda name, data: pytest.fail("no marker for a refused upload"))
+    with pytest.raises(main.HTTPException) as e:
+        main.take_staged_upload("u1", "f.webm", "s1")
+    assert e.value.status_code == 422 and "compressed" in e.value.detail and deleted
+
+
+def test_a_typed_id_whose_video_is_too_long_is_free_again(calls, monkeypatch, tmp_path):
+    async def too_long_everywhere(service, url, payload):
+        raise main.ServiceError(service, "HTTP 422", 422, {"detail": {"error": "video_too_long"}})
+    monkeypatch.setattr(main, "post_json", too_long_everywhere)
+    assert upload(session_id="long1").status_code == 422
+    assert not (tmp_path / "long1" / "owner.json").exists()

@@ -11,7 +11,7 @@ import {
   uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
-  withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText,
+  withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText, roundMemoryDeleted,
 } from "../logic.js";
 
 // A small /analyze result in the shape api-service returns.
@@ -51,6 +51,28 @@ test("formatting never turns a missing value into zero", () => {
 test("questionOf reads the question, or null without one", () => {
   assert.deepEqual(questionOf(result()), { question_id: "q1", question_text: "Tell me about a project you led." });
   assert.equal(questionOf(result({ question: { question_id: null, question_text: null } })), null);
+});
+
+test("questionOf keeps a company practice answer's company, so a retry or an exercise is graded with the same guidance", () => {
+  const amazon = { company: "amazon", competency: "Ownership", guidance: "Customer obsession…" };
+  const r = result({ evaluation: { evaluation: { scores: { relevance: 3 } }, company_context: amazon } });
+  const q = { question_id: "q1", question_text: "Tell me about a project you led." };
+  assert.deepEqual(questionOf(r), { ...q, company_context: { company: "amazon" } });
+  assert.deepEqual(questionOf(result({ evaluation: { evaluation: {}, company_context: {} } })), q);   // general practice
+  assert.deepEqual(questionOf(result({ evaluation: null })), q);
+  assert.equal(questionOf(result({ question: { question_id: null, question_text: null }, evaluation: { company_context: amazon } })), null);
+  // an exercise on the same question keeps it; the interviewer's follow-up is a new question, outside the company bank
+  assert.deepEqual(fromFollowup({ kind: "content", area: "relevance" }, r).question.company_context, { company: "amazon" });
+  assert.equal(fromFollowup({ kind: "content", question: "What would you change?" }, r).question.company_context, undefined);
+});
+
+test("a round refused because the practice memory was deleted meanwhile is told apart from a stale revision", () => {
+  assert.equal(roundMemoryDeleted(409, { detail: "Practice memory was deleted while this request was running; start again" }), true);
+  assert.equal(roundMemoryDeleted(409, { detail: { reason: "memory_deleted" } }), true);
+  assert.equal(roundMemoryDeleted(409, { detail: "Supply the latest memory revision before editing the profile" }), false);
+  assert.equal(roundMemoryDeleted(409, { detail: "Learner state changed while selecting questions; retry selection" }), false);
+  assert.equal(roundMemoryDeleted(409, null), false);
+  assert.equal(roundMemoryDeleted(404, { detail: "Learner memory does not exist" }), false);
 });
 
 test("graded accepts nested and flat evaluations, and needs scores", () => {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadApp, deferred, settle } from "./fake-dom.js";
 import { SESSION_ID_NEEDS_COOKIES_TEXT, SESSION_ID_RESERVED_TEXT, MULTIPART_MAX_BYTES, UPLOAD_LOST_AGAIN_TEXT,
-  FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT, liveHintsOffText } from "../logic.js";
+  FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT, ROUND_MEMORY_DELETED_TEXT, liveHintsOffText } from "../logic.js";
 
 const NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so this can't be kept. Turn cookies on for this site." } };
 const UPLOAD_NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." } };
@@ -1800,5 +1800,172 @@ test("live hints turned off and on during a take: no 'Live estimate', which woul
     look = ON; await frames(5);
     await env.$("rec-stop").click(); await settle();
     assert.equal(env.$("gaze-summary").hidden, true);
+  } finally { env.cleanup(); }
+});
+
+/* ---------- round-14 audit: a round re-sent after Delete, company retries, storage blocked, a stale take ---------- */
+
+const MEMORY_DELETED_409 = { status: 409, body: { detail: "Practice memory was deleted while this request was running; start again" } };
+const STALE_409 = { status: 409, body: { detail: "Supply the latest memory revision before editing the profile" } };
+
+test("'Start a practice round' answered 409 because Delete answered meanwhile: not sent again, nothing saved, no fallback", async () => {
+  const saved = { revision: 3, profile: { job_description: "JD", resume_text: "CV" }, coaching_memory: null };
+  const first = deferred(), posts = [];
+  let deleted = false;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "GET") return deleted ? { status: 204 } : { status: 200, body: saved };
+    if (req.path === "/learner/memory" && req.method === "DELETE") { deleted = true; return { status: 204 }; }
+    if (req.path === "/practice-rounds") { posts.push(JSON.parse(req.body)); return posts.length === 1 ? first.promise : ROUND; }
+  } });
+  try {
+    await settle();
+    const started = env.$("q-go").click();                         // selection takes about a minute
+    await settle();
+    await env.nav("settings").click(); await settle();
+    await env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+    first.resolve(MEMORY_DELETED_409);                              // its save met the deleted memory
+    await started; await settle();
+    assert.equal(posts.length, 1, "the round isn't sent again after the user deleted the memory");
+    assert.equal(env.paths().includes("/questions"), false, "nor do the résumé and JD go to /questions");
+    assert.equal(env.$("q-err").hidden, false);
+    assert.equal(env.$("q-err").textContent, ROUND_MEMORY_DELETED_TEXT);
+    assert.equal(env.$("round-panel").hidden, true);
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+  } finally { env.cleanup(); }
+});
+
+test("'Start a practice round' answered 409 'deleted while this request was running' (another tab deleted): not sent again", async () => {
+  const posts = [];
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/practice-rounds") { posts.push(JSON.parse(req.body)); return posts.length === 1 ? MEMORY_DELETED_409 : ROUND; }
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "JD"; env.$("cv").value = "CV";
+    await env.$("q-go").click(); await settle();
+    assert.equal(posts.length, 1);
+    assert.equal(env.paths().includes("/questions"), false);
+    assert.equal(env.$("q-err").textContent, ROUND_MEMORY_DELETED_TEXT);
+    assert.equal(env.storage.has("grc_round"), false);                // no round was started
+  } finally { env.cleanup(); }
+});
+
+test("'Start a practice round': a stale revision (409) re-reads the memory and goes once more, but not after a Delete sent meanwhile", async () => {
+  const saved = { revision: 3, profile: { job_description: "JD", resume_text: "CV" }, coaching_memory: null };
+  // 1. a plain stale revision: re-read, then the round goes again with the new revision
+  let posts = [], reads = 0;
+  let env = await loadApp({ route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "GET") return { status: 200, body: { ...saved, revision: 3 + reads++ } };
+    if (req.path === "/practice-rounds") { posts.push(JSON.parse(req.body)); return posts.length === 1 ? STALE_409 : ROUND; }
+  } });
+  try {
+    await settle();
+    await env.$("q-go").click(); await settle();
+    assert.deepEqual(posts.map((p) => p.revision), [3, 4]);
+    assert.equal(env.$("round-panel").hidden, false);
+  } finally { env.cleanup(); }
+  // 2. Delete sent while that re-read is out: the retry would save the deleted résumé and JD again
+  const reread = deferred();
+  let deleted = false;
+  posts = []; reads = 0;
+  env = await loadApp({ route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "GET") {
+      if (deleted) return { status: 204 };
+      return ++reads === 1 ? { status: 200, body: saved } : reread.promise;
+    }
+    if (req.path === "/learner/memory" && req.method === "DELETE") { deleted = true; return { status: 204 }; }
+    if (req.path === "/practice-rounds") { posts.push(JSON.parse(req.body)); return posts.length === 1 ? STALE_409 : ROUND; }
+  } });
+  try {
+    await settle();
+    const started = env.$("q-go").click();
+    await settle();                                                 // 409, and the re-read is out
+    await env.nav("settings").click(); await settle();
+    await env.$("mem-delete").click();
+    reread.resolve({ status: 200, body: saved });                   // sent before the Delete answered
+    await started; await settle();
+    assert.equal(posts.length, 1);
+    assert.equal(env.$("q-err").textContent, ROUND_MEMORY_DELETED_TEXT);
+    assert.equal(env.$("round-panel").hidden, true);
+  } finally { env.cleanup(); }
+});
+
+test("'Retry this question' on a company practice answer is graded with the same company", async () => {
+  const company = { ...RESULT, question: { question_id: "amz_1", question_text: "Tell me about a time you disagreed." },
+    evaluation: { ...RESULT.evaluation, company_context: { company: "amazon", competency: "Have Backbone", guidance: "…" } } };
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return { status: 200, body: company }; } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    await env.$("re-retry").click();
+    assert.equal(env.$("retry-q").textContent, "Tell me about a time you disagreed.");
+    await env.chooseFile(); await settle();
+    await env.$("go").click(); await settle(20);
+    const retried = env.calls.filter((c) => c.path === "/analyze").at(-1).body;
+    assert.equal(retried.get("question_id"), "amz_1");
+    assert.equal(retried.get("company_specific"), "true");
+    assert.equal(retried.get("company"), "amazon");
+    assert.ok(retried.get("parent_session_id"));
+  } finally { env.cleanup(); }
+});
+
+// Cookies off for the site also makes localStorage throw.
+const blockStorage = () => Object.defineProperty(globalThis, "localStorage", { configurable: true,
+  get() { throw new DOMException("Access is denied for this document.", "SecurityError"); } });
+
+test("storage blocked: 'Think time: None' gives no think time, only the 3-2-1", async () => {
+  const env = await loadApp({ cookieEnabled: false, camera: true, face: () => null });
+  try {
+    blockStorage();
+    await settle();
+    await env.$("q-skip").click();
+    env.$("think-opt").value = "0";
+    await env.$("think-opt").dispatch("change");
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();
+    assert.equal(env.$("prep-label").textContent, "Recording in");
+  } finally { await env.$("tab-upload").click(); env.cleanup(); }   // the camera off stops the hints' frame loop
+});
+
+test("storage blocked: live hints turned off stay off when the camera starts again", async () => {
+  const env = await loadApp({ cookieEnabled: false, camera: true, face: () => null });
+  try {
+    blockStorage();
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    assert.equal(env.$("gaze-chip").hidden, false);
+    env.$("gaze-live").checked = false;
+    await env.$("gaze-live").dispatch("change");
+    assert.equal(env.$("gaze-chip").hidden, true);
+    await env.$("tab-upload").click();                              // the camera goes off …
+    await env.$("tab-record").click();
+    await env.$("cam-on").click();                                  // … and on again
+    await settle();
+    assert.equal(env.$("gaze-chip").hidden, true);
+    assert.equal(env.$("gaze-ring").hidden, true);
+  } finally { await env.$("tab-upload").click(); env.cleanup(); }
+});
+
+test("a video chosen on the Upload tab after a recording: the Record tab no longer shows the old take or 'Record again'", async () => {
+  const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    await env.$("rec-stop").click(); await settle();
+    assert.equal(env.$("playback").hidden, false);
+    assert.equal(env.$("rec-redo").hidden, false);
+    await env.$("tab-upload").click();
+    await env.chooseFile("interview.mp4"); await settle();
+    await env.$("tab-record").click();
+    assert.equal(env.$("playback").hidden, true);
+    assert.equal(env.$("playback").src, "");
+    assert.equal(env.$("rec-redo").hidden, true);
+    assert.equal(env.$("cam-empty").hidden, false);
+    assert.match(env.$("file-hint").textContent, /^interview\.mp4/);
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "interview.mp4");
   } finally { env.cleanup(); }
 });
