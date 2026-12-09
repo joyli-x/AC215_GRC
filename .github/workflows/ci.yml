@@ -163,7 +163,7 @@ jobs:
             https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
       - name: Install dependencies (uv)
         working-directory: src/${{ matrix.service }}
-        run: uv sync --frozen ${UV_GROUP_FLAGS:+"$UV_GROUP_FLAGS"}
+        run: uv sync --locked ${UV_GROUP_FLAGS:+"$UV_GROUP_FLAGS"}
       - name: pytest + coverage (unit tests; integration/system run in the system job)
         working-directory: src/${{ matrix.service }}
         env:
