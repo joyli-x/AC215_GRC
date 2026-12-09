@@ -114,7 +114,7 @@ services:
     # work files (a copy of the voice, face landmarks) are deleted after each request; a killed or
     # restarted container must not keep them either
     tmpfs:
-      - /tmp:exec,mode=1777   # like a normal /tmp (some libraries run code from it)
+      - /tmp:exec,mode=1777,size=2g   # like a normal /tmp (some libraries run code from it); capped, as it is RAM
     env_file:
       - path: .env
         required: false
@@ -152,7 +152,7 @@ services:
     # work files (a copy of the voice, face landmarks) are deleted after each request; a killed or
     # restarted container must not keep them either
     tmpfs:
-      - /tmp:exec,mode=1777   # like a normal /tmp (some libraries run code from it)
+      - /tmp:exec,mode=1777,size=2g   # like a normal /tmp (some libraries run code from it); capped, as it is RAM
     volumes:
       - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
     depends_on:

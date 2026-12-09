@@ -175,9 +175,14 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   says the calibration needs cookies and Start refuses before the task (consent and the clip would reach the server
   as two different browsers); a 403 from either call is shown with the server's message. When analyses are already running, api-service refuses
   the consent with a 429 before the task; places that fill during the minute can still get the upload a 429. After a
-  429, a 5xx or no answer, the clip and step times are kept and "Upload again" sends them as they are (same session,
-  no new task), until the popup is closed or a new calibration starts (an upload that fails after the popup was
-  closed keeps nothing; Settings shows its outcome). Start runs a new calibration. While consent is sent and
+  429, a 5xx, no answer, or a 409 saying an earlier upload of the same calibration is still being measured (its text
+  shown as is; `calibrationRetryable`), the clip and step times are kept and "Upload again" sends them as they are
+  (same session, no new task), until the popup is closed or a new calibration starts (an upload that fails after the
+  popup was closed keeps nothing; Settings shows its outcome). An "Upload again" whose earlier upload already kept the
+  measurements gets `already_measured: true` and shows as saved. The server keeps measurements by the consent it
+  holds, so the box counts when the clip is sent: changed since Start (while consent was saved or the camera awaited,
+  or before "Upload again"), its choice is sent to `/consent` again (same session) before the clip, and the box is
+  held (disabled) until the upload's reply. Start runs a new calibration. While consent is sent and
   the camera is asked for, the status says so ("Saving your consent…", "Waiting for the camera…"); closing the popup
   then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
   started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on.
@@ -218,7 +223,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   recording in progress or during think time (the countdown shows the question; it says to cancel it first), and a suggestion that arrives after the user left this retry, or started recording, think
   time or an analysis, is dropped. One that arrives after a take was recorded or a video chosen since the press
   doesn't change that take's question either (it is sent with the question it was recorded under): it is kept, and
-  the next press uses it without asking again.
+  the next press uses it without asking again. Leaving the page by the menu (Home, Drills, or Results and then its
+  "Next question") drops the retry and the take made for it, as its Back does, so that take never becomes another
+  question's answer on the Record page; a take made on the Record page stays.
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking

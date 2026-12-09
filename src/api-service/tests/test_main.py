@@ -1567,3 +1567,32 @@ def test_a_busy_service_reads_busy_on_health_not_down(monkeypatch):
     monkeypatch.setattr(main.httpx, "AsyncClient",
                         lambda **kw: real(transport=httpx.MockTransport(lambda req: httpx.Response(429)), **kw))
     assert asyncio.run(main.service_status("http://visual")) == "busy"
+
+
+def test_a_calibration_is_measured_by_one_run_at_a_time_and_once(gaze, tmp_path):
+    """'Upload again' after a lost reply sends the same session. Two runs would share calibration<ext>, and each
+    run's cleanup would delete the other's clip and kept features."""
+    consent("cal-r1")
+    (tmp_path / "cal-r1" / "calibrating.json").write_text(json.dumps({"nonce": "other", "at": time.time()}))
+    r = calibration("cal-r1")
+    assert r.status_code == 409 and "still being measured" in r.json()["detail"] and not gaze
+    (tmp_path / "cal-r1" / "calibrating.json").write_text(json.dumps({"nonce": "crashed", "at": 0}))
+    assert calibration("cal-r1").status_code == 200 and len(gaze) == 1         # a crashed run's lock expires
+    assert not (tmp_path / "cal-r1" / "calibrating.json").exists()               # and this run's is given back
+    (tmp_path / "cal-r1" / "calibration_evaluate.parquet").write_bytes(b"kept features")
+    again = calibration("cal-r1").json()
+    assert again["keep_features"] is True and again["already_measured"] is True and len(gaze) == 1
+    assert (tmp_path / "cal-r1" / "calibration_evaluate.parquet").read_bytes() == b"kept features"
+
+
+def test_a_file_named_only_by_its_extension_is_read_like_the_page_reads_it(calls):
+    assert [main.ext_of(n) for n in (".mp4", ".MOV", "a.b.webm", "noext", "", None, "dir.x/file")] == \
+        [".mp4", ".mov", ".webm", "", "", "", ""]
+    r = browser().post("/analyze", files={"video": (".mp4", b"fake video")}, data={})
+    assert r.status_code == 200
+
+
+def test_a_withdrawal_code_sent_as_null_is_refused_not_read_as_this_browser(gaze):
+    stranger = TestClient(main.app)
+    for body in ({"withdraw_code": None}, {"client_id": None}, {"withdraw_code": None, "client_id": None}):
+        assert stranger.post("/consent/withdraw", json=body).status_code == 422

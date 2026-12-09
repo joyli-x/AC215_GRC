@@ -140,7 +140,7 @@ instead, see the root README (`docker compose up -d --build`).
 
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
-| `MAX_MEDIA_S` | env var | `600` | Longest recording accepted, in whole seconds like the page's check (`src/frontend/logic.js`). ffmpeg stops extracting at `MAX_MEDIA_S + 2` s, and longer audio is refused before transcription with `422` and `{"detail": {"error": "video_too_long", "limit_s": 600, "stage": "s0_prep"}}`, so a video whose length the browser could not read cannot run into the 900 s timeouts. visual has the same limit |
+| `MAX_MEDIA_S` | env var | `600` | Longest recording accepted, in whole seconds like the page's check (`src/frontend/logic.js`). ffmpeg stops extracting at `MAX_MEDIA_S + 2` s (timestamps rebuilt from the sample count, so a file with frozen timestamps can't run past it, and the wav capped at that many bytes), and longer audio is refused before transcription with `422` and `{"detail": {"error": "video_too_long", "limit_s": 600, "stage": "s0_prep"}}`, so a video whose length the browser could not read cannot run into the 900 s timeouts. visual has the same limit |
 | `SCHEMA_DIR` | env var | nearest `templates/` folder | Where the schema is |
 | `WHISPER_MODEL` | env var | `base` | Whisper model size (`base.en`, `small.en`, ...) |
 | `HF_TOKEN` | `.env` (never committed) | none | Only if the voice-activity model asks for it |

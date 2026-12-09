@@ -504,6 +504,12 @@ export const ROUNDS_NEED_COOKIES_TEXT = "Practice rounds need cookies, and cooki
   "résumé and job description aren't saved. " + UNTRACKED_TEXT + " Turn cookies on for this site to use practice rounds.";
 export const CALIBRATION_NEEDS_COOKIES_TEXT = "The calibration needs cookies, and cookies are turned off in this browser. " +
   "Turn them on for this site, then start it again.";
+// POST /sessions/{id}/calibration answers 409 "This calibration is still being measured…" while another upload of the
+// same calibration runs on (an "Upload again" after a lost reply): sending the clip again later can help. Its other
+// 409 (the session belongs to another browser) can't be fixed that way.
+export const calibrationStillMeasured = (status, body) => status === 409 && /still being measured/i.test(errorDetail(body, status));
+// Sending the same clip again can help: no answer, busy (429), a server error, or still being measured.
+export const calibrationRetryable = (status, body) => !status || status === 429 || status >= 500 || calibrationStillMeasured(status, body);
 // The Advanced Session ID: api-service refuses one from a browser without its cookie (403), and only after the whole
 // video has arrived, so with cookies off it is refused here, before anything is uploaded.
 export const SESSION_ID_NEEDS_COOKIES_TEXT = "A Session ID needs cookies, and cookies are turned off in this browser. " +

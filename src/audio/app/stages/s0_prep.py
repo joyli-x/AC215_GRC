@@ -67,9 +67,13 @@ def prep_audio(media_path, out_dir):
 
     # 16 kHz, mono, 16-bit PCM wav (-vn drops the video). -t stops just past the limit, so a
     # 40-minute upload is cut after ~10 minutes of audio and refused below, not converted in full.
+    # -t compares timestamps, and a file can freeze them (every packet at one time): asetpts rebuilds them
+    # from the sample count, and -fs caps the wav's bytes outright, so a tiny upload can't unpack hours of
+    # audio into the in-memory /tmp before it is refused.
     limit = config.MAX_MEDIA_S
-    cmd = ["ffmpeg", "-y", "-i", str(media_path), "-vn", "-t", str(limit + 2),
-           "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav_path)]
+    max_bytes = (limit + 2) * 16000 * 2 + 4096
+    cmd = ["ffmpeg", "-y", "-i", str(media_path), "-vn", "-af", "asetpts=N/SR/TB", "-t", str(limit + 2),
+           "-fs", str(max_bytes), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav_path)]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {res.stderr[-500:]}")

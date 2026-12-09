@@ -623,6 +623,12 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
 ALREADY_ANALYZED = "That upload was already analyzed."
 
 
+def ext_of(name: str | None) -> str:
+    """A file name's extension, read the way the page reads it: '.mp4' for '.mp4' too (Path('.mp4').suffix is '')."""
+    m = re.search(r"\.[^./\\]+$", name or "")
+    return m.group(0).lower() if m else ""
+
+
 def staged_upload(user: str, upload_id: str):
     """This browser's direct upload, not yet analyzed: its blob (metadata loaded), else 409 or 422."""
     if upload_taken(user, upload_id):
@@ -1008,7 +1014,7 @@ async def create_upload(request: Request):
     if not isinstance(body, dict):
         raise HTTPException(422, "Body needs filename, content_type and size.")
     filename, content_type, size = body.get("filename"), body.get("content_type") or "", body.get("size")
-    ext = Path(filename if isinstance(filename, str) else "").suffix.lower()
+    ext = ext_of(filename if isinstance(filename, str) else "")
     if ext not in VIDEO_EXTS:
         raise HTTPException(422, f"Unsupported file type '{ext}'.")
     if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
@@ -1104,7 +1110,7 @@ async def _analyze(
             raise HTTPException(422, "Unknown upload_id.")
         ext = "." + upload_id.rsplit(".", 1)[1]
     else:
-        ext = Path(video.filename or "").suffix.lower()
+        ext = ext_of(video.filename)
         if ext not in VIDEO_EXTS:
             raise HTTPException(422, f"Unsupported file type '{ext}'.")
     # A direct upload was charged at POST /uploads: charging it again here could refuse the answer
@@ -1545,7 +1551,7 @@ async def _calibrate(session_id: str, request: Request, video: UploadFile, gaze_
         task = validate_gaze_task(json.loads(gaze_task))
     except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
         raise HTTPException(422, "gaze_task must be JSON")
-    ext = Path(video.filename or "").suffix.lower() or ".webm"
+    ext = ext_of(video.filename) or ".webm"
     if ext not in VIDEO_EXTS:
         raise HTTPException(422, f"Unsupported file type '{ext}'.")
     task["session_id"] = session_id
@@ -1556,7 +1562,50 @@ async def _calibrate(session_id: str, request: Request, video: UploadFile, gaze_
     user = current_user(request)
     await asyncio.to_thread(claim_session, session_id, user)     # consent comes first, from this browser
     keep = await asyncio.to_thread(may_keep, session_id, user)
+    # One measurement per calibration session. The page's "Upload again" after a lost reply sends the same session:
+    # with the features already kept it gets that answer (a second run that failed would delete them). While
+    # another run is still measuring it gets 409: both would share calibration<ext>, and each run's cleanup would
+    # delete the other's clip and kept features.
+    if keep and await asyncio.to_thread(lambda: "calibration_evaluate.parquet" in store_files(session_id)):
+        return {"session_id": session_id, "keep_features": True, "completed": bool(task.get("completed")),
+                "status": "complete", "unavailable": [], "already_measured": True}
+    nonce = await asyncio.to_thread(take_calibration_lock, session_id)
+    try:
+        return await _measure(session_id, user, video, task, ext, keep, total)
+    finally:
+        await asyncio.to_thread(release_calibration_lock, session_id, nonce)
 
+
+CAL_LOCK = "calibrating.json"
+CAL_LOCK_S = (TIMEOUT.read or 900) + BUSY_WAIT_S + 300   # no run takes longer: an older lock was a crash
+CALIBRATING_TEXT = "This calibration is still being measured. Wait a minute, then upload it again."
+
+
+def take_calibration_lock(session_id: str) -> str:
+    nonce = uuid.uuid4().hex
+    if store_create_json(session_id, CAL_LOCK, {"nonce": nonce, "at": time.time()}):
+        return nonce
+    held = store_read_json(session_id, CAL_LOCK) or {}
+    try:
+        age = time.time() - float(held.get("at") or 0)
+    except (TypeError, ValueError):
+        age = CAL_LOCK_S
+    if age < CAL_LOCK_S:
+        raise HTTPException(409, CALIBRATING_TEXT)
+    store_write(session_id, CAL_LOCK, json.dumps({"nonce": nonce, "at": time.time()}).encode())
+    return nonce
+
+
+def release_calibration_lock(session_id: str, nonce: str):
+    try:
+        held = store_read_json(session_id, CAL_LOCK)
+        if held and held.get("nonce") == nonce:
+            store_delete(session_id, CAL_LOCK)
+    except Exception as exc:               # a lock left behind expires after CAL_LOCK_S
+        log_stage(session_id, "cleanup", time.monotonic(), "error", type(exc).__name__)
+
+
+async def _measure(session_id: str, user: str, video: UploadFile, task: dict, ext: str, keep: bool, total: float):
     started = time.monotonic()
     # Named calibration<ext>: visual names the kept features after it (calibration_evaluate.parquet).
     # Streamed, never read whole into memory: ten parallel 32 MiB clips would otherwise exhaust an instance.
@@ -1616,11 +1665,12 @@ async def consent_withdraw(request: Request):
     if not isinstance(body, dict) or set(body) - {"withdraw_code", "client_id"}:
         raise HTTPException(422, 'Send {"withdraw_code": "<64 hex characters>"}, or {} for this browser.')
     code, legacy = body.get("withdraw_code"), body.get("client_id")
-    if code is not None:
+    # By key, not value: {"withdraw_code": null} is a code that's missing, not "this browser".
+    if "withdraw_code" in body:
         if not isinstance(code, str) or not WITHDRAW_CODE.fullmatch(code.strip().lower()):
             raise HTTPException(422, "withdraw_code must be 64 hex characters.")
         h = code.strip().lower()
-    elif legacy is not None:
+    elif "client_id" in body:
         # That page made crypto.randomUUID() values, or digits where it had none.
         if not isinstance(legacy, str) or not LEGACY_CLIENT_ID.fullmatch(legacy):
             raise HTTPException(422, "client_id must be the earlier page's id.")

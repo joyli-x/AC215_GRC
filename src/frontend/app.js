@@ -7,6 +7,7 @@ import {
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
   fallsBackToQuestions, roundMemoryDeleted, ROUND_MEMORY_DELETED_TEXT, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
+  calibrationStillMeasured, calibrationRetryable,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT, mergeAnswered,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
   uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
@@ -137,7 +138,7 @@ async function request(path, opts = {}) {
 
 /* ---------- views ---------- */
 function show(name) {
-  if (["practice", "record", "drills"].includes(name) && retry) setRetry(null);   // a retry lives on its own page
+  if (["practice", "record", "drills"].includes(name)) leaveRetry();   // a retry lives on its own page
   if (name === "record" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
   if (name === "practice") { showContinue(); if (current !== "practice") rereadRound(); }   // back on Home
   if (name !== current && name !== "processing") { previous = current; current = name; }
@@ -233,7 +234,7 @@ let chosen = false;              // a question (or "no question") has been picke
 const NO_QUESTION_TEXT = "You'll get speech and eye-contact feedback, but the content isn't graded without a question.";
 function pickQuestion(q, { keepRetry = false, skipped = false } = {}) {
   if (isRecording()) return;                // never relabel a recording in progress
-  if (!keepRetry) setRetry(null);
+  if (!keepRetry) { leaveRetry(); setRetry(null); }
   question = q; picked = q; chosen = true;
   $("round-gone").hidden = true;
   drawChosen(skipped ? NO_QUESTION_TEXT : "");
@@ -712,6 +713,14 @@ function recLimit() {
   const g = retry && retry.exercise && retry.exercise.goal;
   if (!g || !retry.exercise.metric || retry.exercise.metric.key !== "duration_s") return null;
   return Array.isArray(g.target) ? g.target[1] : num(g.target);
+}
+// A retry left by the menu (or by Results' "Next question" after the menu went there): it goes with the take made
+// for it, as with its Back, so that take isn't sent as another question's answer. Every retry starts with no take
+// (startRetry, startRoundFollowup, startDrill), so any take while one is set is the retry's; without one, the Record
+// page's take stays.
+function leaveRetry() {
+  if (!retry) return;
+  resetAnswer(); setRetry(null);
 }
 $("retry-back").addEventListener("click", () => {
   if (isRecording()) return;
@@ -1537,8 +1546,9 @@ const CAL_CANCELLED_TEXT = "Calibration cancelled, nothing uploaded.";
 const CAL_CAMERA_STOPPED_TEXT = "The camera stopped, so the calibration wasn't saved. Start it again.";
 let calWait = null;               // {closed} while calibrate waits for consent and the camera, before the task starts
 let calBusy = false;              // from Start until the run's outcome (consent, camera, task, upload)
-// {sid, video, task}: a recorded task whose upload was refused as busy (429), failed (5xx) or got no answer. "Upload
-// again" sends the same clip and step times (no new task), until the popup is closed or a new calibration starts.
+// {sid, video, task, consent}: a recorded task whose upload was refused as busy (429), failed (5xx), got no answer or
+// found an earlier upload still being measured (409). "Upload again" sends the same clip and step times (no new task),
+// until the popup is closed or a new calibration starts. `consent`: the choice the server holds for this session.
 let calKept = null;
 function keepCal(k) { calKept = k; $("cal-retry").hidden = !k; }
 
@@ -1558,6 +1568,7 @@ async function calibrate() {
   cameraOff();
   // Its own new session id, never the Record page's Session ID: answers never share a calibration's id.
   const sid = "cal" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "_" + randomId().slice(0, 12);
+  const consent = $("consent").checked;            // the choice sent now; the box can still change before the upload
   // Until the task starts, closing the popup gives the calibration up, and so does a recording, think time or an
   // analysis started meanwhile: its overlay and second camera would cover them.
   const w = calWait = { closed: false };
@@ -1566,11 +1577,7 @@ async function calibrate() {
   try {
     // 1. consent (sent before the task; false is a valid answer)
     setCalStatus("Saving your consent…");
-    try {
-      const j = await request("/sessions/" + sid + "/consent", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ training_consent: $("consent").checked, consent_version: CONSENT_VERSION }) });
-      if (j && j.training_consent && j.withdraw_code) showCode(j.withdraw_code);
-    } catch (e) { setCalStatus(e.message); return; }
+    try { await sendConsent(sid, consent); } catch (e) { setCalStatus(e.message); return; }
     if (gaveUp()) { setCalStatus(CAL_CANCELLED_TEXT); return; }
     // 2. camera
     setCalStatus("Waiting for the camera…");
@@ -1624,23 +1631,42 @@ async function calibrate() {
   // 3. upload the clip + the step times
   const task = { schema_version: 1, session_id: sid, completed: c.finished, app_version: APP_VERSION,
     screen: { width_px: window.screen.width, height_px: window.screen.height }, steps: c.steps };
-  await uploadCal({ sid, video: new Blob(parts, { type: "video/webm" }), task });
+  await uploadCal({ sid, video: new Blob(parts, { type: "video/webm" }), task, consent });
 }
-// Refused as busy (429: places filled during the minute), a server error or no answer: sending the same clip again
-// can help, so it is kept for "Upload again" while the popup is open. Not after the popup was closed during the upload.
+// POST /sessions/{sid}/consent with this choice; a yes shows its withdrawal code. The last one sent is what counts.
+async function sendConsent(sid, agree) {
+  const j = await request("/sessions/" + sid + "/consent", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ training_consent: agree, consent_version: CONSENT_VERSION }) });
+  if (j && j.training_consent && j.withdraw_code) showCode(j.withdraw_code);
+}
+// The server keeps measurements by the consent it holds for the session, so a box changed since that was sent (while
+// consent was saved or the camera awaited, or before "Upload again") is sent first. The box is held from then until
+// the reply: the clip goes with the choice it shows. Refused as busy (429: places filled during the minute), a server
+// error, no answer or still being measured: sending the same clip again can help, so it is kept for "Upload again"
+// while the popup is open. Not after the popup was closed during the upload.
 async function uploadCal(k) {
-  const fd = new FormData();
-  fd.append("video", k.video, "calibration.webm");
-  fd.append("gaze_task", JSON.stringify(k.task));
-  setCalStatus("Uploading calibration…");
+  const box = $("consent");
+  box.disabled = true;
   try {
+    if (box.checked !== k.consent) {
+      setCalStatus("Saving your consent…");
+      await sendConsent(k.sid, box.checked);
+      k.consent = box.checked;
+    }
+    const fd = new FormData();
+    fd.append("video", k.video, "calibration.webm");
+    fd.append("gaze_task", JSON.stringify(k.task));
+    setCalStatus("Uploading calibration…");
+    // already_measured: an earlier upload of this session (its reply lost) kept the measurements; saved all the same
     const j = await request("/sessions/" + k.sid + "/calibration", { method: "POST", body: fd });
     setCalStatus("Calibration saved" + (j.keep_features ? " · measurements kept for training (thank you)" : " · nothing kept for training") +
       (j.status === "partial" ? " · face analysis was unavailable, so no measurements were made" : ""));
   } catch (e) {
-    setCalStatus((e.status === 403 ? "" : "Upload failed: ") + e.message);   // 403: needs cookies
-    if ((!e.status || e.status === 429 || e.status >= 500) && $("cal-dialog").open) keepCal(k);
-  }
+    // 403: needs cookies; 409 still being measured: the server's text says to wait and upload again
+    const plain = e.status === 403 || calibrationStillMeasured(e.status, e.body);
+    setCalStatus((plain ? "" : "Upload failed: ") + e.message);
+    if (calibrationRetryable(e.status, e.body) && $("cal-dialog").open) keepCal(k);
+  } finally { box.disabled = false; }
 }
 $("cal-start").addEventListener("click", runCalibration);
 $("cal-retry").addEventListener("click", async () => {

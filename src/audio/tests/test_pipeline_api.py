@@ -150,6 +150,18 @@ def test_extraction_stops_just_past_the_limit(tone, tmp_path, monkeypatch):
     assert e.value.limit_s == 2 and e.value.seconds == pytest.approx(4.0, abs=0.1)
 
 
+def test_frozen_timestamps_cant_carry_a_long_track_past_the_limit(tmp_path, monkeypatch):
+    """Every packet at one timestamp: -t alone never stops, and 1 MB could unpack to hours of wav in /tmp."""
+    frozen = tmp_path / "frozen.webm"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=150:d=30", "-af", "asetpts=0",
+                    "-c:a", "libopus", str(frozen)], check=True)
+    monkeypatch.setattr(config, "MAX_MEDIA_S", 2)
+    with pytest.raises(s0_prep.MediaTooLong) as e:
+        s0_prep.prep_audio(frozen, tmp_path / "out")
+    assert e.value.seconds <= 4.5                                 # stopped near limit + 2 s, not 30 s
+    assert (tmp_path / "out" / "audio_16k.wav").stat().st_size <= (2 + 2) * 16000 * 2 + 4096
+
+
 def test_length_is_counted_in_whole_seconds_like_the_page(tone, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MAX_MEDIA_S", 2)
     assert s0_prep.prep_audio(tone(2.5), tmp_path / "out")["duration_s"] == pytest.approx(2.5, abs=0.05)

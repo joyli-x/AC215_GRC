@@ -12,6 +12,7 @@ import {
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
   withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText, roundMemoryDeleted, mergeAnswered,
+  calibrationStillMeasured, calibrationRetryable,
 } from "../logic.js";
 
 // A small /analyze result in the shape api-service returns.
@@ -810,4 +811,18 @@ test("a round's answers: the server's record wins for a question it lists; the r
   // an entry that isn't an object is skipped; a mean that isn't a number is "answered" without a score
   assert.deepEqual(mergeAnswered({}, { q1: null, q2: "yes", q3: { mean: "4" }, q4: { session_id: "s4", mean: 3.5 } }),
     { q3: { session_id: "", mean: null }, q4: { session_id: "s4", mean: 3.5 } });
+});
+
+test("a calibration upload: kept for 'Upload again' after no answer, 429, a 5xx or the 409 'still being measured'; not after another 409 or a 4xx", () => {
+  const still = { detail: "This calibration is still being measured. Wait a minute, then upload it again." };
+  const taken = { detail: "That session ID is already used by another browser." };
+  assert.equal(calibrationStillMeasured(409, still), true);
+  assert.equal(calibrationStillMeasured(409, taken), false);
+  assert.equal(calibrationStillMeasured(500, still), false);
+  for (const [status, body] of [[0, null], [429, { detail: "busy" }], [500, null], [503, null], [409, still]]) {
+    assert.equal(calibrationRetryable(status, body), true, String(status));
+  }
+  for (const [status, body] of [[409, taken], [403, { detail: "needs cookies" }], [422, { detail: "gaze_task must be JSON" }]]) {
+    assert.equal(calibrationRetryable(status, body), false, String(status));
+  }
 });

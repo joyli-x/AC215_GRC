@@ -2581,3 +2581,186 @@ test("mock mode: 'Start a practice round' answered 503 (rounds aren't available 
     assert.equal(item.children[0].textContent, "Sample Q");
   } finally { env.cleanup(); }
 });
+
+/* ---------- round-19 audit: the consent box at upload time, a still-measured calibration, a retry's take left behind ---------- */
+// A fake api-service for the calibration: consent.json per session (the last POST wins), and an upload that keeps the
+// measurements only under the consent held then (main.py may_keep). `uploads` gives each upload's reply in turn.
+function calServer(uploads = []) {
+  const s = { consents: [], order: [], held: null, keptBy: [] };
+  s.route = (req) => {
+    if (/\/consent$/.test(req.path)) {
+      const b = JSON.parse(req.body);
+      s.order.push("consent:" + b.training_consent); s.consents.push(b.training_consent);
+      const reply = s.consentReply ? s.consentReply(b) : null;
+      if (reply) return reply;
+      s.held = b.training_consent;
+      return { status: 200, body: { training_consent: b.training_consent, withdraw_code: "c".repeat(64) } };
+    }
+    if (/\/calibration$/.test(req.path)) {
+      s.order.push("calibration"); s.keptBy.push(s.held);
+      const next = uploads[s.keptBy.length - 1];
+      if (next) return next();
+      return { status: 200, body: { keep_features: s.held === true, status: "complete" } };
+    }
+  };
+  return s;
+}
+const CAL_KEPT = "Calibration saved · measurements kept for training (thank you)";
+const CAL_NOT_KEPT = "Calibration saved · nothing kept for training";
+
+test("calibration: the consent box changed after Start (while consent is saved, or the camera awaited) is sent before the clip, and the server keeps by it", async () => {
+  const cases = [["unticked while consent is saved", "consent"], ["unticked while the camera is awaited", "camera"],
+    ["ticked while the camera is awaited", "camera"], ["unchanged", ""]];
+  for (const [how, wait] of cases) {
+    const first = !how.startsWith("ticked"), last = how === "unchanged" ? first : !first;
+    const s = calServer(), consent = deferred(), prompt = deferred();
+    const env = await loadApp({ ...CAMERA, route: (req) => (wait === "consent" && /\/consent$/.test(req.path) && !s.consents.length
+      ? consent.promise.then(() => s.route(req)) : s.route(req)) });
+    const real = navigator.mediaDevices.getUserMedia;
+    if (wait === "camera") navigator.mediaDevices.getUserMedia = (c) => prompt.promise.then(() => real(c));
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      env.$("consent").checked = first;
+      const run = env.$("cal-start").click();
+      await settle();
+      if (wait) assert.equal(env.$("cal-status").textContent, wait === "camera" ? "Waiting for the camera…" : "Saving your consent…", how);
+      env.$("consent").checked = last;                               // the popup is still open: the user changes their mind
+      consent.resolve(); prompt.resolve();
+      await settle(20);
+      await calSteps(env);
+      await run;
+      assert.deepEqual(s.order, last === first ? ["consent:" + first, "calibration"]
+        : ["consent:" + first, "consent:" + last, "calibration"], how);
+      assert.deepEqual(s.keptBy, [last], how);                       // the clip went under the box's choice
+      assert.equal(env.$("cal-status").textContent, last ? CAL_KEPT : CAL_NOT_KEPT, how);
+      if (last) assert.equal(env.$("cal-code-text").textContent, "c".repeat(64), how);   // a yes shows its withdrawal code
+      assert.equal(env.$("consent").disabled, false, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration: the consent box changed before 'Upload again' is sent before the clip; held while the clip is out; a refused consent keeps the clip", async () => {
+  for (const how of ["unticked", "ticked", "unticked, consent refused as busy"]) {
+    const first = how !== "ticked", held = deferred();
+    const s = calServer([() => SERVER_BUSY, () => held.promise]);
+    if (how.includes("refused")) s.consentReply = () => (s.consents.length === 2 ? SERVER_BUSY : null);
+    const env = await loadApp({ ...CAMERA, route: s.route });
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      env.$("consent").checked = first;
+      const run = env.$("cal-start").click();
+      await settle(20);
+      await calSteps(env);
+      await run;
+      assert.equal(env.$("cal-retry").hidden, false, how);
+      assert.equal(env.$("consent").disabled, false, how);           // the choice can still change before "Upload again"
+      env.$("consent").checked = !first;
+      if (how.includes("refused")) {
+        await env.$("cal-retry").click();
+        assert.deepEqual(s.order, ["consent:true", "calibration", "consent:false"], how);   // no clip under the old consent
+        assert.equal(env.$("cal-status").textContent, "Upload failed: " + SERVER_BUSY.body.detail, how);
+        assert.equal(env.$("cal-retry").hidden, false, how);         // kept: the next try sends the choice again
+      }
+      const again = env.$("cal-retry").click();
+      await settle(20);
+      assert.equal(env.$("cal-status").textContent, "Uploading calibration…", how);
+      assert.equal(env.$("consent").disabled, true, how);            // the choice the clip went with, until the reply
+      held.resolve({ status: 200, body: { keep_features: s.held === true, status: "complete" } });
+      await again;
+      const resent = how.includes("refused") ? ["consent:false", "consent:false"] : ["consent:" + !first];
+      assert.deepEqual(s.order, ["consent:" + first, "calibration", ...resent, "calibration"], how);
+      assert.deepEqual(s.keptBy, [first, !first], how);
+      assert.equal(env.$("cal-status").textContent, first ? CAL_NOT_KEPT : CAL_KEPT, how);
+      assert.equal(env.$("consent").disabled, false, how);
+      assert.equal(env.$("cal-retry").hidden, true, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration: 'Upload again' while the first upload is still measured (409) keeps the clip with the server's text; then 'already_measured' shows it saved", async () => {
+  const STILL = { status: 409, body: { detail: "This calibration is still being measured. Wait a minute, then upload it again." } };
+  const DONE = { status: 200, body: { keep_features: true, completed: true, status: "complete", unavailable: [], already_measured: true } };
+  const s = calServer([() => Promise.reject(new Error("unreachable")), () => STILL, () => DONE]);
+  const env = await loadApp({ ...CAMERA, route: s.route });
+  try {
+    await settle();
+    await env.$("cal-open").click();
+    env.$("consent").checked = true;
+    const run = env.$("cal-start").click();
+    await settle(20);
+    await calSteps(env);
+    await run;
+    assert.equal(env.$("cal-retry").hidden, false);                 // no answer: the first upload may still be running
+    await env.$("cal-retry").click();
+    assert.equal(env.$("cal-status").textContent, STILL.body.detail);
+    assert.equal(env.$("st-cal-status").textContent, STILL.body.detail);
+    assert.equal(env.$("cal-retry").hidden, false);
+    await env.$("cal-retry").click();
+    assert.equal(env.$("cal-status").textContent, CAL_KEPT);
+    assert.equal(env.$("cal-retry").hidden, true);
+    assert.deepEqual(s.order, ["consent:true", "calibration", "calibration", "calibration"]);
+  } finally { env.cleanup(); }
+  // the other 409 (the session belongs to another browser) can't be fixed by sending the clip again
+  const t = calServer([() => ({ status: 409, body: { detail: "That session ID is already used by another browser." } })]);
+  const env2 = await loadApp({ ...CAMERA, route: t.route });
+  try {
+    await settle();
+    await env2.$("cal-open").click();
+    const run = env2.$("cal-start").click();
+    await settle(20);
+    await calSteps(env2);
+    await run;
+    assert.equal(env2.$("cal-status").textContent, "Upload failed: That session ID is already used by another browser.");
+    assert.equal(env2.$("cal-retry").hidden, true);
+  } finally { env2.cleanup(); }
+});
+
+test("a take made on the Follow-up page goes when the menu leaves it (Home, Drills, Results' 'Next question'), as its Back does; a Record page take stays", async () => {
+  const analyzed = [];
+  const graded = (qid) => ({ ...RESULT, session_id: "s-" + qid, question: { question_id: qid, question_text: qid.toUpperCase() },
+    practice: { practice_id: "p1", memory_updated: true, progress: {} } });
+  for (const via of ["Home", "Drills, then Home's Continue", "Results, then 'Next question'"]) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/practice-rounds") return { status: 200, body: { practice_id: "p1", questions: TWO_QS, progress: {} } };
+      if (req.path === "/practice-rounds/p1") return roundGet(TWO_QS);
+      if (req.path === "/analyze") { analyzed.push([via, req.body.get("question_id"), req.body.get("video").name]); return { status: 200, body: graded(req.body.get("question_id")) }; }
+    } });
+    try {
+      await settle();
+      env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+      await env.$("q-go").click();
+      await env.$("round-list").children[0].children[2].click();        // Q1 of the round, on Record
+      await env.chooseFile("q1.webm"); await settle();
+      await env.$("go").click(); await settle(20);
+      assert.equal(env.$("view-results").hidden, false, via);
+      await env.$("re-retry").click();                                  // the Follow-up page, with a take for the retry
+      await env.chooseFile("retry-take.webm"); await settle();
+      assert.equal(env.$("go").disabled, false, via);
+      if (via === "Home") {
+        await env.nav("practice").click();
+        await env.$("round-list").children[1].children[2].click();      // Q2, on Record
+      } else if (via.startsWith("Drills")) {
+        await env.nav("drills").click();
+        await env.nav("practice").click();
+        await env.$("round-list").children[1].children[2].click();
+      } else {
+        await env.nav("results").click();
+        await env.$("re-round-next").click();
+      }
+      assert.equal(env.$("view-record").hidden, false, via);
+      assert.equal(env.$("q-chosen-text").textContent, "Q2", via);
+      assert.equal(env.$("go").disabled, true, via);                    // no answer for Q2 yet
+      assert.match(env.$("file-hint").textContent, /^No answer yet/, via);
+      await env.$("go").click(); await settle(20);
+      assert.deepEqual(analyzed.filter((a) => a[0] === via), [[via, "q1", "q1.webm"]], via);
+      // a take made on the Record page itself stays through Home and back
+      await env.chooseFile("q2.webm"); await settle();
+      await env.nav("practice").click();
+      await env.$("q-continue-go").click();
+      assert.match(env.$("file-hint").textContent, /^q2\.webm/, via);
+      assert.equal(env.$("go").disabled, false, via);
+    } finally { env.cleanup(); }
+  }
+});
