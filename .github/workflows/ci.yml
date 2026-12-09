@@ -101,7 +101,7 @@ jobs:
           enable-cache: true
       - name: Install dependencies (uv)
         working-directory: src/${{ matrix.service }}
-        run: uv sync --frozen
+        run: uv sync --locked
       - name: pytest + coverage (unit tests; integration/system run in the system job)
         working-directory: src/${{ matrix.service }}
         env:
