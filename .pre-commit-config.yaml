@@ -25,7 +25,7 @@ repos:
       - id: frontend-eslint
         name: ESLint (src/frontend)
         language: system
-        entry: bash -c 'command -v npx >/dev/null || { echo "Node not installed, skipped (CI runs it)"; exit 0; }; cd src/frontend && { [ -d node_modules ] || npm install --no-audit --no-fund --silent; } && npx eslint .'
+        entry: bash -c 'command -v npx >/dev/null || { echo "Node not installed, skipped (CI runs it)"; exit 0; }; cd src/frontend && { [ -d node_modules ] || npm ci --no-audit --no-fund --silent; } && npx eslint .'
         files: ^src/frontend/.*\.js$
         pass_filenames: false
       - id: frontend-unit-tests

@@ -4,7 +4,7 @@ The stack is the CI one (docs/TESTING.md): nginx frontend → real api-service �
 audio, visual and interview-rag in MOCK=1. No GCP key, no camera: answers are uploaded as a tiny
 .webm file through the "Upload a video" tab, which takes the same /analyze path as a recording.
 
-Each test gets a fresh browser context, so a fresh localStorage and a new anonymous browser id:
+Each test gets a fresh browser context, so a fresh localStorage and a new grc_learner cookie:
 the saved history it sees is its own.
 
 Run (stack already up):
@@ -16,6 +16,7 @@ Settings: FRONTEND_URL (default http://localhost:3000). Screenshots go to tests/
 import copy
 import os
 import re
+import uuid
 from pathlib import Path
 
 import pytest
@@ -46,8 +47,7 @@ def browser_type_launch_args(browser_type_launch_args):
             "args": ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]}
 
 
-@pytest.fixture
-def app(page: Page) -> Page:
+def open_app(page: Page) -> Page:
     page.set_default_timeout(30_000)
     # The live eye-contact hint loads MediaPipe from public CDNs. Block them so every test sees the same
     # thing whether or not CI has internet: the hint says it couldn't load and recording carries on.
@@ -56,6 +56,11 @@ def app(page: Page) -> Page:
     page.goto(FRONTEND_URL + "/")
     expect(page.locator("#view-practice")).to_be_visible()
     return page
+
+
+@pytest.fixture
+def app(page: Page) -> Page:
+    return open_app(page)
 
 
 def shot(page: Page, name: str):
@@ -98,7 +103,8 @@ def upload_and_analyze(page: Page, clip: Path):
 
 
 def test_health_pill_shows_api_reachable(app: Page):
-    expect(app.locator("#pill-text")).to_have_text(re.compile(r"API · (ok|.* down)"))
+    # "starting" is a scaled-to-zero service waking up (GET /health), not an outage
+    expect(app.locator("#pill-text")).to_have_text(re.compile(r"API · (ok|.* (down|starting))"))
     expect(app.locator("#pill-text")).not_to_have_text("API · unreachable")
 
 
@@ -159,76 +165,111 @@ def test_question_record_results_retry_progress(app: Page, clip: Path):
 
 
 def test_exercise_starts_a_retry_with_a_goal(app: Page, clip: Path):
+    """The mocked grader always scores specificity below 5/5, so the page's own picks start with a
+    content exercise that carries a goal; it opens the retry page and the retry is checked against it."""
     choose_first_question(app)
     upload_and_analyze(app, clip)
-    expect(app.locator("#re-exercises")).to_have_attribute("data-source", re.compile("api|local"))
+    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "local")
     cards = app.locator("#re-exercises .exercise:not(.optional)")
-    if cards.count() == 0:
-        pytest.skip("this mocked answer had no weak area to practice")
-    goal = cards.first.locator(".goal")
-    has_goal = goal.count() > 0
+    expect(cards.first).to_be_visible()
+    expect(cards.first.locator(".goal")).to_contain_text("Goal:")
     cards.first.locator(".btn:not(.ex-drill)").click()
     expect(app.locator("#view-retry")).to_be_visible()
-    if has_goal:
-        expect(app.locator("#retry-goal")).to_contain_text("Goal:")
+    expect(app.locator("#retry-goal")).to_contain_text("Goal:")
     upload_and_analyze(app, clip)
-    if has_goal:
-        expect(app.locator("#re-goal-check .goal-line").first).to_be_visible()
-        expect(app.locator("#goal-hero")).to_be_visible()
-        expect(app.locator("#goal-head")).not_to_be_empty()
-        shot(app, "2b_exercise_result")
+    expect(app.locator("#re-goal-check .goal-line").first).to_be_visible()
+    expect(app.locator("#goal-hero")).to_be_visible()
+    expect(app.locator("#goal-head")).not_to_be_empty()
+    shot(app, "2b_exercise_result")
 
 
-FOLLOWUPS = [
-    {"kind": "delivery", "area": "fillers", "instruction": "Pause silently instead of saying um.",
-     "goal": {"metric": "filler_count", "op": "<", "target": 3}, "baseline": 4},
-    {"kind": "content", "area": "specificity", "instruction": "Name the tool, the number and the decision.",
-     "goal": {"metric": "specificity", "op": ">", "target": 1}, "baseline": 1},
-]
+# ---------- next steps: the page's own picks (logic.js localFollowups), no server call ----------
+def _graded(result: dict) -> dict:
+    """The rubric block of an /analyze result (the same lookup as logic.js graded)."""
+    e = result["evaluation"]
+    return e["evaluation"] if isinstance(e.get("evaluation"), dict) else e
 
 
-def test_followups_from_the_api_drive_the_exercises_and_goal_check(app: Page, clip: Path):
-    """POST /sessions/{id}/followups items replace the page's own picks; the retry checks metric op target.
-    The reply is stubbed so the test doesn't depend on which weak areas the mocked services produce."""
-    calls = []
+def _answers_with_fillers(page: Page, fillers: list[int]) -> list[dict]:
+    """Let each /api/analyze call run for real (the gateway saves it to this browser's history), then edit
+    the reply so the page's picks are known: every rubric score 5/5, no interviewer follow-up, a 30 s answer
+    at 140 wpm with no long pauses, eye contact on camera, and the next filler count from `fillers`.
+    localFollowups then has exactly one thing to pick: "fillers under 3" when the count is 3 or more.
+    Returns the edited replies, in order."""
+    left, served = list(fillers), []
 
-    def followups(route):
-        calls.append(route.request.headers.get("x-client-id"))
-        route.fulfill(json=FOLLOWUPS)
-    app.route("**/api/sessions/*/followups", followups)
+    def handle(route):
+        r = route.fetch()
+        if not r.ok:                      # pass the failure on: the page shows it and the test fails there
+            return route.fulfill(response=r)
+        body = r.json()
+        g = _graded(body)
+        g["scores"] = dict.fromkeys(g["scores"], 5)
+        g["recommended_follow_up"] = None
+        body["audio"]["duration_s"] = 30.0
+        n = left.pop(0) if left else fillers[-1]
+        body["audio"]["metrics"].update(filler_count=n, long_pause_count=0, speaking_rate_wpm=140.0)
+        for w in body["visual"]["windows"]:
+            w.update(face_visible=True, gaze_on_camera_ratio=0.9)
+        served.append(body)
+        route.fulfill(response=r, json=body)
+    page.route("**/api/analyze", handle)
+    return served
+
+
+def _watch_followup_calls(page: Page) -> list[str]:
+    """Any request to a /followups URL. The page computes next steps itself; nothing should ask a server."""
+    urls = []
+    page.on("request", lambda req: urls.append(req.url) if "/followups" in req.url else None)
+    return urls
+
+
+def test_next_steps_are_the_pages_own_filler_goal_and_the_retry_checks_it(app: Page, clip: Path):
+    """6 fillers → the page's own pick is "Cut the filler words" with the goal fillers under 3; the retry page
+    shows that goal and its tips; a retry with 4 fillers is checked against it: not met, but closer."""
+    asked = _watch_followup_calls(app)
+    _answers_with_fillers(app, [6, 4])
     choose_first_question(app)
     upload_and_analyze(app, clip)
+    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "local")
     cards = app.locator("#re-exercises .exercise")
-    expect(cards).to_have_count(2)
-    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "api")
-    expect(cards.nth(0)).to_contain_text("Pause silently instead of saying um.")
-    expect(cards.nth(0).locator(".goal")).to_have_text("Goal: fillers under 3 (now 4)")
-    expect(cards.nth(1)).to_contain_text("Strengthen specificity")
-    assert calls and calls[0], "the followups call must send the browser id"
+    expect(cards).to_have_count(1)
+    expect(cards.first.locator("h3")).to_have_text("Cut the filler words")
+    expect(cards.first.locator(".goal")).to_have_text("Goal: fillers under 3 (now 6)")
 
-    cards.nth(0).locator(".btn:not(.ex-drill)").click()
+    cards.first.locator(".btn:not(.ex-drill)").click()
     expect(app.locator("#view-retry")).to_be_visible()
     expect(app.locator("#retry-title")).to_have_text("Cut the filler words")
-    expect(app.locator("#retry-goal")).to_contain_text("fillers under 3")
+    expect(app.locator("#retry-goal")).to_have_text("Goal: fillers under 3 (now 6)")
     expect(app.locator("#retry-tips li").first).to_be_visible()
     shot(app, "2c_exercise_page")
     upload_and_analyze(app, clip)
     line = app.locator("#re-goal-check .goal-line").first
-    expect(line).to_contain_text("Fillers: 4 →")
-    expect(line).to_contain_text("goal: fillers under 3")
+    expect(line).to_have_class(re.compile(r"\bmissed\b"))
+    expect(line).to_contain_text("○ not yet")
+    expect(line).to_contain_text("Fillers: 6 → 4 (goal: fillers under 3)")
+    expect(app.locator("#goal-head")).to_have_text("Not yet, but closer.")
+    expect(app.locator("#re-attempt")).to_have_text("attempt 2")       # saved as a retry of the first answer
+    assert asked == [], f"the page asked a server for next steps: {asked}"
 
 
-def test_exercises_fall_back_when_followups_fail(app: Page, clip: Path):
-    app.route("**/api/sessions/*/followups", lambda route: route.fulfill(status=503, json={"detail": "down"}))
+def test_nothing_to_fix_says_so_without_asking_a_server(app: Page, clip: Path):
+    """No weak area (all 5/5, 0 fillers, steady pace, on camera): no exercise, the explicit "nothing stands
+    out" state, and no request for next steps."""
+    asked = _watch_followup_calls(app)
+    _answers_with_fillers(app, [0])
     choose_first_question(app)
     upload_and_analyze(app, clip)
-    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "local")
-    expect(app.locator("#re-exercises .exercise, #re-exercises .placeholder").first).to_be_visible()
+    box = app.locator("#re-exercises")
+    expect(box).to_have_attribute("data-source", "local")
+    expect(box.locator(".exercise")).to_have_count(0)
+    expect(box.locator(".placeholder")).to_have_text(re.compile(r"^Nothing stands out to fix in this answer\."))
+    assert asked == [], f"the page asked a server for next steps: {asked}"
 
 
 def test_leaving_the_retry_page_drops_the_retry(app: Page, clip: Path):
-    """Back to results, then a normal answer from Practice: not saved as a retry, and the Practice
-    page's own question is used again."""
+    """Back to results, then a normal answer from Practice: not saved as a retry. An answered question
+    isn't offered as "ready" on Home again; picking it from Home's list answers it afresh."""
     question = choose_first_question(app)
     upload_and_analyze(app, clip)
     app.click("#re-retry")
@@ -236,8 +277,8 @@ def test_leaving_the_retry_page_drops_the_retry(app: Page, clip: Path):
     app.click("#retry-back")
     expect(app.locator("#view-results")).to_be_visible()
     app.click("nav button[data-view=practice]")
-    expect(app.locator("#q-continue-text")).to_have_text(question)   # Home offers to continue
-    app.click("#q-continue-go")
+    expect(app.locator("#q-continue")).to_be_hidden()
+    app.locator("#q-list .qitem", has_text=question).get_by_role("button", name="Answer this").click()
     expect(app.locator("#q-chosen-text")).to_have_text(question)
     upload_and_analyze(app, clip)
     expect(app.locator("#re-compare")).to_be_hidden()
@@ -266,6 +307,46 @@ def test_progress_empty_state_for_a_new_browser(app: Page):
     expect(app.locator("#pg-empty")).to_be_visible()
     expect(app.locator("#pg-history")).to_be_hidden()
     shot(app, "4_progress_empty")
+
+
+def test_an_answer_stays_in_this_browsers_history_and_no_other(app: Page, clip: Path, browser, browser_context_args):
+    """The TF's bug: an answer analysed here must show on Progress (history table and metrics) in the same
+    browser, also after a reload, because /analyze and /sessions now share one identity (the grc_learner
+    cookie). A second, fresh browser has its own cookie and sees none of it."""
+    question = f"Tell me about a launch that slipped ({uuid.uuid4().hex[:8]})."
+    app.click("#opt-own-toggle")
+    app.fill("#own-q", question)
+    app.click("#own-q-go")
+    upload_and_analyze(app, clip)
+    expect(app.locator("#re-notices")).not_to_contain_text("wasn't saved")
+    sid = app.locator("#re-sid").inner_text().removeprefix("session ")
+    me = app.request.get(FRONTEND_URL + "/api/me").json()["id"]
+
+    app.reload()                                       # nothing kept in page memory; only the cookie
+    expect(app.locator("#view-practice")).to_be_visible()
+    app.click("nav button[data-view=progress]")
+    rows = app.locator("#hist-rows tr")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text(question)
+    expect(app.locator("#pg-sub")).to_have_text("1 saved answer in this browser.")
+    expect(app.locator("#pg-metrics .metric").first).to_be_visible()
+    rows.first.get_by_role("button").click()
+    expect(app.locator("#view-results")).to_be_visible()
+    expect(app.locator("#re-sid")).to_have_text("session " + sid)
+    expect(app.locator("#re-q")).to_have_text(question)
+    shot(app, "4b_history_after_reload")
+
+    other_context = browser.new_context(**browser_context_args)
+    try:
+        other = open_app(other_context.new_page())
+        assert other.request.get(FRONTEND_URL + "/api/me").json()["id"] != me, "a fresh browser got the same identity"
+        other.click("nav button[data-view=progress]")
+        expect(other.locator("#pg-empty")).to_be_visible()
+        expect(other.locator("#pg-history")).to_be_hidden()
+        assert other.request.get(FRONTEND_URL + "/api/sessions").json() == {"sessions": []}
+        assert other.request.get(FRONTEND_URL + f"/api/sessions/{sid}").status == 404
+    finally:
+        other_context.close()
 
 
 def test_failed_upload_keeps_the_answer_and_retries(app: Page, clip: Path):
@@ -348,10 +429,10 @@ def test_start_practicing_opens_the_job_card(app: Page):
 
 
 def test_consent_withdraw_code_in_settings(app: Page):
-    # give consent the way a calibration does (the calibration itself needs a camera)
-    client_id = app.evaluate("localStorage.getItem('grc_client_id')")
-    resp = app.request.post(FRONTEND_URL + "/api/sessions/uitest_consent/consent", data={
-        "training_consent": True, "consent_version": "2026-11-v1", "client_id": client_id})
+    # give consent the way a calibration does (the calibration itself needs a camera).
+    # app.request shares the page's cookies, so this is the same browser identity.
+    resp = app.request.post(FRONTEND_URL + f"/api/sessions/uitest_consent_{uuid.uuid4().hex[:8]}/consent", data={
+        "training_consent": True, "consent_version": "2026-11-v1"})
     assert resp.ok, resp.text()
     code = resp.json()["withdraw_code"]
     app.evaluate("c => localStorage.setItem('grc_withdraw_code', c)", code)
@@ -533,11 +614,11 @@ def test_record_in_browser_with_the_video_hidden(app: Page):
 
 
 def test_live_eye_contact_hint_degrades_and_can_be_turned_off(app: Page):
-    """Without the MediaPipe CDN the hint says so and recording still works; turning it off is remembered."""
+    """Without the MediaPipe CDN the hint says it couldn't run and recording still works; turning it off is remembered."""
     app.click("#q-skip")
     expect(app.locator("#gaze-live")).to_be_checked()
     app.click("#cam-on")
-    expect(app.locator("#gaze-summary")).to_contain_text("couldn't load")
+    expect(app.locator("#gaze-summary")).to_contain_text("couldn't run in this browser")
     expect(app.locator("#gaze-ring")).to_be_hidden()
     start_recording(app)
     app.wait_for_timeout(1500)
@@ -743,7 +824,7 @@ def test_saved_practice_memory_prefills_and_can_be_deleted(app: Page):
         if route.request.method == "DELETE":
             deleted.append(True)
             return route.fulfill(json={"deleted": True})
-        return route.fulfill(json=profile) if not deleted else route.fulfill(status=404, json={"detail": "none"})
+        return route.fulfill(json=profile) if not deleted else route.fulfill(status=204)   # 204: nothing saved
     app.route("**/api/learner/memory", memory)
     app.reload()
     app.click("#opt-jd-toggle")
@@ -805,30 +886,50 @@ def test_drill_prompts_come_from_the_question_bank(app: Page, clip: Path):
 
 
 def test_real_practice_round_when_the_api_supports_it(app: Page, clip: Path):
-    """No stubs: a round from the running api-service and question bank (mocked RAG in CI), one tracked
-    answer, then the round's progress on Results. Skipped where rounds are unavailable (MOCK=1 api-service)."""
+    """No stubs: a round from the running api-service and question bank (interview-rag MOCK=1 in CI serves
+    rounds and grades), one tracked answer, which must count: the gateway records it in this browser's
+    practice memory, Results and Home say 1 of N, and the server's round agrees.
+    The one stack where this can't run: api-service itself in MOCK=1 (tracked answers there are refused
+    with 503 by design). Anything else that stops the round is a failure, not a skip."""
+    health = app.request.get(FRONTEND_URL + "/api/health").json()
+    if health.get("mock"):
+        pytest.skip("missing prerequisite: api-service runs with MOCK=1, which refuses tracked practice "
+                    "answers (503); run api-service for real (docker-compose.ci.yml mocks only downstream)")
     app.click("#opt-jd-toggle")
     app.fill("#jd", JD)
     app.fill("#cv", CV)
-    app.click("#q-go")
-    expect(app.locator("#round-panel:visible, #q-list .qitem").first).to_be_visible(timeout=60_000)
-    if app.locator("#round-panel").is_hidden():
-        pytest.skip("practice rounds unavailable on this stack (api-service MOCK=1)")
-    expect(app.locator("#round-count")).to_have_text(re.compile(r"0 of \d answered"))
+    is_round = lambda r: r.url.endswith("/api/practice-rounds") and r.request.method == "POST"
+    with app.expect_response(is_round, timeout=60_000) as created:
+        app.click("#q-go")
+    resp = created.value
+    assert resp.status == 200, f"POST /api/practice-rounds answered {resp.status}: {resp.text()} (health: {health})"
+    pid = resp.json()["practice_id"]
+    expect(app.locator("#round-panel")).to_be_visible()
+    expect(app.locator("#round-count")).to_have_text(re.compile(r"^0 of \d answered$"))
     total = int(re.search(r"of (\d)", app.locator("#round-count").inner_text()).group(1))
     first = app.locator("#round-list li").first
     text = first.locator(".stack span").first.inner_text()
     first.get_by_role("button", name="Answer").click()
     expect(app.locator("#q-chosen-label")).to_have_text(f"Practice round · question 1 of {total}")
     expect(app.locator("#q-chosen-text")).to_have_text(text)
-    upload_and_analyze(app, clip)
+
+    is_analyze = lambda r: r.url.endswith("/api/analyze") and r.request.method == "POST"
+    with app.expect_response(is_analyze, timeout=ANALYZE_TIMEOUT) as analyzed:
+        upload_and_analyze(app, clip)
+    assert analyzed.value.status == 200, analyzed.value.text()
+    practice = analyzed.value.json().get("practice")
+    assert practice and practice["practice_id"] == pid, f"the answer wasn't tracked in round {pid}: {practice}"
+    assert practice["memory_updated"] is True, f"the round answer wasn't recorded: {practice}"
+    assert practice["progress"]["answered"] == 1, practice
+
     expect(app.locator("#re-q")).to_have_text(text)
-    # counted toward the round, or the page says clearly why not
-    counted = app.locator("#re-round-count", has_text=f"1 of {total}")
-    expect(counted.or_(app.locator("#re-notices", has_text="didn't count toward your practice round"))).to_be_visible()
-    if counted.is_visible():
-        app.click("nav button[data-view=practice]")
-        expect(app.locator("#round-count")).to_have_text(f"1 of {total} answered")
+    expect(app.locator("#re-round-count")).to_have_text(f"1 of {total}")
+    expect(app.locator("#re-notices")).not_to_contain_text("didn't count toward your practice round")
+    server = app.request.get(FRONTEND_URL + f"/api/practice-rounds/{pid}")
+    assert server.ok, server.text()
+    assert server.json()["progress"] == {"answered": 1, "total": total}
+    app.click("nav button[data-view=practice]")
+    expect(app.locator("#round-count")).to_have_text(f"1 of {total} answered")
 
 
 def test_try_a_different_question_goes_to_one_not_answered_yet(app: Page, clip: Path):
@@ -881,20 +982,23 @@ def test_review_your_video_with_timestamps(app: Page, clip: Path):
 
 
 def test_goal_met_shows_the_change_and_celebrates(app: Page, clip: Path):
-    """A retry that meets its goal: the card says so, shows before → after big, and bursts once."""
-    goal = [{"kind": "delivery", "area": "fillers", "instruction": "Pause silently instead of saying um.",
-             "goal": {"metric": "filler_count", "op": "<", "target": 50}, "baseline": 60}]
-    app.route("**/api/sessions/*/followups", lambda route: route.fulfill(json=goal))
+    """A retry that meets its goal: 6 fillers → the page's own "fillers under 3" exercise → a retry with 1.
+    The card says so, shows before → after big, and bursts once."""
+    _answers_with_fillers(app, [6, 1])
     choose_first_question(app)
     upload_and_analyze(app, clip)
+    expect(app.locator("#re-exercises .exercise:not(.optional) .goal")).to_have_text("Goal: fillers under 3 (now 6)")
     app.locator("#re-exercises .exercise:not(.optional) .btn:not(.ex-drill)").first.click()
     expect(app.locator("#view-retry")).to_be_visible()
     upload_and_analyze(app, clip)
+    line = app.locator("#re-goal-check .goal-line").first
+    expect(line).to_contain_text("✓ met")
+    expect(line).to_contain_text("Fillers: 6 → 1 (goal: fillers under 3)")
     hero = app.locator("#goal-hero")
     expect(hero).to_have_class(re.compile(r"\bmet\b.*\bcelebrate\b|\bcelebrate\b.*\bmet\b"))
     expect(app.locator("#goal-head")).to_have_text("Goal met. Nice work.")
-    expect(app.locator("#goal-from")).to_have_text("60")
-    expect(app.locator("#goal-to")).not_to_be_empty()
+    expect(app.locator("#goal-from")).to_have_text("6")
+    expect(app.locator("#goal-to")).to_have_text("1")
     expect(app.locator("#goal-what")).to_have_text("fillers")
     expect(app.locator("#goal-burst i")).to_have_count(18)
     shot(app, "16_goal_met")

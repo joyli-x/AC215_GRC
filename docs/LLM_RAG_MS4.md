@@ -79,9 +79,9 @@ Same-origin fetch retains cookies; curl/HTTP clients must retain their cookie ja
 
 | Method/path | Request | Response |
 |---|---|---|
-| PUT /learner/memory | Optional resume_text, job_description, company_specific, company; revision for edits | schema_version, revision, updated_at, profile, candidate_profile, coaching_memory; sets cookie |
-| GET /learner/memory | Learner cookie | Readable JSON profile and evidence-linked coaching summary |
-| DELETE /learner/memory | Learner cookie | deleted + notice; clears active memory and cookie |
+| PUT /learner/memory | Optional resume_text, job_description, company_specific, company; revision for edits | schema_version, revision, updated_at, profile, candidate_profile, coaching_memory |
+| GET /learner/memory | Learner cookie | Readable JSON profile and evidence-linked coaching summary; 204 (no body) when nothing is saved (never saved, or deleted) |
+| DELETE /learner/memory | Learner cookie | deleted + notice; clears résumé, job description, rounds and coaching history. The browser keeps its cookie, so its saved answers stay until DELETE /sessions |
 | POST /practice-rounds | Resume/JD or empty object to reuse saved profile; num_questions defaults to 4 (1–6 supported) | RAG selection plus practice_id, progress, memory_revision, data_persisted |
 | GET /practice-rounds/{id} | Learner cookie | Questions, progress and cached followup |
 | POST /practice-rounds/{id}/answers | question_id, answer_text, attempt_id | session_id, evaluation, progress, memory_updated; comparison for follow-up answers |
@@ -132,21 +132,23 @@ Illustrative response fields:
 }
 ~~~
 
-This exposes a common content-exercise shape without introducing the teammate's
-not-yet-available /sessions/{id}/followups endpoint.
+There is no /sessions/{id}/followups endpoint: next steps after an untracked answer are
+picked by the page itself (src/frontend/logic.js, localFollowups; the cards in
+#re-exercises carry data-source="local").
 
 ### Identity and durable memory
 
-A random 256-bit browser credential lives in an HttpOnly, SameSite=Strict cookie
-(Secure on HTTPS). Only its SHA-256 digest names the document. This supports anonymous
-same-browser persistence, not accounts or cross-device sync. The gaze client_id is
-not a credential for accessing coaching memory.
+A random 256-bit browser credential lives in one HttpOnly, SameSite=Strict cookie,
+grc_learner (Secure on HTTPS), set by api-service on the first request (identity.py).
+Only its SHA-256 digest names the document. This supports anonymous same-browser
+persistence, not accounts or cross-device sync. The same cookie is the only identity
+for everything else too: saved answers (Postgres practice_sessions), consent records and
+session-id ownership use an HMAC of it. There is no X-Client-ID header or client_id field.
 
 Local documents: $SESSIONS_DIR/_learners/<digest>.json in the existing persistent volume.
-Cloud: gs://<SESSIONS_BUCKET>/learners/<digest>/memory.json using the gateway account's
-existing bucket access. No in-memory dictionary or Cloud Run temporary disk is used
-for cloud persistence. Configure SESSIONS_BUCKET on cloud deployments, including any
-RAG-only preview that should support durable memory.
+Cloud: gs://<LEARNERS_BUCKET>/learners/<digest>/memory.json (LEARNERS_BUCKET defaults to
+SESSIONS_BUCKET; the deploy script uses ac215-grc-learners, which only api-service can read).
+No in-memory dictionary or Cloud Run temporary disk is used for cloud persistence.
 
 The private document stores current resume/JD, grounded extracted profile, round
 snapshots, attempt reservations and assessment history. GET /learner/memory exports
@@ -185,8 +187,7 @@ and storage-provider backup/version retention are separate.
 
 | Status | Meaning |
 |---|---|
-| 401 | Missing/invalid learner credential |
-| 404 | No active memory or no round owned by this learner |
+| 404 | No active memory to delete, or no round owned by this learner (GET /learner/memory answers 204 instead) |
 | 409 | Incomplete round, stale revision, reused attempt ID, concurrent assignment or deleted memory |
 | 422 | Invalid input, exhausted bank or no unused related question |
 | 502 | Downstream unavailable or invalid grade; invalid scores are not recorded |
@@ -217,10 +218,10 @@ and Settings reads and deletes memory. If a round can't be started it falls back
 | Relevant sources | Canonical question source_url, verified answer quotes, sourced follow-up questions |
 | Push/PR build and lint | Existing CI retained; new code included in lint and build contexts |
 | Unit, integration and system tests | Service tests plus HTTP backend flow; TESTING.md |
-| >=50% backend coverage | Existing gate expanded to include every new production module |
+| >=70% coverage | CI gate of 70% per service over every runtime module (TESTING.md) |
 | Test documentation | TESTING.md |
-| User-facing UI/demo | Frontend owner must connect APIs and provide screenshot/demo evidence |
-| Browser E2E | Absent in this checkout; CI reports this explicitly |
+| User-facing UI/demo | The frontend uses these APIs (src/frontend/README.md); screenshots in docs/evidence/ms4/ |
+| Browser E2E | tests/system/test_user_flows.py (Playwright), run by CI |
 
 Deterministic downstream fixtures validate backend behavior and service contracts.
 They do not establish live Gemini judgment quality, cloud deployment success or new UI

@@ -12,7 +12,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-mlops_db}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # loopback only: the default password must not be reachable from the network
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -32,7 +33,7 @@ services:
       - IS_PERSISTENT=TRUE
       - ANONYMIZED_TELEMETRY=${ANONYMIZED_TELEMETRY:-FALSE}
     ports:
-      - "${CHROMA_PORT:-8001}:8000"
+      - "127.0.0.1:${CHROMA_PORT:-8001}:8000"   # loopback only (internal service)
     volumes:
       - chroma_data:/chroma/chroma
     healthcheck:
@@ -43,6 +44,17 @@ services:
       retries: 5
     networks:
       - mlops-network
+
+  # One-shot: lets api-service (uid 1000, src/api-service/Dockerfile) write to the shared sessions
+  # folder. On a fresh Linux clone Docker creates ./sessions as root, and every upload would fail.
+  # Only the top folder is changed; the services that mount it wait for this to finish.
+  sessions-init:
+    image: busybox:1.36
+    user: "0:0"
+    command: ["sh", "-c", "chown 1000:1000 /sessions || chmod 777 /sessions"]
+    volumes:
+      - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
+    network_mode: none
 
   # Gateway API: the only service the page talks to; calls audio, visual and interview-rag.
   # http://localhost:8000 (docs at /docs)
@@ -63,6 +75,8 @@ services:
       # uploads and results, one folder per session; shared with audio and visual
       - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
     depends_on:
+      sessions-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       audio:
@@ -88,7 +102,8 @@ services:
     networks:
       - mlops-network
 
-  # Speech analysis (WhisperX). Reads the upload from /sessions, writes its outputs next to it.
+  # Speech analysis (WhisperX). Reads the upload from /sessions; its work files go to a temporary folder
+  # that is deleted after each run (only the JSON result comes back).
   audio:
     build:
       context: ./src/audio
@@ -99,9 +114,8 @@ services:
         required: false
     environment:
       - SCHEMA_DIR=/app/templates
-      - SESSIONS_DIR=/sessions
     ports:
-      - "${AUDIO_PORT:-8002}:8000"
+      - "127.0.0.1:${AUDIO_PORT:-8002}:8000"   # loopback only (internal service)
     volumes:
       - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
       # s6_assemble validates against templates/01_audio_features.schema.json
@@ -109,6 +123,9 @@ services:
       - ./data/clips:/clips:ro
       # keep downloaded Whisper / alignment models between restarts
       - whisper_cache:/root/.cache
+    depends_on:
+      sessions-init:
+        condition: service_completed_successfully
     networks:
       - mlops-network
     healthcheck:
@@ -119,14 +136,18 @@ services:
       retries: 3
       start_period: 180s
 
-  # Face analysis (MediaPipe Face Landmarker). Reads the upload from /sessions.
+  # Face analysis (MediaPipe Face Landmarker). Reads the upload from /sessions; with training
+  # consent it also writes calibration_evaluate.parquet next to it, so the mount is read-write.
   visual:
     build:
       context: ./src/visual
     container_name: visual
     restart: unless-stopped
     volumes:
-      - ${SESSIONS_HOST_DIR:-./sessions}:/sessions:ro
+      - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
+    depends_on:
+      sessions-init:
+        condition: service_completed_successfully
     networks:
       - mlops-network
 
@@ -160,7 +181,7 @@ services:
       - CHROMA_HOST=chromadb
       - CHROMA_PORT=8000
     ports:
-      - "${INTERVIEW_RAG_PORT:-8090}:8080"
+      - "127.0.0.1:${INTERVIEW_RAG_PORT:-8090}:8080"   # loopback only: it holds the GCP key
     volumes:
       # service-account key kept outside the repo (default: ../secrets next to the repo)
       - ${GCP_SECRETS_DIR:-../secrets}:/secrets:ro

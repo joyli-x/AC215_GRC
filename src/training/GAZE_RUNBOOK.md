@@ -415,6 +415,9 @@ gcloud storage cp -r inputs_v2/* gs://$BUCKET/training/gaze/inputs/v2/
 
 `inputs_v2/ingest_report.json` lists every session: accepted, or skipped and why (no consent,
 withdrawn, task not finished, features not kept, face not visible, mirrored video, ...).
+App clips copied from `--base` are checked again: if the user has since withdrawn (or the session's
+`consent.json` is gone), they are left out of `--out` and listed as `removed`. Older input versions
+already in the bucket still need the manual `gcloud storage rm` in `docs/gaze_training_data.md`.
 
 ## Reference
 

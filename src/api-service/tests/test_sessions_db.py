@@ -1,9 +1,11 @@
-"""Saved sessions and progress: rows written by /analyze, read back per browser, retries chained."""
+"""Saved sessions and progress: rows written by /analyze, read back per browser (its identity
+cookie, the same one practice memory uses), retries chained, deleted with their stored results."""
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 import main
+from conftest import page_client
 import sessions_db
 
 AUDIO = {"duration_s": 60.0, "transcript": "I led the migration.",
@@ -69,6 +71,24 @@ def test_progress_first_vs_latest():
     assert p["metrics"]["score_mean"]["change"] == 1.0
 
 
+def test_a_retry_cannot_be_its_own_parent():
+    """Audit: a reused session id once stored parent == itself, a one-row 'retry' with no first attempt."""
+    row = sessions_db.record(result("s1"), "u", parent_session_id="s1")
+    assert row["parent_session_id"] is None
+    assert [r["session_id"] for r in sessions_db.attempt_chain("s1", "u")] == ["s1"]
+
+
+def test_progress_uses_every_saved_answer(monkeypatch):
+    for i in range(205):
+        sessions_db.record(result(f"s{i}"), "u")
+    assert sessions_db.progress("u")["session_count"] == 205
+    assert len(sessions_db.list_for("u")) == 200          # the history list stays capped
+
+
+def test_ping_reaches_the_database():
+    sessions_db.ping()
+
+
 def test_saving_twice_replaces_the_row():
     sessions_db.record(result("s1", fillers=6), "u")
     sessions_db.record(result("s1", fillers=2), "u")
@@ -79,8 +99,13 @@ def test_saving_twice_replaces_the_row():
 def test_forget_deletes_only_that_user():
     sessions_db.record(result("a1"), "user-a")
     sessions_db.record(result("b1"), "user-b")
-    assert sessions_db.forget("user-a") == 1
+    assert sessions_db.forget("user-a") == ["a1"]
     assert sessions_db.list_for("user-a") == [] and len(sessions_db.list_for("user-b")) == 1
+    sessions_db.record(result("a2"), "user-a")
+    sessions_db.record(result("a3"), "user-a")
+    assert sessions_db.forget("user-a", ["a3", "b1"]) == ["a3"]        # only its own, only those named
+    assert sessions_db.forget("user-a", []) == []
+    assert [r["session_id"] for r in sessions_db.list_for("user-a")] == ["a2"]
 
 
 def test_no_database_url_falls_back_to_sqlite_in_sessions_dir(monkeypatch, tmp_path):
@@ -92,17 +117,18 @@ def test_no_database_url_falls_back_to_sqlite_in_sessions_dir(monkeypatch, tmp_p
     assert (tmp_path / "sess" / "sessions.db").exists()
 
 
-# ---- through the HTTP API ----
+# ---- through the HTTP API: one identity cookie per browser ----
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "")
 
     async def fake_post(service, url, payload):
         return {"audio": AUDIO, "visual": VISUAL, "rag": RAG}[service]
 
     monkeypatch.setattr(main, "post_json", fake_post)
-    return TestClient(main.app)
+    return page_client()
 
 
 def analyze(client, **form):
@@ -110,48 +136,97 @@ def analyze(client, **form):
     return client.post("/analyze", files={"video": ("clip.webm", b"fake video")}, data=form)
 
 
-def test_analyze_with_client_id_saves_history(client):
-    body = analyze(client, session_id="h1", client_id="browser-1").json()
+def test_every_answer_is_saved_to_this_browsers_history(client):
+    body = analyze(client, session_id="h1").json()
     assert body["history"] == {"saved": True, "parent_session_id": None}
-    listed = client.get("/sessions", headers={"X-Client-ID": "browser-1"}).json()["sessions"]
+    listed = client.get("/sessions").json()["sessions"]
     assert [s["session_id"] for s in listed] == ["h1"]
     assert listed[0]["score_mean"] == 3.0 and listed[0]["fillers_per_min"] == 6.0
 
 
-def test_analyze_without_client_id_saves_nothing(client):
-    body = analyze(client, session_id="h1").json()
-    assert body["history"] == {"saved": False, "reason": "no_client_id"}
-    assert sessions_db.list_for(main.user_hash("browser-1")) == []
+def test_first_request_sets_one_httponly_identity_cookie(client):
+    client = TestClient(main.app)                                  # a browser opening the page
+    r = client.get("/me", headers={"X-GRC-Page": "1"})
+    assert r.status_code == 200 and client.get("/sessions").json() == {"sessions": []}
+    cookie = r.headers["set-cookie"]
+    assert cookie.startswith(main.identity.COOKIE + "=") and "HttpOnly" in cookie and "SameSite=strict" in cookie
+    assert "Secure" not in cookie                                  # plain http (docker compose)
+    assert "Max-Age=31536000" in cookie
+    # sent back: the same token again, with a fresh Max-Age, so a browser in use never expires
+    assert client.get("/sessions").headers["set-cookie"].split(";")[0] == cookie.split(";")[0]
+    assert client.get("/me").json() == client.get("/me").json()
+
+
+def test_identity_cookie_is_secure_over_https(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    r = TestClient(main.app, base_url="https://testserver").get("/me", headers={"X-GRC-Page": "1"})
+    assert "Secure" in r.headers["set-cookie"]
+
+
+def test_the_old_client_id_header_identifies_nobody(client):
+    """X-Client-ID (the page's old localStorage id) no longer splits one browser into two users."""
+    analyze(client, session_id="h1", client_id="legacy-id")
+    assert [s["session_id"] for s in client.get("/sessions", headers={"X-Client-ID": "x"}).json()["sessions"]] == ["h1"]
+    stranger = page_client()
+    assert stranger.get("/sessions", headers={"X-Client-ID": "legacy-id"}).json() == {"sessions": []}
 
 
 def test_session_detail_returns_full_result_and_retries(client):
-    analyze(client, session_id="first", client_id="b")
-    retry = analyze(client, session_id="again", client_id="b", parent_session_id="first").json()
+    analyze(client, session_id="first")
+    retry = analyze(client, session_id="again", parent_session_id="first").json()
     assert retry["history"]["parent_session_id"] == "first"
-    detail = client.get("/sessions/first?client_id=b").json()
+    detail = client.get("/sessions/first").json()
     assert detail["result"]["session_id"] == "first"
     assert [r["session_id"] for r in detail["retries"]] == ["again"]
-    again = client.get("/sessions/again", headers={"X-Client-ID": "b"}).json()
+    again = client.get("/sessions/again").json()
     assert [a["session_id"] for a in again["attempts"]] == ["first", "again"]
 
 
-def test_other_browsers_cannot_read_a_session(client):
-    analyze(client, session_id="mine", client_id="b")
-    assert client.get("/sessions/mine", headers={"X-Client-ID": "someone-else"}).status_code == 404
+def test_other_browsers_cannot_read_or_reuse_a_session(client):
+    analyze(client, session_id="mine")
+    stranger = page_client()
+    assert stranger.get("/sessions/mine").status_code == 404
+    # a typed session id that another browser owns is refused before anything is written
+    r = analyze(stranger, session_id="mine")
+    assert r.status_code == 409 and "another browser" in r.json()["detail"]
+    assert client.get("/sessions/mine").json()["result"]["question"]["question_text"] == "Tell me about a migration."
+    # the owner may reuse its own id (it replaces its own answer)
+    assert analyze(client, session_id="mine").status_code == 200
 
 
-def test_history_endpoints_need_a_client_id(client):
-    assert client.get("/sessions").status_code == 422
-    assert client.get("/progress").status_code == 422
-
-
-def test_progress_and_delete_endpoints(client):
-    analyze(client, session_id="p1", client_id="b")
-    analyze(client, session_id="p2", client_id="b")
-    p = client.get("/progress", headers={"X-Client-ID": "b"}).json()
+def test_progress_and_delete_endpoints_remove_the_stored_results(client, tmp_path):
+    analyze(client, session_id="p1")
+    analyze(client, session_id="p2")
+    assert (tmp_path / "p1" / "result.json").exists()
+    p = client.get("/progress").json()
     assert p["session_count"] == 2 and len(p["metrics"]["gaze_on_camera"]["series"]) == 2
-    assert client.delete("/sessions", headers={"X-Client-ID": "b"}).json() == {"deleted": 2}
-    assert client.get("/progress", headers={"X-Client-ID": "b"}).json()["session_count"] == 0
+    assert client.delete("/sessions").json() == {"deleted": 2}
+    assert client.get("/progress").json()["session_count"] == 0
+    assert not (tmp_path / "p1").exists() and not (tmp_path / "p2").exists()
+
+
+def test_delete_history_keeps_consented_training_data(client, tmp_path):
+    analyze(client, session_id="c1")
+    for name in ("consent.json", "calibration_evaluate.parquet"):
+        (tmp_path / "c1" / name).write_bytes(b"{}")
+    assert client.delete("/sessions").json() == {"deleted": 1}
+    assert sorted(p.name for p in (tmp_path / "c1").iterdir()) == ["calibration_evaluate.parquet", "consent.json",
+                                                                    "owner.json"]
+
+
+def test_a_row_stays_until_its_files_are_deleted(client, monkeypatch):
+    """The row is the only way back to an answer's stored files: if deleting them fails, keep it."""
+    analyze(client, session_id="f1")
+    analyze(client, session_id="f2")
+
+    def flaky(session_id):
+        if session_id == "f1":
+            raise OSError("storage unavailable")
+    monkeypatch.setattr(main, "delete_session_files", flaky)
+    assert client.delete("/sessions").json() == {"deleted": 1, "not_deleted": 1}
+    assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == ["f1"]
+    monkeypatch.setattr(main, "delete_session_files", lambda session_id: None)
+    assert client.delete("/sessions").json() == {"deleted": 1}
 
 
 def test_database_down_does_not_fail_the_analysis(client, monkeypatch):
@@ -159,9 +234,42 @@ def test_database_down_does_not_fail_the_analysis(client, monkeypatch):
         raise OperationalError("insert", {}, Exception("connection refused"))
 
     monkeypatch.setattr(sessions_db, "record", broken)
-    r = analyze(client, session_id="h1", client_id="b")
+    r = analyze(client, session_id="h1")
     assert r.status_code == 200
     assert r.json()["history"] == {"saved": False, "reason": "history_unavailable"}
+
+
+def test_an_answer_history_couldnt_save_keeps_no_result(client, monkeypatch, tmp_path):
+    """"Delete my history" finds files through rows: a result.json without a row could never be deleted."""
+    def broken(*a, **k):
+        raise OperationalError("insert", {}, Exception("connection refused"))
+    monkeypatch.setattr(sessions_db, "record", broken)
+    body = analyze(client).json()                                  # a generated id: nothing is left
+    assert body["history"]["saved"] is False and not (tmp_path / body["session_id"]).exists()
+    analyze(client, session_id="t1")                               # a typed id stays claimed, no result
+    assert sorted(p.name for p in (tmp_path / "t1").iterdir()) == ["owner.json"]
+
+
+def test_without_a_cookie_nothing_is_kept(client, tmp_path):
+    """Cookies off: every request is a new browser, so anything saved would belong to nobody."""
+    stranger = TestClient(main.app)
+    r = analyze(stranger)
+    body = r.json()
+    assert body["history"] == {"saved": False, "reason": "no_cookie"} and "set-cookie" not in r.headers
+    assert body["audio"] and not (tmp_path / body["session_id"]).exists()
+    assert analyze(stranger, session_id="typed").status_code == 403   # an id claimed for nobody
+
+
+def test_a_row_never_reaches_files_another_browser_now_owns(client, tmp_path):
+    """A's files were deleted but its row stayed (a DB error); B then claimed the same typed id."""
+    analyze(client, session_id="demo")
+    main.delete_session_files("demo")
+    other = page_client()
+    assert analyze(other, session_id="demo").status_code == 200    # B claims the id (its own row can't be saved)
+    (tmp_path / "demo" / "result.json").write_text('{"session_id": "demo", "by": "B"}')
+    assert client.get("/sessions/demo").json()["result"] is None   # A's row, B's folder: not shown
+    assert client.delete("/sessions").json() == {"deleted": 1}     # A's row goes, B's files stay
+    assert sorted(p.name for p in (tmp_path / "demo").iterdir()) == ["owner.json", "result.json"]
 
 
 def test_history_read_outage_is_a_clear_503(client, monkeypatch):
@@ -169,17 +277,26 @@ def test_history_read_outage_is_a_clear_503(client, monkeypatch):
         raise OperationalError("select", {}, Exception("connection refused"))
 
     monkeypatch.setattr(sessions_db, "list_for", broken)
-    r = client.get("/sessions", headers={"X-Client-ID": "b"})
+    r = client.get("/sessions")
     assert r.status_code == 503 and "unavailable" in r.json()["detail"]
 
 
 def test_mock_mode_saves_history_too(client, monkeypatch):
     monkeypatch.setattr(main, "MOCK", True)
-    body = analyze(client, session_id="m1", client_id="b").json()
+    body = analyze(client, session_id="m1").json()
     assert body["mock"] is True and body["history"]["saved"] is True
-    detail = client.get("/sessions/m1", headers={"X-Client-ID": "b"}).json()
+    detail = client.get("/sessions/m1").json()
     assert detail["result"]["mock"] is True
 
 
 def test_health_reports_history_backend(client):
     assert client.get("/health").json()["history"] == sessions_db.backend_name()
+
+
+def test_health_says_down_when_the_database_stops_answering(client, monkeypatch):
+    assert client.get("/health").json()["history"] == sessions_db.backend_name()
+
+    def broken():
+        raise OperationalError("select 1", {}, Exception("gone"))
+    monkeypatch.setattr(sessions_db, "ping", broken)
+    assert client.get("/health").json()["history"] == "down"

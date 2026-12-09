@@ -1,11 +1,15 @@
 """The front desk saves the upload, calls each service with the same path, and merges the answers."""
 import json
+from pathlib import Path
+import re
 import httpx
 
 import pytest
 from fastapi.testclient import TestClient
 
+import identity
 import main
+from conftest import page_client
 
 AUDIO = {"transcript": "I led the migration.", "metrics": {"speaking_rate_wpm": 140, "filler_count": 2}}
 VISUAL = {"session_id": "x", "fps_analyzed": 10, "quality_flags": ["ok"], "windows": [
@@ -32,17 +36,43 @@ def calls(monkeypatch, tmp_path):
     return seen
 
 
-def upload(**form):
-    return TestClient(main.app).post("/analyze", files={"video": ("clip.webm", b"fake video")}, data=form)
+_browsers = {}
 
 
-def test_analyze_merges_services(calls, tmp_path):
+@pytest.fixture(autouse=True)
+def fresh_browsers():
+    _browsers.clear()
+    yield
+    _browsers.clear()
+
+
+def browser(name="browser-1"):
+    """One TestClient per simulated browser: each keeps its own identity cookie."""
+    if name not in _browsers:
+        _browsers[name] = page_client()
+    return _browsers[name]
+
+
+def upload(who="browser-1", **form):
+    return browser(who).post("/analyze", files={"video": ("clip.webm", b"fake video")}, data=form)
+
+
+def test_analyze_merges_services(calls, tmp_path, monkeypatch):
+    seen_video = []
+    real_post = main.post_json
+
+    async def peek(service, url, payload):
+        if service == "audio":
+            seen_video.append(open(payload["media_uri"], "rb").read())
+        return await real_post(service, url, payload)
+    monkeypatch.setattr(main, "post_json", peek)
     r = upload(session_id="abc", question_id="q1", question_text="Tell me about a migration.")
     assert r.status_code == 200
     body = r.json()
-    assert (tmp_path / "abc" / "abc.webm").read_bytes() == b"fake video"
+    assert seen_video == [b"fake video"]                       # audio and visual read the saved upload...
+    media = calls[0][1]["media_uri"]
+    assert not Path(media).exists()                            # ...and it is deleted afterwards
     assert [s for s, _ in calls] == ["audio", "visual", "rag"]
-    media = str(tmp_path / "abc" / "abc.webm")
     assert calls[0][1] == calls[1][1] == {"session_id": "abc", "media_uri": media, "media_path": media}
     rag = calls[2][1]
     assert rag["question_id"] == "q1" and rag["answer_text"] == "I led the migration."
@@ -74,6 +104,9 @@ def test_both_analysis_services_failing_is_502(monkeypatch, tmp_path):
     r = upload(session_id="abc")
     assert r.status_code == 502
     assert "audio service failed" in r.json()["detail"] and "visual service failed" in r.json()["detail"]
+    assert (tmp_path / "abc" / "owner.json").exists()             # a typed id stays claimed for the retry
+    assert upload().status_code == 502
+    assert sorted(x.name for x in tmp_path.iterdir()) == ["abc"]  # a generated id leaves no empty folder behind
 
 
 def failing(monkeypatch, tmp_path, down):
@@ -133,7 +166,7 @@ def test_health_reports_each_service(monkeypatch):
         return "down" if url == main.VISUAL_URL else "ok"
 
     monkeypatch.setattr(main, "service_status", status)
-    body = TestClient(main.app).get("/health").json()
+    body = page_client().get("/health").json()
     assert body["ok"] is True and body["mock"] is False
     assert body["services"] == {"audio": "ok", "visual": "down", "rag": "ok"}
 
@@ -141,36 +174,71 @@ def test_health_reports_each_service(monkeypatch):
 # ---- Milestone 3: Cloud Storage, identity tokens, mock mode, stage logs ----
 
 class FakeBucket:
-    """Stands in for the sessions bucket: remembers what was written."""
+    """Stands in for the sessions bucket: remembers what was written (and every upload ever seen)."""
     def __init__(self):
         self.objects = {}
+        self.uploaded = {}
 
     def write(self, name, data):
         self.objects[name] = data
 
+    def upload(self, name, fileobj):
+        fileobj.seek(0)
+        self.objects[name] = self.uploaded[name] = fileobj.read()
+
+    def create(self, name, data):
+        if name in self.objects:
+            return False
+        self.objects[name] = data
+        return True
+
+    def read(self, name):
+        return self.objects.get(name)
+
+    def delete(self, name):
+        self.objects.pop(name, None)
+
+    def list(self, prefix, match_glob=None):
+        names = [n for n in self.objects if n.startswith(prefix)]
+        if match_glob:                                   # GCS globs: * stays inside one path segment
+            pattern = re.compile("".join("[^/]*" if c == "*" else re.escape(c) for c in match_glob))
+            names = [n for n in names if pattern.fullmatch(n)]
+        return names
+
+
+def use_fake_bucket(monkeypatch):
+    fake = FakeBucket()
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "my-bucket")
+    for fn in ("write", "upload", "create", "read", "delete", "list"):
+        monkeypatch.setattr(main, f"bucket_{fn}", getattr(fake, fn))
+    return fake
+
 
 @pytest.fixture
 def bucket(monkeypatch, calls):
-    fake = FakeBucket()
-    monkeypatch.setattr(main, "SESSIONS_BUCKET", "my-bucket")
-    monkeypatch.setattr(main, "bucket_write", fake.write)
-    return fake
+    return use_fake_bucket(monkeypatch)
 
 
 def test_cloud_mode_uploads_to_bucket_and_passes_gs_uri(calls, bucket, tmp_path):
     r = upload(session_id="abc")
     assert r.status_code == 200
-    assert bucket.objects["sessions/abc/raw.webm"] == b"fake video"
+    [(raw, data)] = bucket.uploaded.items()
+    # A name of its own per request: two requests for one session can't delete each other's video.
+    assert re.fullmatch(r"sessions/abc/raw-[0-9a-f]{8}\.webm", raw) and data == b"fake video"
+    assert raw not in bucket.objects                           # the video is deleted after analysis
     assert not (tmp_path / "abc").exists()  # nothing kept on local disk
     job = calls[0][1]
-    assert job["media_uri"] == "gs://my-bucket/sessions/abc/raw.webm"
+    assert job["media_uri"] == f"gs://my-bucket/{raw}"
     assert job["media_path"] == job["media_uri"]  # MS2 services still read media_path
     assert json.loads(bucket.objects["sessions/abc/result.json"])["session_id"] == "abc"
 
 
 def test_local_mode_passes_media_uri_too(calls, tmp_path):
+    """The local copy has a name of its own per request, as in the bucket: two runs never share a file."""
     upload(session_id="abc")
-    assert calls[0][1]["media_uri"] == str(tmp_path / "abc" / "abc.webm")
+    upload(session_id="abc")
+    first, second = calls[0][1]["media_uri"], calls[3][1]["media_uri"]
+    assert re.fullmatch(re.escape(str(tmp_path / "abc")) + r"/raw-[0-9a-f]{8}\.webm", first) and first != second
 
 
 @pytest.mark.anyio
@@ -218,7 +286,7 @@ def test_questions_forwards_company_and_request_id(monkeypatch):
         return httpx.Response(200, json={"questions": []})
     monkeypatch.setattr(main.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
     payload = {"job_description": "APIs", "resume_text": "Python", "company_specific": True, "company": "microsoft"}
-    response = TestClient(main.app).post("/questions", json=payload, headers={"X-Request-ID": "company-request"})
+    response = page_client().post("/questions", json=payload, headers={"X-Request-ID": "company-request"})
     assert response.status_code == 200
     assert json.loads(seen[0].content) == payload
     assert seen[0].headers["X-Request-ID"] == response.headers["X-Request-ID"] == "company-request"
@@ -228,7 +296,7 @@ def test_company_catalog_proxy(monkeypatch):
     async def catalog():
         return {"companies": [{"id": "amazon", "name": "Amazon"}]}
     monkeypatch.setattr(main, "company_catalog", catalog)
-    assert TestClient(main.app).get("/companies").json()["companies"][0]["id"] == "amazon"
+    assert page_client().get("/companies").json()["companies"][0]["id"] == "amazon"
 
 
 def test_questions_unavailable_returns_502(monkeypatch):
@@ -236,8 +304,8 @@ def test_questions_unavailable_returns_502(monkeypatch):
     def fail(request):
         raise httpx.ConnectError("offline")
     monkeypatch.setattr(main.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(fail), **kw))
-    assert TestClient(main.app).post("/questions", json={}).status_code == 502
-    assert TestClient(main.app).post("/questions", content="invalid").status_code == 400
+    assert page_client().post("/questions", json={}).status_code == 502
+    assert page_client().post("/questions", content="invalid").status_code == 400
 
 
 @pytest.mark.anyio
@@ -282,32 +350,59 @@ def gaze(monkeypatch, tmp_path):
 
 
 def consent(sid, client_id="browser-1", agree=True):
-    return TestClient(main.app).post(f"/sessions/{sid}/consent",
-        json={"training_consent": agree, "consent_version": "2026-11-v1", "client_id": client_id})
+    return browser(client_id).post(f"/sessions/{sid}/consent",
+        json={"training_consent": agree, "consent_version": "2026-11-v1"})
 
 
-def calibration(sid, task=TASK):
-    return TestClient(main.app).post(f"/sessions/{sid}/calibration",
+def calibration(sid, task=TASK, client_id="browser-1"):
+    return browser(client_id).post(f"/sessions/{sid}/calibration",
         files={"video": ("calibration.webm", b"cal video")}, data={"gaze_task": json.dumps(task)})
+
+
+def test_a_declined_calibration_keeps_nothing(gaze, tmp_path):
+    """Without consent the step times aren't stored and shadow-mode output is removed; a withdrawal
+    removes all of them for a consented one."""
+    consent("s1", agree=False)
+    (tmp_path / "s1" / "visual_shadow.json").write_text("{}")      # what visual writes in shadow mode
+    assert calibration("s1").json()["keep_features"] is False
+    assert sorted(x.name for x in (tmp_path / "s1").iterdir()) == ["consent.json", "owner.json"]
+    consent("s2")
+    assert calibration("s2").json()["keep_features"] is True
+    assert (tmp_path / "s2" / "gaze_task.json").exists()
+    (tmp_path / "s2" / "visual_shadow.json").write_text("{}")
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 1
+    assert sorted(x.name for x in (tmp_path / "s2").iterdir()) == ["consent.json", "owner.json"]
 
 
 def test_consent_is_written_with_a_pseudonymous_hash(gaze, tmp_path, capsys):
     r = consent("s1")
     assert r.status_code == 200
+    token = browser().cookies[identity.COOKIE]
     c = json.loads((tmp_path / "s1" / "consent.json").read_text())
     assert c["schema_version"] == 1 and c["session_id"] == "s1" and c["training_consent"] is True
     assert c["consent_version"] == "2026-11-v1" and c["withdrawn_at"] is None
-    assert len(c["user_hash"]) == 64 and "browser-1" not in json.dumps(c)
-    assert "browser-1" not in capsys.readouterr().out            # client_id never logged
-    # same browser -> same hash; another browser -> different; another salt -> different
+    assert len(c["user_hash"]) == 64 and token not in json.dumps(c)
+    assert token not in capsys.readouterr().out                 # the browser token is never logged
+    # same browser -> same hash; another browser -> different
     consent("s2")
     assert json.loads((tmp_path / "s2" / "consent.json").read_text())["user_hash"] == c["user_hash"]
     consent("s3", client_id="browser-2")
     assert json.loads((tmp_path / "s3" / "consent.json").read_text())["user_hash"] != c["user_hash"]
 
 
+def test_another_browser_cannot_take_over_a_consent_or_calibration(gaze, tmp_path):
+    """Audit: anyone who knew a session id could rewrite its consent.json and defeat the withdrawal."""
+    code = consent("s1").json()["withdraw_code"]
+    assert consent("s1", client_id="intruder", agree=False).status_code == 409
+    assert calibration("s1", client_id="intruder").status_code == 409
+    assert json.loads((tmp_path / "s1" / "consent.json").read_text())["user_hash"] == code
+    assert gaze == []
+    r = browser().post("/consent/withdraw", json={})
+    assert r.json()["withdrawn_sessions"] == 1
+
+
 def test_consent_rejects_bad_input(gaze):
-    assert TestClient(main.app).post("/sessions/s1/consent", json={"training_consent": "yes"}).status_code == 422
+    assert page_client().post("/sessions/s1/consent", json={"training_consent": "yes"}).status_code == 422
     assert consent("bad id!").status_code == 422
 
 
@@ -317,7 +412,7 @@ def test_calibration_with_consent_keeps_features(gaze, tmp_path):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["keep_features"] is True and body["completed"] is True
-    assert (tmp_path / "s1" / "calibration.webm").read_bytes() == b"cal video"
+    assert not (tmp_path / "s1" / "calibration.webm").exists()     # measured, then deleted: "not the video itself"
     assert json.loads((tmp_path / "s1" / "gaze_task.json").read_text())["steps"] == TASK["steps"]
     assert gaze == [("visual", {"session_id": "s1", "media_uri": str(tmp_path / "s1" / "calibration.webm"),
                                 "media_path": str(tmp_path / "s1" / "calibration.webm"), "keep_features": True})]
@@ -341,7 +436,7 @@ def test_calibration_validates_the_task(gaze):
     assert calibration("s1", no_camera).status_code == 422
     wrong_schema = {**TASK, "schema_version": 2}
     assert calibration("s1", wrong_schema).status_code == 422
-    r = TestClient(main.app).post("/sessions/s1/calibration",
+    r = page_client().post("/sessions/s1/calibration",
         files={"video": ("calibration.webm", b"x")}, data={"gaze_task": "not json"})
     assert r.status_code == 422
     assert gaze == []
@@ -360,16 +455,20 @@ def test_withdraw_marks_every_session_of_that_user_and_deletes_features(gaze, tm
     consent("s1"); consent("s2"); consent("s3", client_id="browser-2")
     for s in ("s1", "s2", "s3"):
         (tmp_path / s / "calibration_evaluate.parquet").write_bytes(b"features")
-    r = TestClient(main.app).post("/consent/withdraw", json={"client_id": "browser-1"})
+    (tmp_path / "s1" / "calibration.webm").write_bytes(b"a clip left from before")
+    r = browser().post("/consent/withdraw", json={})
     assert r.status_code == 200 and r.json()["withdrawn_sessions"] == 2
     for s in ("s1", "s2"):
         c = json.loads((tmp_path / s / "consent.json").read_text())
         assert c["withdrawn_at"] and c["training_consent"] is True
         assert not (tmp_path / s / "calibration_evaluate.parquet").exists()
+    assert not (tmp_path / "s1" / "calibration.webm").exists()
     assert json.loads((tmp_path / "s3" / "consent.json").read_text())["withdrawn_at"] is None
     assert (tmp_path / "s3" / "calibration_evaluate.parquet").exists()
     # after withdrawal a new calibration for an old session keeps nothing
     assert calibration("s1").json()["keep_features"] is False
+    # nothing left to withdraw: the page must not claim it deleted something again
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 0
 
 
 def test_withdraw_with_the_code_needs_no_browser(gaze, tmp_path):
@@ -378,7 +477,7 @@ def test_withdraw_with_the_code_needs_no_browser(gaze, tmp_path):
     consent("s2", client_id="browser-2")
     (tmp_path / "s1" / "calibration_evaluate.parquet").write_bytes(b"features")
     assert code == json.loads((tmp_path / "s1" / "consent.json").read_text())["user_hash"]
-    r = TestClient(main.app).post("/consent/withdraw", json={"withdraw_code": code.upper()})
+    r = TestClient(main.app).post("/consent/withdraw", json={"withdraw_code": code.upper()})   # no cookie
     assert r.status_code == 200 and r.json()["withdrawn_sessions"] == 1
     assert json.loads((tmp_path / "s1" / "consent.json").read_text())["withdrawn_at"]
     assert not (tmp_path / "s1" / "calibration_evaluate.parquet").exists()
@@ -386,34 +485,24 @@ def test_withdraw_with_the_code_needs_no_browser(gaze, tmp_path):
 
 
 def test_withdraw_rejects_a_malformed_code(gaze):
-    for body in ({"withdraw_code": "abc"}, {"withdraw_code": 5}, {}):
-        assert TestClient(main.app).post("/consent/withdraw", json=body).status_code == 422
-
-
-class FakeBucketFull(FakeBucket):
-    def read(self, name):
-        return self.objects.get(name)
-
-    def delete(self, name):
-        self.objects.pop(name, None)
-
-    def list(self, prefix):
-        return [n for n in self.objects if n.startswith(prefix)]
+    for body in ({"withdraw_code": "abc"}, {"withdraw_code": 5}):
+        assert page_client().post("/consent/withdraw", json=body).status_code == 422
+    # an empty body means "this browser"
+    assert page_client().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 0
 
 
 def test_consent_flow_in_cloud_mode(gaze, monkeypatch):
-    fake = FakeBucketFull()
-    monkeypatch.setattr(main, "SESSIONS_BUCKET", "my-bucket")
-    for fn in ("write", "read", "delete", "list"):
-        monkeypatch.setattr(main, f"bucket_{fn}", getattr(fake, fn))
+    fake = use_fake_bucket(monkeypatch)
     consent("s1")
     assert json.loads(fake.objects["sessions/s1/consent.json"])["training_consent"] is True
+    assert json.loads(fake.objects["sessions/s1/owner.json"])["user_hash"] == \
+        json.loads(fake.objects["sessions/s1/consent.json"])["user_hash"]
     body = calibration("s1").json()
     assert body["keep_features"] is True
-    assert fake.objects["sessions/s1/calibration.webm"] == b"cal video"
+    assert "sessions/s1/calibration.webm" not in fake.objects       # deleted once visual measured it
     assert gaze[0][1]["media_uri"] == "gs://my-bucket/sessions/s1/calibration.webm"
     fake.objects["sessions/s1/calibration_evaluate.parquet"] = b"features"
-    r = TestClient(main.app).post("/consent/withdraw", json={"client_id": "browser-1"})
+    r = browser().post("/consent/withdraw", json={})
     assert r.json()["withdrawn_sessions"] == 1
     assert "sessions/s1/calibration_evaluate.parquet" not in fake.objects
     assert json.loads(fake.objects["sessions/s1/consent.json"])["withdrawn_at"]
@@ -474,3 +563,455 @@ def test_whitespace_only_transcript_counts_as_no_speech():
     assert main.grading_precondition("q", {"transcript": "I led it."}) is None
     assert main.grading_precondition("", {"transcript": "I led it."})["reason"] == "no_question"
     assert main.grading_precondition("q", None)["reason"] == "audio_unavailable"
+
+
+# ---- audit fixes: direct uploads, ownership, health probe, rate limit, unreadable files ----
+
+def test_direct_upload_is_off_without_a_bucket(calls):
+    r = browser().post("/uploads", json={"filename": "a.webm", "content_type": "video/webm", "size": 10})
+    assert r.status_code == 404                                  # the page falls back to multipart
+
+
+def test_direct_upload_flow(calls, bucket, monkeypatch):
+    """Big answers skip Cloud Run's 32 MiB body limit: signed PUT, then /analyze names the upload."""
+    signed = []
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: signed.append((key, ct)) or f"https://signed/{key}")
+    r = browser().post("/uploads", json={"filename": "answer.webm", "content_type": "video/webm", "size": 40 << 20})
+    assert r.status_code == 200, r.text
+    up = r.json()
+    assert up["method"] == "PUT" and up["headers"] == {"Content-Type": "video/webm", "x-goog-content-length-range": main.UPLOAD_SIZE_RANGE} and up["url"].startswith("https://signed/")
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    assert signed == [(f"uploads/{user[:32]}/{up['upload_id']}", "video/webm")]
+
+    moved = []
+    def take(u, upload_id, session_id):
+        moved.append((u, upload_id, session_id))
+        bucket.objects[f"sessions/{session_id}/raw.webm"] = b"big video"
+        return f"gs://my-bucket/sessions/{session_id}/raw.webm", "md5", 9
+    monkeypatch.setattr(main, "take_staged_upload", take)
+    body = browser().post("/analyze", data={"upload_id": up["upload_id"], "question_text": "Q?"}).json()
+    assert moved == [(user, up["upload_id"], body["session_id"])]
+    assert calls[0][1]["media_uri"] == f"gs://my-bucket/sessions/{body['session_id']}/raw.webm"
+    assert f"sessions/{body['session_id']}/raw.webm" not in bucket.objects      # deleted after analysis
+    assert body["history"]["saved"] is True
+
+
+def test_a_refused_analysis_drops_its_direct_upload(calls, bucket, monkeypatch):
+    """The page says videos are deleted: one /analyze refuses (here a session id another browser owns)
+    must not leave the uploaded video waiting in the bucket for the lifecycle rule."""
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: "https://signed")
+    assert upload(who="browser-2", session_id="taken").status_code == 200
+    up = browser().post("/uploads", json={"filename": "a.webm", "size": 5}).json()
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    staged = f"uploads/{user[:32]}/{up['upload_id']}"
+    bucket.objects[staged] = b"video"                              # the browser's PUT
+    r = browser().post("/analyze", data={"upload_id": up["upload_id"], "session_id": "taken"})
+    assert r.status_code == 409
+    assert staged not in bucket.objects
+
+
+def test_session_ids_cannot_name_the_learner_memory_folder(calls):
+    """Locally SESSIONS_DIR/_learners holds every browser's practice memory."""
+    assert upload(session_id="_learners").status_code == 422
+    assert browser().post("/sessions/_learners/consent",
+                          json={"training_consent": True, "consent_version": "v"}).status_code == 422
+
+
+def test_multipart_digest_matches_the_md5_gcs_reports():
+    """A practice retry that switches between direct and multipart upload is the same answer."""
+    import base64
+    import hashlib
+    import io
+    data = b"the same video" * 1000
+    expected = "md5:" + base64.b64encode(hashlib.md5(data).digest()).decode()
+    f = io.BytesIO(data)
+    assert main._upload_digest(f) == expected and f.tell() == 0
+
+
+def test_upload_requests_are_validated(calls, bucket, monkeypatch):
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: "https://signed")
+    post = lambda body: browser().post("/uploads", json=body)
+    assert post({"filename": "a.exe", "size": 5}).status_code == 422
+    assert post({"filename": "a.webm", "size": 0}).status_code == 422
+    assert post({"filename": "a.webm", "size": main.UPLOAD_MAX_BYTES + 1}).status_code == 413
+    ok = post({"filename": "a.mkv", "content_type": "", "size": 5}).json()
+    assert ok["headers"]["Content-Type"] == "application/octet-stream" and ok["upload_id"].endswith(".mkv")
+    assert browser().post("/analyze", data={"upload_id": "../../etc.webm"}).status_code == 422
+    assert browser().post("/analyze", data={}).status_code == 422
+
+
+def test_take_staged_upload_moves_the_callers_own_upload(monkeypatch):
+    class Blob:
+        def __init__(self, store, name):
+            self.store, self.name = store, name
+            self.size, self.md5_hash = (len(store[name]), "abc==") if name in store else (None, None)
+            self.generation = 7
+
+        def reload(self):
+            if self.name not in self.store:
+                raise main.NotFound("missing")
+
+        def delete(self, if_generation_match=None):
+            if self.name not in self.store:
+                raise main.NotFound("missing")
+            self.store.pop(self.name)
+
+    class Bucket:
+        def __init__(self):
+            self.store = {"uploads/u1/f.webm": b"video"}
+            self.taken_meanwhile = False
+
+        def blob(self, name):
+            return Blob(self.store, name)
+
+        def copy_blob(self, blob, bucket, new_name, if_source_generation_match=None):
+            if if_source_generation_match != self.generation:
+                raise main.PreconditionFailed("replaced since it was checked")
+            self.store[new_name] = self.store[blob.name]
+            if self.taken_meanwhile:         # the same upload_id, sent twice: the other request won
+                self.store.pop(blob.name)
+
+    gcs = Bucket()
+    gcs.generation = 7
+    markers = set()
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "b")
+    monkeypatch.setattr(main, "_bucket", lambda: gcs)
+    monkeypatch.setattr(main, "bucket_create", lambda name, data: name not in markers and not markers.add(name))
+    monkeypatch.setattr(main, "staged_key", lambda user, upload_id: f"uploads/{user}/{upload_id}")
+    uri, md5, size = main.take_staged_upload("u1", "f.webm", "s1")
+    assert re.fullmatch(r"gs://b/sessions/s1/raw-[0-9a-f]{8}\.webm", uri) and (md5, size) == ("abc==", 5)
+    assert gcs.store == {uri[len("gs://b/"):]: b"video"}
+    # the object was replaced (new generation) between the size check and the copy: refused
+    gcs.store["uploads/u1/g.webm"] = b"video"
+    gcs.generation = 8
+    with pytest.raises(main.HTTPException) as e:
+        main.take_staged_upload("u1", "g.webm", "s3")
+    assert e.value.status_code == 409
+    with pytest.raises(main.HTTPException) as e:
+        main.take_staged_upload("someone-else", "f.webm", "s2")
+    assert e.value.status_code == 422
+    # one upload_id, one analysis: putting the video there again through the same signed URL buys nothing
+    gcs.store = {"uploads/u1/f.webm": b"video again"}
+    gcs.generation = 7
+    with pytest.raises(main.HTTPException) as e:
+        main.take_staged_upload("u1", "f.webm", "s5")
+    assert e.value.status_code == 409 and gcs.store == {"uploads/u1/f.webm": b"video again"}   # no copy made
+    # our own delete, retried after it went through, is not a conflict
+    gcs.store = {"uploads/u1/h.webm": b"video"}
+    gcs.taken_meanwhile = True
+    uri, _, _ = main.take_staged_upload("u1", "h.webm", "s4")
+    assert gcs.store == {uri[len("gs://b/"):]: b"video"}
+
+
+def test_unreadable_video_is_422_not_an_outage(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+
+    async def reject(service, url, payload):
+        raise main.ServiceError(service, "HTTP 422", 422, {"detail": {"error": "no audio stream"}})
+    monkeypatch.setattr(main, "post_json", reject)
+    r = upload()
+    assert r.status_code == 422 and "couldn't read" in r.json()["detail"] and "no audio stream" in r.json()["detail"]
+
+
+def test_session_ids_with_a_trailing_newline_are_rejected(gaze):
+    assert consent("abc%0A").status_code == 422                  # the path decodes to "abc\n"
+    assert browser().get("/sessions/abc%0A").status_code == 422
+
+
+def test_root_is_the_api_not_a_stale_page():
+    body = page_client().get("/").json()
+    assert body["service"] == "api-service" and "frontend" in body["page"]
+
+
+def test_me_is_a_short_stable_pseudonym():
+    a, b = browser("a"), browser("b")
+    assert a.get("/me").json() == a.get("/me").json() != b.get("/me").json()
+    assert len(a.get("/me").json()["id"]) == 8
+
+
+def test_rate_limit_per_browser(calls, monkeypatch):
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 2)
+    browser().get("/me")                                          # the page gets its cookie first
+    assert upload().status_code == 200 and upload().status_code == 200
+    r = upload()
+    assert r.status_code == 429
+    browser("browser-2").get("/me")
+    assert upload(who="browser-2").status_code == 200            # another browser isn't blocked
+
+
+def test_requests_without_a_cookie_share_one_budget(calls, monkeypatch):
+    """A script that never keeps the cookie is a "new browser" every time; it must not get a fresh
+    budget per request (and so use up the instance's budget alone)."""
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 2)
+    cookieless = [TestClient(main.app) for _ in range(3)]
+    codes = [c.post("/analyze", files={"video": ("clip.webm", b"fake video")}).status_code for c in cookieless]
+    assert codes == [200, 200, 429]
+    browser().get("/me")
+    assert upload().status_code == 200                           # a real browser has its own budget
+
+
+def test_withdrawal_has_its_own_budget(gaze, monkeypatch):
+    """Answering many questions never blocks withdrawing consent, and withdrawals are limited per code."""
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 1)
+    browser().get("/me")
+    for _ in range(10):
+        assert browser().post("/consent/withdraw", json={}).status_code == 200
+    assert browser().post("/consent/withdraw", json={}).status_code == 429
+    assert browser("browser-2").post("/consent/withdraw", json={}).status_code == 200
+
+
+def test_health_probe_is_cached_and_skipped_while_analyzing(monkeypatch):
+    probes = []
+
+    async def status(url):
+        probes.append(url)
+        return "ok"
+    monkeypatch.setattr(main, "service_status", status)
+    client = page_client()
+    assert client.get("/health").json()["services"] == {"audio": "ok", "visual": "ok", "rag": "ok"}
+    client.get("/health")
+    assert len(probes) == 3                                       # one probe of each service, then cached
+    main._health["at"] = -1e9                                     # expired...
+    main._busy["n"] = 1                                           # ...but an analysis is running
+    client.get("/health")
+    assert len(probes) == 3
+    main._busy["n"] = 0
+    client.get("/health")
+    assert len(probes) == 6
+
+
+def test_a_down_service_is_rechecked_sooner_than_a_healthy_one(monkeypatch):
+    """After a restart the pill shouldn't say "audio down" for two minutes: only "ok" is kept 120 s."""
+    probes = []
+
+    async def status(url):
+        probes.append(url)
+        return "down" if len(probes) == 1 else "ok"
+    monkeypatch.setattr(main, "service_status", status)
+    client = page_client()
+    assert client.get("/health").json()["services"]["audio"] == "down"
+    main._health["at"] -= main.HEALTH_RETRY_S + 1                 # 16 s later: re-checked, not cached for 120 s
+    assert client.get("/health").json()["services"]["audio"] == "ok" and len(probes) == 6
+    main._health["at"] -= main.HEALTH_RETRY_S + 1                 # all ok now: kept, no new probe
+    assert client.get("/health").json()["services"]["audio"] == "ok" and len(probes) == 6
+
+
+@pytest.mark.anyio
+async def test_a_slow_cold_start_is_starting_not_down(monkeypatch):
+    real_client = httpx.AsyncClient
+
+    def slow(request):
+        raise httpx.ReadTimeout("cold start")
+    monkeypatch.setattr(main.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(slow), **kw))
+    assert await main.service_status("http://audio.test") == "starting"
+
+
+def test_cloud_run_refuses_to_start_with_the_public_dev_salt(tmp_path):
+    import os
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if k != "GAZE_USER_HASH_SALT"} | {"K_SERVICE": "api-service"}
+    r = subprocess.run([sys.executable, "-c", "import main"], cwd=os.path.dirname(main.__file__), env=env,
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "GAZE_USER_HASH_SALT" in r.stderr
+
+
+def test_request_log_severity_follows_the_status(capsys):
+    """Cloud Logging alerts on ERROR: a refused request (4xx) is logged as WARNING, not ERROR."""
+    client = page_client()
+    client.get("/sessions/does-not-exist")
+    client.get("/me")
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"stage": "request"' in line]
+    by_endpoint = {line["endpoint"]: line["severity"] for line in lines}
+    assert by_endpoint["/sessions/does-not-exist"] == "WARNING"
+    assert by_endpoint["/me"] == "INFO"
+
+
+def test_a_direct_upload_is_charged_once(calls, bucket, monkeypatch):
+    """POST /uploads spends the budget: /analyze for that upload can't refuse it after the video was sent."""
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 1)
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: "https://signed/" + key)
+    monkeypatch.setattr(main, "take_staged_upload", lambda u, i, s: (f"gs://my-bucket/sessions/{s}/raw.webm", "md5", 10))
+    up = browser().post("/uploads", json={"filename": "a.webm", "content_type": "video/webm", "size": 10}).json()
+    assert browser().post("/analyze", data={"upload_id": up["upload_id"]}).status_code == 200
+    assert upload().status_code == 429                           # a video sent to /analyze itself is charged
+
+
+def test_refused_requests_add_no_rate_limit_entries(calls, monkeypatch):
+    monkeypatch.setattr(main, "RATE_PER_INSTANCE", 1)
+    assert upload().status_code == 200
+    keys = set(main._hits)
+    for i in range(5):                                           # new browsers, all over the instance's budget
+        assert upload(who=f"b{i}").status_code == 429
+    assert set(main._hits) == keys
+
+
+def test_videos_the_services_find_too_long_are_refused(calls, monkeypatch, tmp_path):
+    """The page can't always read a video's length; audio and visual measure it and refuse."""
+    async def too_long(service, url, payload):
+        raise main.ServiceError(service, "HTTP 422", 422, {"detail": {"error": "video_too_long", "limit_s": 600}})
+    monkeypatch.setattr(main, "post_json", too_long)
+    r = upload()
+    assert r.status_code == 422 and r.json()["detail"] == main.TOO_LONG_TEXT
+    assert list(tmp_path.iterdir()) == []                        # nothing left behind
+
+
+def test_consent_and_calibration_need_cookies(gaze, tmp_path):
+    r = TestClient(main.app).post("/sessions/s1/consent", json={"training_consent": True, "consent_version": "v1"})
+    assert r.status_code == 403 and "Cookies are off" in r.json()["detail"]
+    r = TestClient(main.app).post("/sessions/s1/calibration", files={"video": ("calibration.webm", b"cal video")},
+                                  data={"gaze_task": json.dumps(TASK)})
+    assert r.status_code == 403
+    assert not (tmp_path / "s1").exists() and gaze == []
+
+
+def test_practice_ids_cannot_be_claimed_through_consent(gaze):
+    practice_id = "p" + "a" * 24 + "_x"
+    assert consent(practice_id).status_code == 422
+    assert calibration(practice_id).status_code == 422
+
+
+def test_a_refused_calibration_claims_no_session_id(gaze, monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 1)
+    assert calibration("s1").status_code == 200
+    assert calibration("s2").status_code == 429
+    assert not (tmp_path / "s2").exists()                        # another browser can still use "s2"
+
+
+def test_a_withdrawal_during_calibration_keeps_nothing(gaze, monkeypatch, tmp_path):
+    consent("s1")
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+
+    async def withdrawn_while_measuring(service, url, payload):
+        main.withdraw_consents(user)                             # the user withdraws (other tab, or by code)
+        (tmp_path / "s1" / "calibration_evaluate.parquet").write_bytes(b"features")   # then visual writes
+        return VISUAL
+    monkeypatch.setattr(main, "post_json", withdrawn_while_measuring)
+    assert calibration("s1").json()["keep_features"] is False
+    assert sorted(p.name for p in (tmp_path / "s1").iterdir()) == ["consent.json", "owner.json"]
+
+
+def test_a_withdrawal_reads_only_its_own_consents(gaze, monkeypatch, tmp_path):
+    consent("s1")
+    consent("s2", client_id="browser-2")
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    (tmp_path / "old").mkdir()                                   # written before the index existed
+    (tmp_path / "old" / "consent.json").write_text(json.dumps(
+        {"session_id": "old", "user_hash": user, "training_consent": True, "withdrawn_at": None}))
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 2   # s1 and old
+    assert json.loads((tmp_path / "old" / "consent.json").read_text())["withdrawn_at"]
+    read, real = [], main.store_read_json
+    monkeypatch.setattr(main, "store_read_json", lambda sid, name: read.append(sid) or real(sid, name))
+    browser().post("/consent/withdraw", json={})
+    assert sorted(set(read)) == ["old", "s1"]                    # not browser-2's, not every folder
+
+
+def test_withdraw_in_cloud_mode_uses_the_index(gaze, monkeypatch):
+    fake = use_fake_bucket(monkeypatch)
+    consent("s1")
+    fake.objects["sessions/s1/calibration_evaluate.parquet"] = b"features"
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 1
+    assert "sessions/s1/calibration_evaluate.parquet" not in fake.objects
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    assert f"consents/{user}/s1" in fake.objects and "consents/.built" in fake.objects
+
+
+def test_answer_fields_are_bounded(calls):
+    """Each answer's row stores them: one request must not write megabytes into the database."""
+    assert upload(question_text="x" * (main.MAX_QUESTION_CHARS + 1)).status_code == 422
+    assert upload(question_id="q" * 129).status_code == 422
+    assert upload(parent_session_id="../not an id").status_code == 422
+    assert upload(question_text="x" * main.MAX_QUESTION_CHARS).status_code == 200
+    r = browser().post("/sessions/s1/consent", json={"training_consent": True, "consent_version": "v" * 65})
+    assert r.status_code == 422
+
+
+def test_an_upload_that_cant_be_taken_leaves_no_folder(calls, bucket, monkeypatch):
+    def expired(user, upload_id, session_id):
+        raise main.HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    monkeypatch.setattr(main, "take_staged_upload", expired)
+    r = browser().post("/analyze", data={"upload_id": "0" * 32 + ".webm"})
+    assert r.status_code == 422 and not [k for k in bucket.objects if k.startswith("sessions/")]
+
+
+def test_only_the_page_gets_a_new_cookie():
+    """A link or form from another site carries no SameSite=Strict cookie: a new one would replace the
+    browser's own and cut it off from its history. Only the page's GET /me (a custom header) gets one."""
+    page = {"X-GRC-Page": "1"}
+    assert "set-cookie" in TestClient(main.app).get("/me", headers=page).headers
+    assert "set-cookie" not in TestClient(main.app).get("/me").headers                 # a link to /api/me
+    assert "set-cookie" not in TestClient(main.app).get("/sessions", headers=page).headers
+    assert "set-cookie" not in TestClient(main.app).post("/consent/withdraw", json={}).headers   # a form
+    client = page_client()                                        # a browser that has its cookie: refreshed
+    assert "set-cookie" in client.get("/sessions").headers
+
+
+def test_health_never_probes_while_busy(monkeypatch):
+    probes = []
+
+    async def status(url):
+        probes.append(url)
+        return "ok"
+    monkeypatch.setattr(main, "service_status", status)
+    main._busy["n"] = 1                                           # an analysis is running, nothing cached yet
+    assert page_client().get("/health").json()["services"] == {"audio": "busy", "visual": "busy", "rag": "busy"}
+    assert probes == []
+
+
+def test_a_calibration_whose_task_cant_be_saved_still_deletes_the_clip(gaze, monkeypatch, tmp_path):
+    consent("s1")
+    real = main.store_write
+
+    def failing(session_id, name, data):
+        if name == "gaze_task.json":
+            raise OSError("disk full")
+        return real(session_id, name, data)
+    monkeypatch.setattr(main, "store_write", failing)
+    with pytest.raises(OSError):
+        calibration("s1")
+    assert not (tmp_path / "s1" / "calibration.webm").exists()
+
+
+def test_json_bodies_are_bounded(calls):
+    """Only /analyze and calibration take big bodies; JSON is parsed in memory."""
+    big = {"filename": "a.webm", "content_type": "video/webm", "size": 1, "pad": "x" * (main.MAX_JSON_BODY + 1)}
+    assert browser().post("/uploads", json=big).status_code == 413
+    chunks = (b"x" * 65536 for _ in range(main.MAX_JSON_BODY // 65536 + 2))   # no Content-Length
+    assert browser().post("/consent/withdraw", content=chunks).status_code == 413
+    assert browser().post("/consent/withdraw", json={}).status_code == 200
+
+
+def test_a_marker_write_whose_response_was_lost_is_still_ours(monkeypatch):
+    stored = {}
+
+    class Blob:
+        def __init__(self, name):
+            self.name = name
+
+        def upload_from_string(self, data, if_generation_match=None):
+            stored[self.name] = data                     # it went through, the response didn't
+            raise main.PreconditionFailed("the client's retry finds its own object")
+
+    class Bucket:
+        def blob(self, name):
+            return Blob(name)
+    monkeypatch.setattr(main, "_bucket", lambda: Bucket())
+    monkeypatch.setattr(main, "bucket_read", lambda name: stored.get(name))
+    assert main.bucket_create("m", b"ours") is True
+    stored["n"] = b"theirs"
+    monkeypatch.setattr(Blob, "upload_from_string", lambda self, data, if_generation_match=None:
+                        (_ for _ in ()).throw(main.PreconditionFailed("exists")))
+    assert main.bucket_create("n", b"ours") is False
+
+
+def test_a_withdrawal_during_consent_keeps_the_index_entry(gaze, monkeypatch, tmp_path):
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    real = main.store_write
+
+    def withdraw_first(session_id, name, data):
+        if name == "consent.json":
+            main.withdraw_consents(user)                 # runs between the index entry and consent.json
+        return real(session_id, name, data)
+    monkeypatch.setattr(main, "store_write", withdraw_first)
+    assert consent("s1").status_code == 200
+    assert main.indexed_consents(user) == ["s1"]

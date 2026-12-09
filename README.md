@@ -10,12 +10,11 @@ Milestone 3 RAG/LLM implementation adds optional Microsoft/Amazon/Google practic
 curated questions per company), validated selection/grading, structured logs, a private
 Cloud Run deploy script, and a training-free Vertex AI preprocessing/evaluation pipeline.
 See [RAG setup and API](src/interview-rag/README.md) and [MS3 deployment and acceptance](src/interview-rag/MS3.md).
-Real Gemini selection/grading, private Cloud Run deployment, public RAG preview and a
-successful three-step Vertex AI Pipeline were verified on November 9, 2026 (ET).
-Try the [real RAG preview](https://interview-rag-preview-ffhi3dlfja-uc.a.run.app) or see
-[cloud acceptance evidence](docs/evidence/ms3/rag/cloud_validation.md).
-This preview covers question retrieval and LLM integration; audio/visual services are
-not deployed behind it. The team's existing mock `api-service` deployment is preserved.
+Real Gemini selection/grading, private Cloud Run deployment, a public RAG preview and a
+successful three-step Vertex AI Pipeline were verified on November 9, 2026 (ET); see
+[cloud acceptance evidence](docs/evidence/ms3/rag/cloud_validation.md). That RAG-only preview is
+retired: real question selection and grading now run in [the app](https://frontend-ffhi3dlfja-uc.a.run.app)
+(deployed with `infra/deploy_frontend.sh`), together with the audio and visual analysis.
 
 ## Milestone 5: frontend changes so far
 
@@ -50,8 +49,19 @@ docker compose up -d --build
 | API (api-service) | http://localhost:8000, interactive docs at http://localhost:8000/docs |
 | Health of every service + database | http://localhost:8000/health |
 
-Without a GCP key everything runs except Gemini grading, which shows "grading unavailable". With the key (Setup below) grading works too.
-For a fast demo without the speech and face models, add the CI overrides: `docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build`.
+**Without a GCP key** the app starts, but everything that calls Gemini fails:
+- **Works:** recording or uploading an answer; speech analysis (transcript, pace, fillers, pauses, pitch); eye contact and
+  lighting; typing your own question (or none); the written drill prompts; next steps on Results (computed in the page);
+  Progress and history; eye-contact calibration; the sample result; the company list.
+- **Fails:** picking questions from a job description and résumé (Home → *Match a question to a job*, *Try a different
+  question*, Drills → questions from the bank), practice rounds and their follow-up, and content grading (Results say
+  "grading unavailable"). interview-rag answers `/health` and `/v1/companies` without a key; `/v1/questions/select`
+  returns 500.
+
+With the key (Setup below) everything works. For a demo without a key or the speech and face models, add the CI
+overrides: `docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build`. Then audio, visual and
+interview-rag answer with fixed example data (`templates/`), including questions and grades: fine for clicking
+through, not real feedback.
 
 **Use it:** Practice (paste a JD and résumé, pick a question, record or upload) → Results (scores, transcript, speech, eye contact, suggested exercises) → retry the weakest area → Progress (trends per skill, reopen past sessions).
 
@@ -61,10 +71,11 @@ For a fast demo without the speech and face models, add the CI overrides: `docke
 |---|---|---|
 | App design | Design document: screens and user flow, solution and technical architecture, data flow, sequence diagrams, API contract, code organization | [`docs/DESIGN.md`](docs/DESIGN.md) |
 | Frontend | Its own nginx container on :3000, forwarding `/api` to api-service. Screens: Home (three ways to start, practice rounds), Record (record in the browser or upload, eye-contact calibration), Results, Follow-up exercise, Targeted drills, Progress, Settings; loading, error, empty and partial-result states; Back buttons on every screen | `src/frontend/`, screens and flow in [`docs/DESIGN.md`](docs/DESIGN.md#1-user-interface-and-primary-user-flow) |
-| Saved sessions and progress | One row per answer in Postgres (scores, words/min, fillers/min, pauses, eye contact, retry parent), keyed by a salted hash of an anonymous browser id; `GET /sessions`, `GET /sessions/{id}`, `GET /progress`. Tables are created on start | `src/api-service/sessions_db.py` |
+| Saved sessions and progress | One row per answer in Postgres, table `practice_sessions` (scores, words/min, fillers/min, pauses, eye contact, retry parent), keyed by a salted HMAC of the browser's HttpOnly `grc_learner` cookie (no accounts); `GET /sessions`, `GET /sessions/{id}`, `GET /progress`, `DELETE /sessions`. Created on first use. Cloud SQL (`grc-pg`) in the cloud | `src/api-service/sessions_db.py`, `identity.py` |
 | Follow-up exercises | Practice rounds with persistent learner memory and a follow-up on the weakest answer (content); delivery goals checked against your own first attempt | [`docs/LLM_RAG_MS4.md`](docs/LLM_RAG_MS4.md) |
 | Privacy fix from MS3 Q&A | Consent returns a withdrawal code, so consent can be withdrawn without the page | `src/api-service/README.md` |
-| CI | GitHub Actions on every push and PR: ruff + ESLint, per-service pytest with coverage (fails under 50%), every image builds, compose system tests in mock mode | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`docs/DESIGN_CI_and_sequence.md`](docs/DESIGN_CI_and_sequence.md) |
+| CI | GitHub Actions on every push and PR: ruff + ESLint (`npm ci` from the lockfile), per-service pytest on each Dockerfile's Python with coverage (fails under 70%), JS/Python parity fixtures regenerated and diffed, every image builds (plus the production audio image), compose system tests in mock mode | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`docs/DESIGN_CI_and_sequence.md`](docs/DESIGN_CI_and_sequence.md) |
+| CD | On every push to `main`: deploy api-service, then the frontend, to Cloud Run (Workload Identity Federation, no key). Skipped until the repo variables are set | [`.github/workflows/cd.yml`](.github/workflows/cd.yml), [`docs/CD.md`](docs/CD.md) |
 | Automated tests | Unit tests per service, integration tests over HTTP against the running containers (incl. Postgres), system tests of whole user flows | [`docs/TESTING.md`](docs/TESTING.md) |
 | Demo | Screenshots of every screen and state, captured by the browser system tests (mock mode) | [`docs/evidence/ms4/`](docs/evidence/ms4/README.md) |
 
@@ -75,7 +86,7 @@ For a fast demo without the speech and face models, add the CI overrides: `docke
 | **Experiment tracking (W&B)** | Audio experiments logged to W&B (team `benzyl`, project `grc-audio`): disfluency prompt on/off and Whisper `base` vs `small.en`, re-run on a new labelled set (5 clips, 4 speakers, with hand-marked pauses and technical terms); a W&B Sweep of the pause threshold and filler rules checked with leave-one-speaker-out (threshold raised from 0.3 s to 0.4 s); and a technical-vocabulary prompt that fixes "Kenya's neighbor" -> "k-nearest neighbor". Each run records its settings, DVC data version, git commit, seconds per clip and peak memory. We kept `base`: across 4 speakers it caught more filler words than `small.en` (recall 0.62 vs 0.38) at 1.7× the speed and about 60% of the cost; `small.en` was better at technical terms, which the vocabulary prompt recovers more cheaply. | `src/audio/eval/`, results in [`EXPERIMENTS.md`](src/audio/eval/EXPERIMENTS.md) |
 | **Serverless training (Vertex AI)** | One config-driven trainer, run as Vertex AI custom jobs and logged to W&B (`benzyl/grc-training`). The model is a **gaze classifier** ("is this person looking at the camera?") trained on our own scripted recordings and compared with the fixed 12°/15° rule, tested on people the model never saw (leave-one-person-out). Three runs succeeded on 2026-11-11: base features, plus expression (blendshape) features, plus blendshapes with class balancing. Result (Vertex AI pipeline run 2026-11-13, 7 people, each held out in turn): the best model, logistic regression on head/eye angles plus eye blendshapes with every person weighted equally, reached **balanced accuracy 0.73 vs 0.62 for the rule** (F1 0.58 vs 0.45) and beat the rule for 6 of 7 people; it recognizes looking down at notes 98% of the time (rule 17%) and reading a script on screen 65% (rule 2%), which the rule treats as eye contact. The promotion gate did **not** promote any model: judged as users would see it, it raised 2.2 false "you looked away" flags per minute of real eye contact against a limit of 0.2, and with only about 3 minutes of labelled eye contact that rate can't yet be measured precisely enough to pass. So the rule stays in production, and a candidate model runs next to it in shadow mode on the visual service, logging where they disagree without users seeing it (`src/training/README.md`, Results). Multi-GPU is not applicable: small scikit-learn models train in seconds on one CPU machine. | [`src/training/`](src/training/README.md) |
 | **ML pipeline (Vertex AI Pipelines)** | interview-rag question bank: preprocessing → embeddings → live Gemini evaluation; successful run on 2026-11-09. | [`src/interview-rag/MS3.md`](src/interview-rag/MS3.md) |
-| **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading; audio service deploy script (4 GiB, concurrency 1, private). visual is deployed (private, 4 GiB, attached service account `visual@`, reads `gs://` clips). The full app (api-service + web page) is deployed publicly and calls audio, visual and interview-rag on Cloud Run with identity tokens; uploads and results live in `gs://ac215-grc-sessions/sessions/<id>/`. One full answer (audio + visual + grading) ran end to end in the cloud on 2026-11-13: `docs/evidence/ms3/cloud_full_analyze.json`. Not deployed: nothing; Docker Compose remains the local dev path. | Deploy table below |
+| **Serverless deployment (Cloud Run)** | interview-rag (private, attached service account, no key file) and a public preview of the app with real question selection and grading (since retired: the app below does the same); audio service deploy script (4 GiB, concurrency 1, private). visual is deployed (private, 4 GiB, attached service account `visual@`, reads `gs://` clips). The full app (api-service + web page) is deployed publicly and calls audio, visual and interview-rag on Cloud Run with identity tokens; uploads and results live in `gs://ac215-grc-sessions/sessions/<id>/`. One full answer (audio + visual + grading) ran end to end in the cloud on 2026-11-13: `docs/evidence/ms3/cloud_full_analyze.json`. Not deployed: nothing; Docker Compose remains the local dev path. | Deploy table below |
 | **Production monitoring** | Services log one JSON line per stage (`service`, `stage`, `duration_ms`, `status`, `session_id`/`request_id`), collected by Cloud Logging; queries documented. | Monitoring section below |
 | **Shared cloud setup and integration (platform)** | One idempotent script creates everything the team shares on GCP (APIs, Artifact Registry, sessions + ML buckets, one service account per service plus training and pipeline, W&B and salt secrets, budget alert). api-service stores uploads in Cloud Storage, calls the private services with identity tokens, logs one JSON line per stage, degrades gracefully when a service is down, and has a `MOCK=1` demo mode. New in MS3: consented calibration data for the gaze classifier (`docs/gaze_training_data.md`). | [`infra/`](infra/README.md), [`src/api-service/`](src/api-service/README.md) |
 | **Working API** | api-service endpoints documented and tested with the other services mocked; private downstream calls use identity tokens. interview-rag API documented and tested. | [`src/api-service/README.md`](src/api-service/README.md), [`src/interview-rag/README.md`](src/interview-rag/README.md) |
@@ -140,10 +151,13 @@ Audio experiments: [`src/audio/README.md`](src/audio/README.md) section 7.
 | Service | Command (redeploy = run it again) | Settings | Docs |
 |---|---|---|---|
 | interview-rag | `src/interview-rag/deploy.sh` | private, attached service account | [`MS3.md`](src/interview-rag/MS3.md) |
-| Public preview (api-service + real RAG) | `src/api-service/deploy_rag_preview.sh` | public, 512 MiB | [`MS3.md`](src/interview-rag/MS3.md) |
 | audio | `PROJECT=... REGION=... REPO=grc SA=... bash src/audio/deploy.sh` | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private | [`src/audio/README.md`](src/audio/README.md) section 10 |
 | visual | `bash infra/deploy_visual.sh` (runs `src/visual/deploy.sh`; `SHADOW_MODEL=gs://…` turns shadow mode on, `off` turns it off, unset keeps it) | 4 GiB, 2 CPU, concurrency 1, timeout 900 s, private (api-service only); image tag `<git-sha>-<timestamp>` | [`src/visual/README.md`](src/visual/README.md) |
-| api-service (full app with video analysis) | `bash infra/deploy_api_service.sh` (`MOCK=1 …` for a demo without the other services) | public, 1 GiB, timeout 3600 s, `SESSIONS_BUCKET=ac215-grc-sessions`, service URLs resolved from Cloud Run, identity token per call; live at https://api-service-ffhi3dlfja-uc.a.run.app | [`infra/README.md`](infra/README.md), [`src/api-service/README.md`](src/api-service/README.md) |
+| api-service (the API behind the app) | `bash infra/deploy_api_service.sh` (`MOCK=1 …` for a demo without the other services) | public, 1 GiB, timeout 3600 s, `SESSIONS_BUCKET=ac215-grc-sessions`, history in Cloud SQL Postgres `grc-pg`, service URLs resolved from Cloud Run, identity token per call; API at https://api-service-ffhi3dlfja-uc.a.run.app | [`infra/README.md`](infra/README.md), [`src/api-service/README.md`](src/api-service/README.md) |
+| frontend (the app) | `bash infra/deploy_frontend.sh` (after api-service; forwards `/api` to it) | public, nginx, 512 MiB; live at https://frontend-ffhi3dlfja-uc.a.run.app | [`src/frontend/README.md`](src/frontend/README.md) |
+
+api-service and the frontend also deploy automatically on every push to `main` (`.github/workflows/cd.yml`,
+one-time setup in [`docs/CD.md`](docs/CD.md)).
 
 ### Run the ML pipeline
 
@@ -164,18 +178,28 @@ Two Vertex AI Pipelines:
 
 ### Use the API
 
-Full app: https://api-service-ffhi3dlfja-uc.a.run.app (public). Live reference with request and response
-schemas: `/docs`. With Docker Compose the base URL is `http://localhost:8000`.
+The app: https://frontend-ffhi3dlfja-uc.a.run.app (public). The API it calls under `/api`:
+https://api-service-ffhi3dlfja-uc.a.run.app (`GET /` only lists `/docs` and `/health`; live reference with request
+and response schemas at `/docs`). With Docker Compose the API is `http://localhost:8000` and the app `http://localhost:3000`.
+
+Who you are: no accounts. api-service sets one HttpOnly cookie, `grc_learner`, on the first request; history,
+practice memory, consent and session ownership all key off it (`GET /me` shows its short form). There is no
+`X-Client-ID` header or `client_id` field. With curl, keep a cookie jar (`-c jar -b jar`) or every call is a new browser.
 
 | Request | Body | Returns |
 |---|---|---|
-| `GET /health` | — | `{"ok": true, "mock": false, "storage": "gs://…", "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}` |
+| `GET /health` | — | `{"ok": true, "mock": false, "storage": "gs://…", "history": "postgres", "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}`; service probes are cached for 120 s, and a cold service can show `"starting"` |
+| `GET /me` | — | `{"id": "<first 8 characters of this browser's pseudonym>"}` |
 | `GET /sample` | — | a saved real result, same shape as `/analyze` |
 | `POST /questions` | JSON `{"job_description": "...", "resume_text": "...", "num_questions": 4}` | the RAG selection: `questions[]`, candidate profile, bank version |
-| `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi, required), `session_id`, `question_id`, `question_text` (optional) | `{session_id, status, unavailable, question, audio, visual, delivery_signals, evaluation, grading}` |
+| `POST /analyze` | multipart: `video` (webm/mp4/mov/mkv/avi) or `upload_id` (below); optional `session_id`, `question_id`, `question_text`, `parent_session_id` | `{session_id, status, unavailable, question, audio, visual, delivery_signals, evaluation, grading, history}` |
+| `POST /uploads` | JSON `{filename, content_type, size}` | Cloud Run only (it refuses bodies over 32 MiB): a signed URL to `PUT` the video into the sessions bucket, then `/analyze` with `upload_id`. Locally 404: send the file to `/analyze` |
+| `GET /sessions`, `GET /sessions/{id}`, `GET /progress` | — | this browser's saved answers and trends |
+| `DELETE /sessions` | — | deletes this browser's history rows and their stored results: `{"deleted": n}` |
 | `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration`, `POST /consent/withdraw` | see `docs/gaze_training_data.md` | consented calibration data for the gaze classifier |
 
-Errors: `422` bad input (file type, session id). If one of audio or visual is down, `/analyze` still returns `200`
+Errors: `422` bad input (file type, session id); `409` a session id another browser already used; `429` too many
+analyses from one browser. If one of audio or visual is down, `/analyze` still returns `200`
 with `status: "partial"` and an `unavailable` list naming the missing service (grading is skipped when audio is
 missing, since it needs the transcript). `502` only when both audio and visual fail.
 Grading needs a chosen question, a successful audio result and a non-blank transcript; `grading.reason` says which
@@ -185,17 +209,21 @@ with `no_speech`, not `partial`: see `docs/FAILURE_MODES.md`.
 ```bash
 BASE=https://api-service-ffhi3dlfja-uc.a.run.app       # or http://localhost:8000
 curl -s $BASE/health
-curl -s -X POST $BASE/questions -H 'content-type: application/json' \
+curl -s -c jar -b jar -X POST $BASE/questions -H 'content-type: application/json' \
   -d @docs/evidence/01_questions_request.json
-curl -s -X POST $BASE/analyze -F video=@data/clips/long_pause.webm \
-  -F session_id=demo1 -F question_text="Tell me about a time you led a migration."
+curl -s -c jar -b jar -X POST $BASE/analyze -F video=@data/clips/long_pause.webm \
+  -F question_text="Tell me about a time you led a migration."
+curl -s -c jar -b jar $BASE/sessions                 # the answer above, saved for this cookie only
 ```
+
+Leave `session_id` out (the server makes one) or pick a fresh one: a session id belongs to the first browser that
+used it. Videos over 32 MiB on Cloud Run go through `POST /uploads` (the page does this on its own).
 
 Example responses: `docs/evidence/ms3/cloud_full_analyze.json` (full app on Cloud Run),
 `docs/evidence/02_questions_response.json`, `03_analyze_response.json`.
 
-RAG-only public preview (question selection and grading without video): https://interview-rag-preview-ffhi3dlfja-uc.a.run.app
-(`/health`, `POST /questions`).
+The MS3 RAG-only public preview is retired: question selection and grading run in the app above
+(deployed with `infra/deploy_frontend.sh`), or call `POST /questions` on the API.
 
 All endpoints, inputs, outputs and error codes: [`src/api-service/README.md`](src/api-service/README.md).
 
@@ -230,7 +258,7 @@ Request counts, error rates and latency come from Cloud Run's built-in metrics.
 ## Architecture
 
 ```text
-Browser ──► api-service :8000  (serves the page, the only service the browser talks to)
+Browser ──► frontend :3000 (nginx: the page; /api/* ──► api-service :8000, the gateway API)
                │
                ├── POST /questions ──► interview-rag ──► ChromaDB (1,000 questions)
                │                          └─ Gemini on Vertex AI (profile, embeddings, rerank, grading)
@@ -240,19 +268,23 @@ Browser ──► api-service :8000  (serves the page, the only service the brow
                      2. audio  ─┐ run at the same time, both read the video from ./sessions
                         visual ─┘
                      3. interview-rag grades the transcript + delivery signals
-                     4. returns one JSON result and saves it as result.json
+                     4. returns one JSON result, saves it as result.json and one history row in Postgres
 ```
 
 | Service | Folder | What it does | Port on your machine |
 |---|---|---|---|
-| `api-service` | `src/api-service` | Front desk: web page + calls the other services | 8000 |
+| `api-service` | `src/api-service` | Gateway API (JSON only): calls the other services, keeps history and practice memory | 8000 |
 | `audio` | `src/audio` | WhisperX transcript, words per minute, fillers, pauses, pitch (Praat) | 8002 |
-| `visual` | `src/visual` | MediaPipe Face Landmarker: gaze, head pose, expression, video quality per 2 s window | (internal only) |
+| `visual` | `src/visual` | MediaPipe Face Landmarker: gaze, head pose, expression, video quality per 2 s window | (internal only; 8003 when run by hand) |
 | `interview-rag` | `src/interview-rag` | Picks questions from the bank (retrieval + rerank), grades answers | 8090 |
 | `interview-rag-loader` | `src/interview-rag` | One-off job: loads the question bank into ChromaDB, then exits | — |
 | `chromadb` | image `chromadb/chroma:1.5.9` | Vector database | 8001 |
-| `postgres` | image `postgres:16-alpine` | Saved sessions and progress (api-service) | 5432 |
+| `postgres` | image `postgres:16-alpine` | Saved sessions and progress (api-service, table `practice_sessions`) | 5432 |
 | `frontend` | `src/frontend` | nginx: the web page, `/api` → api-service | 3000 |
+| `sessions-init` | image `busybox` | One-off: hands `./sessions` to uid 1000 so api-service can write uploads, then exits | — |
+
+Ports are the host ports compose publishes (loopback only, except 3000 and 8000). Inside compose, audio and visual
+listen on 8000 and interview-rag on 8080, and api-service finds them by name (`AUDIO_URL=http://audio:8000`, …).
 
 The JSON each service returns is fixed in `templates/` (schemas and examples). Each service has its own
 `Dockerfile`, `pyproject.toml` + `uv.lock`, `README.md` and `tests/`.
@@ -336,8 +368,8 @@ questions → reranked result), with the prompts and raw model responses.
 
 ## App mock-up
 
-The MS2 app (still served by api-service at `http://localhost:8000`; the MS4 frontend is at
-`http://localhost:3000`, screenshots in [`docs/evidence/ms4/`](docs/evidence/ms4/README.md)):
+The MS2 page, which api-service used to serve, has been removed; the app is the frontend at `http://localhost:3000`
+(screenshots in [`docs/evidence/ms4/`](docs/evidence/ms4/README.md)). The MS2 screens, for the record:
 
 | 1 · Questions picked for the role | 2 · Results for one answer |
 |---|---|
@@ -374,20 +406,25 @@ cd src/training      && uv sync && uv run pytest      # trainer, metrics, gaze t
 cd src/visual        && uv run test.py <short_clip.mp4> --model models/face_landmarker.task   # manual check on a real clip
 ```
 
+CI runs these with coverage (fails under 70% per service) on the Python of each service's Dockerfile, and the
+cross-service integration, backend system and browser tests against the compose stack: [`docs/TESTING.md`](docs/TESTING.md).
+
 ## Known issues
 
 - **Apple Silicon Macs:** `torchcodec` 0.7.0 (the one that matches torch 2.8) has no Linux ARM wheel, so
   `src/audio/pyproject.toml` takes 0.17 on Linux ARM only. The audio service does not use torchcodec
   directly (ffmpeg decodes the audio); it is only a pyannote dependency.
 - The audio image needs about 4 GB of free Docker disk space to build.
-- Without the key file and `.env`, question selection and grading fail. Audio and visual still work.
-- `postgres` is defined in compose for later milestones (learner history). Nothing uses it yet.
+- Without the key file and `.env`, everything that calls Gemini fails (question selection, practice rounds,
+  grading); see "Run it" above for what still works.
+- Run outside compose, start audio on 8002, visual on 8003 and interview-rag on 8090 (api-service's defaults), or set
+  `AUDIO_URL`, `VISUAL_URL` and `RAG_URL`: [`src/api-service/README.md`](src/api-service/README.md#run-without-docker).
 
 ## Repository layout
 
 ```text
 src/frontend/        the web page, served by nginx on :3000 (/api → api-service)
-src/api-service/     gateway API; sessions_db.py = saved sessions (Postgres)
+src/api-service/     gateway API; identity.py = the browser cookie, sessions_db.py = saved sessions (Postgres)
 src/audio/           speech service (+ eval/ experiments)
 src/visual/          face/gaze service
 src/interview-rag/   question selection + answer grading
@@ -398,6 +435,8 @@ docs/evidence/       sample run: inputs, outputs, logs, running containers
 docs/mockup/         screenshots of the app
 infra/               GCP setup and Cloud Run deploy scripts (Milestone 3)
 docs/DESIGN.md       application design document (Milestone 4)
+docs/CD.md           automatic deployment: what cd.yml does and its one-time GCP setup
+.github/workflows/   ci.yml (lint, tests, coverage, builds, system tests), cd.yml (deploy to Cloud Run)
 docs/TESTING.md      test tools, types and how to run them
 docs/FAILURE_MODES.md  what happens when each part fails
 docs/gaze_training_data.md  consented in-app calibration task that collects gaze training data

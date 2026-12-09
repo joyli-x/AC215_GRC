@@ -54,6 +54,18 @@ Using Google FaceLandmarker, it checks timestamps, frame spacing, detection rate
 
 Run all commands from `src/visual/` so imports resolve.
 
+## Run the API locally
+
+```bash
+uv run uvicorn api:app --port 8003       # needs models/face_landmarker.task (Setup)
+curl localhost:8003/health
+```
+
+Port 8003, because 8000 is api-service, 8001 ChromaDB, 8002 audio and 8090 interview-rag on the host.
+In Docker Compose visual publishes no port: api-service calls it as `http://visual:8000`. To use this local copy
+from a local api-service, start that with `VISUAL_URL=http://localhost:8003` (its built-in default, `localhost:8002`,
+is audio's port): `src/api-service/README.md`, "Run without Docker".
+
 ## Running the pipeline
 
 ```bash
@@ -83,7 +95,7 @@ out/<video_stem>/
 
 | Stage | Input | Output |
 |---|---|---|
-| v0: frames | video file | stream of `(timestamp_ms, RGB frame)` at `fps` |
+| v0: frames | video file | stream of `(timestamp_ms, RGB frame)`, about `fps` per second of video; `timestamp_ms` is the frame's own time in the file, so variable-frame-rate recordings keep their real length (a frame without one is placed one frame after the previous); stops and refuses a video longer than `MAX_MEDIA_S` or with more than `MAX_FPS` (240) frames per second of it |
 | v1: landmark | v0 frames | per frame: 478 landmarks, 52 blendshapes, 4x4 transform matrix; `detected=False` rows where no face is found |
 | video_quality | video + v1 landmarks | per-frame exposure metrics and flags, measured on the face (see `lighting.py`) |
 | v2: evaluate | v1 output | per-frame: usability, head pose, eye-in-head angles, gaze error, `on_camera`, blendshape columns |
@@ -97,10 +109,12 @@ v1 is the slow stage. It stores raw output only, so you can change v2 formulas w
  
 Edit `config.py`: `fps`, `window_s`, `model_path`, `out_root`, `min_face_frac`. `pipeline.py` compares the current config to the `config.json` saved in the output folder and reruns every stage if they differ, so changing `fps` or `window_s` won't silently reuse stale output.
 
+`MAX_MEDIA_S` (env var, default `600`, in `scripts/frames.py`): the longest video analysed, in whole seconds like the page's check (`src/frontend/logic.js`). v0 stops reading at the first frame at `MAX_MEDIA_S + 1` s, or once it has read more than `(MAX_MEDIA_S + 1) * MAX_FPS` frames (`MAX_FPS` = 240, far above any webcam or phone), and the request is refused with `422` (below). The time check stops a video whose length the browser could not read; the frame count stops a crafted file that packs millions of tiny frames into those 10 minutes (e.g. at 100,000 fps), which the time check alone lets through. Neither limits frame size, so a crafted high-resolution file can still be slow. Audio has the same time limit.
+
 ## Things to know
 
 - **Timestamps must be strictly increasing** in VIDEO mode, or MediaPipe raises an error.
-- **Phone video:** variable frame rate and rotation metadata are common. Check the saved frames for orientation, and prefer real timestamps (`CAP_PROP_POS_MSEC`) over `index / fps`.
+- **Phone video:** variable frame rate and rotation metadata are common. v0 already uses real timestamps (`CAP_PROP_POS_MSEC`), not `index / fps`, and samples by time; check the saved frames for orientation.
 - **Gaze is relative to the head**, not a calibrated screen position.
 - **Blendshapes are model estimates** and degrade with large head turns, glasses, and poor lighting.
 - **Multiple faces:** `num_faces=1` by default.
@@ -180,7 +194,7 @@ cd src/visual
 | Service account | `visual@ac215-peter.iam.gserviceaccount.com` | reads uploads from (and writes shadow results to) `gs://ac215-grc-sessions` |
 | CPU / memory | 2 / 4 GiB, CPU boost | MediaPipe runs on CPU; the downloaded video lives in memory-backed `/tmp`; CPU boost shortens cold starts |
 | Concurrency | 1 | one video per instance, so analyses don't compete for CPU |
-| Timeout | 900 s | analysis takes about 1–2x the clip's length |
+| Timeout | 900 s | analysis takes about 1–2x the clip's length; videos over `MAX_MEDIA_S` (10 min) are refused |
 | Instances | 0–3 | scales to zero when idle (no cost); first request after idle has a cold start |
 
 Settings are updated, not replaced (`--update-env-vars`), so a redeploy keeps the current shadow
@@ -225,8 +239,9 @@ Response (200): `visual.json`, the rule's analysis in 2-second windows (schema i
  "quality_flags": ["ok"]}
 ```
 
-Errors: `422` if the request is invalid or the video doesn't exist; `500` if the analysis failed
-(the logs for that `session_id` say why).
+Errors: `422` if the request is invalid or the video doesn't exist, or if it is longer than
+`MAX_MEDIA_S` or has too many frames for that length (detail `{"error": "video_too_long", "limit_s": 600, "stage": "v1"}`, the same as
+audio's); `500` if the analysis failed (the logs for that `session_id` say why).
 
 Example:
 
@@ -239,8 +254,20 @@ curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: ap
   -d '{"session_id":"demo1","media_uri":"gs://ac215-grc-sessions/sessions/demo1/raw.mov"}'
 ```
 
-Tests: `uv run pytest -q` (the HTTP API, shadow mode and `keep_features`, with a stand-in for the
-video pipeline, so no video or MediaPipe is needed).
+Tests: `uv run pytest -q` (the HTTP API, shadow mode, `keep_features`, and the pipeline from frames to
+`visual.json` on small generated videos with a stand-in for MediaPipe). With the model at
+`models/face_landmarker.task` (or `FACE_LANDMARKER_MODEL`) the real landmarker test runs too; CI downloads it.
+CI uses Python 3.11 (this Dockerfile's base image) and fails under 70% coverage of `api`, `pipeline`, `config`,
+`shadow`, `mock` and `scripts/`.
+
+The page's live eye-contact and lighting hints (`src/frontend/gaze.js`, `lighting.js`) are tested against frames
+scored by this service's code (`src/frontend/tests/fixtures/make_*_fixture.py`). If you change `scripts/evaluate.py`,
+`scripts/video_quality.py` or `config.py`, regenerate them and commit the JSON; CI fails when they are stale:
+
+```bash
+uv run python ../frontend/tests/fixtures/make_gaze_fixture.py
+uv run python ../frontend/tests/fixtures/make_lighting_fixture.py
+```
 
 ## Shadow mode
 

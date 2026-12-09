@@ -17,7 +17,9 @@ docs/gaze_training_data.md.
   gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/
 
 --base copies an existing input folder (e.g. the team's own recordings) into --out first, so one
-pipeline run trains on both. Sessions already in --base are skipped.
+pipeline run trains on both. Sessions already in --base are skipped. App clips carried over from
+--base are re-checked against their session's consent.json: if consent was withdrawn (or the
+consent.json is gone), their frames and labels are dropped from --out and reported as "removed".
 """
 from __future__ import annotations
 
@@ -158,6 +160,50 @@ def check_quality(frames: pd.DataFrame, steps: list[dict]) -> tuple[str | None, 
     return None, stats
 
 
+# ---------------------------------------------------------------- withdrawal
+
+APP_USER_LEN = len("app_") + 12    # clip = app_<first 12 characters of user_hash>_<session id>
+
+
+def prune_withdrawn(store: Store, out: Path) -> list[dict]:
+    """Drop app clips already in --out (copied from --base) whose session no longer has valid consent.
+
+    Withdrawal keeps consent.json (with withdrawn_at set), so each carried-over clip is checked
+    against it again. A missing consent.json, or a clip name that can't be parsed, also removes
+    the clip: without consent nothing is kept.
+    """
+    clips = {p.name for p in (out / "frames").glob("app_*") if p.is_dir()}
+    label_files = sorted((out / "labels").glob("app_*_gaze_labels.json"))
+    docs = {path: json.loads(path.read_text()) for path in label_files}
+    for doc in docs.values():
+        clips |= {Path(c["file"]).stem for c in doc.get("clips", [])}
+
+    removed: dict[str, dict] = {}
+    for clip in sorted(clips):
+        user, sep, session = clip[:APP_USER_LEN], clip[APP_USER_LEN:APP_USER_LEN + 1], clip[APP_USER_LEN + 1:]
+        if sep != "_" or not session:
+            reason = "clip name is not app_<12-character user id>_<session id>"
+        else:
+            consent = store.read_json(session, "consent.json")
+            reason = check_consent(consent)
+            if reason is None and "app_" + consent["user_hash"][:12] != user:
+                reason = "consent.json belongs to a different user"
+        if reason is not None:
+            shutil.rmtree(out / "frames" / clip, ignore_errors=True)
+            removed[clip] = {"session_id": session or clip, "person": user, "clip": clip,
+                             "status": "removed", "reason": f"already in the inputs, but {reason}"}
+
+    for path, doc in docs.items():
+        kept = [c for c in doc.get("clips", []) if Path(c["file"]).stem not in removed]
+        if len(kept) == len(doc.get("clips", [])):
+            continue
+        if kept:
+            path.write_text(json.dumps({**doc, "clips": kept}, indent=1) + "\n")
+        else:
+            path.unlink()
+    return list(removed.values())
+
+
 # ---------------------------------------------------------------- main
 
 def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:
@@ -168,9 +214,10 @@ def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:
         for sub in ("labels", "frames"):
             if (base / sub).exists():
                 shutil.copytree(base / sub, out / sub, dirs_exist_ok=True)
+    store = Store(sessions_root)
+    removed = prune_withdrawn(store, out)
     existing = {p.name for p in (out / "frames").iterdir()}
 
-    store = Store(sessions_root)
     per_user: dict[str, list[dict]] = {}
     report = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -222,7 +269,8 @@ def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:
                "sessions_seen": len(report), "accepted": len(accepted),
                "new_people": len({r["person"] for r in accepted}),
                "new_camera_minutes": round(sum(r.get("camera_s", 0) for r in accepted) / 60, 2),
-               "sessions": report}
+               "removed_from_base": len(removed),
+               "sessions": removed + report}
     (out / "ingest_report.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
@@ -238,7 +286,8 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {r['status']:8s} {r['session_id']}" + (f"   ({r['reason']})" if r.get("reason") else
                                                         f"   {r.get('camera_s')} s eye contact"))
     print(f"\n{s['accepted']}/{s['sessions_seen']} sessions accepted, {s['new_people']} people, "
-          f"{s['new_camera_minutes']} min of eye contact added -> {args.out}")
+          f"{s['new_camera_minutes']} min of eye contact added, "
+          f"{s['removed_from_base']} clips without valid consent removed -> {args.out}")
 
 
 if __name__ == "__main__":

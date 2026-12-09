@@ -90,11 +90,20 @@ class LearnerStore:
                 except PreconditionFailed:
                     continue
                 document = changed(current)
+                body = json.dumps(document, ensure_ascii=False)   # 1-4 bytes a character, not 6-12
                 try:
-                    blob.upload_from_string(json.dumps(document), content_type="application/json",
+                    blob.upload_from_string(body, content_type="application/json",
                                             if_generation_match=generation)
                     return document
                 except PreconditionFailed:
+                    # A retried upload whose first try committed (only the response was lost) fails
+                    # its own precondition: if the stored document is exactly ours, it was saved. A new
+                    # handle: `blob` was reloaded, so it would read the old generation, never ours.
+                    try:
+                        if self._blob(key).download_as_bytes().decode() == body:
+                            return document
+                    except NotFound:
+                        pass
                     continue
             raise Conflict("Concurrent memory update; retry the request")
         with self._lock(key):
@@ -113,7 +122,10 @@ class LearnerStore:
 
     def delete(self, credential):
         # A tombstone prevents an in-flight grading call from recreating deleted memory.
+        # The revision keeps counting up, so each deletion is a distinct tombstone (practice.mutate
+        # lets a request revive only the exact tombstone it read).
         def erase(document):
+            revision = document.get("revision", 0)
             document.clear()
-            document.update(schema_version=1, revision=0, deleted=True)
+            document.update(schema_version=1, revision=revision, deleted=True)
         self.mutate(credential, erase)

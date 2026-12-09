@@ -15,6 +15,7 @@ pytestmark = pytest.mark.system
 def test_four_recordings_weakest_question_retry_and_cross_session_memory():
     base = os.environ.get("API_URL", "http://localhost:8000")
     with httpx.Client(base_url=base, timeout=120) as user:
+        user.get("/me", headers={"X-GRC-Page": "1"})   # the page's first call: gets this browser's cookie
         selection = user.post("/practice-rounds", json={"resume_text": "Built a Python backend.",
             "job_description": "Backend engineer building reliable APIs."})
         assert selection.status_code == 200, selection.text
@@ -49,6 +50,11 @@ def test_four_recordings_weakest_question_retry_and_cross_session_memory():
             assert new_round.json()["practice_id"] != pid
             assert returning.get("/learner/memory").json()["profile"]["resume_text"] == "Built a Python backend."
         with httpx.Client(base_url=base, timeout=120) as stranger:
-            assert stranger.get(f"/practice-rounds/{pid}").status_code == 401
+            # a new browser gets its own cookie: it has no memory, so not this round either
+            stranger.get("/me", headers={"X-GRC-Page": "1"})
+            assert stranger.get("/learner/memory").status_code == 204
+            assert stranger.get(f"/practice-rounds/{pid}").status_code == 404
+            assert "grc_learner" in stranger.cookies and stranger.cookies["grc_learner"] != user.cookies["grc_learner"]
         assert user.delete("/learner/memory").status_code == 200
-        assert user.get("/learner/memory").status_code == 401
+        assert user.get("/learner/memory").status_code == 204          # nothing saved any more
+        assert user.get(f"/practice-rounds/{pid}").status_code == 404

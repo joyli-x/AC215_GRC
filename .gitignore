@@ -238,3 +238,6 @@ sessions/
 
 # Playwright screenshots (uploaded as a CI artifact)
 tests/system/screenshots/
+
+# Node (src/frontend): dependencies come from package-lock.json via `npm ci`
+node_modules/

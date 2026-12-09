@@ -2,9 +2,20 @@
 import json
 import logging
 import subprocess
+import wave
 from pathlib import Path
 
+from app import config
+
 log = logging.getLogger(__name__)
+
+
+class MediaTooLong(ValueError):
+    """The audio runs past config.MAX_MEDIA_S: refused (api.py answers 422 video_too_long)."""
+
+    def __init__(self, seconds, limit_s):
+        super().__init__(f"audio is at least {seconds:.0f} s long; the limit is {limit_s} s")
+        self.seconds, self.limit_s = seconds, limit_s
 
 
 def _ffprobe(path):
@@ -37,7 +48,7 @@ def fetch_media(uri, dest_dir):
     return local
 
 def prep_audio(media_path, out_dir):
-    """Returns {wav_path, duration_s, stream_offsets}."""
+    """Returns {wav_path, duration_s, stream_offsets}; raises MediaTooLong past config.MAX_MEDIA_S."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     media_path = fetch_media(media_path, out_dir)
@@ -54,8 +65,10 @@ def prep_audio(media_path, out_dir):
     if "audio" not in offsets:
         raise ValueError("no audio stream found in media file")
 
-    # 16 kHz, mono, 16-bit PCM wav (-vn drops the video)
-    cmd = ["ffmpeg", "-y", "-i", str(media_path), "-vn",
+    # 16 kHz, mono, 16-bit PCM wav (-vn drops the video). -t stops just past the limit, so a
+    # 40-minute upload is cut after ~10 minutes of audio and refused below, not converted in full.
+    limit = config.MAX_MEDIA_S
+    cmd = ["ffmpeg", "-y", "-i", str(media_path), "-vn", "-t", str(limit + 2),
            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav_path)]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
@@ -63,6 +76,12 @@ def prep_audio(media_path, out_dir):
 
     # Browser webm often has no duration metadata, so measure the wav instead
     duration = _to_float(_ffprobe(wav_path).get("format", {}).get("duration"))
+    if duration is None:
+        with wave.open(str(wav_path)) as w:
+            duration = w.getnframes() / w.getframerate()
+    # whole seconds, like the page (600.9 s still passes)
+    if int(duration) > limit:
+        raise MediaTooLong(duration, limit)
 
     return {
         "wav_path": str(wav_path),

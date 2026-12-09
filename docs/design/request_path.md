@@ -47,8 +47,10 @@ sequenceDiagram
 
 ## Reading it
 
-1. **Gateway.** The browser only ever talks to api-service. audio, visual and interview-rag are private
-   (only api-service's service account may call them), so if api-service is down no job is dispatched.
+1. **Gateway.** The browser talks to the frontend service, whose nginx forwards `/api/*` to api-service
+   (so the page and the API share one origin and one cookie). A big video goes straight to the sessions
+   bucket through a signed URL from `POST /uploads`. audio, visual and interview-rag are private (only
+   api-service's service account may call them), so if api-service is down no job is dispatched.
 2. **Shared storage, not file uploads between services.** api-service saves the video once and passes
    its address (`media_uri`); each service reads it from the same place.
 3. **Parallel.** Audio and visual are independent, so they run together (`asyncio.gather`); the wait is

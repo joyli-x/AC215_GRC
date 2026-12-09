@@ -8,6 +8,7 @@ pytestmark = pytest.mark.integration
 
 def test_tracked_answer_and_memory_contract(api):
     api.cookies.clear()
+    api.get("/me", headers={"X-GRC-Page": "1"})   # a new browser opening the page
     r = api.post("/practice-rounds", json={"resume_text": "Built reliable Python APIs.",
                                          "job_description": "Backend engineer for distributed systems."})
     assert r.status_code == 200, r.text

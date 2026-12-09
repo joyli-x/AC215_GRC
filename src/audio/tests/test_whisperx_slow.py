@@ -19,11 +19,10 @@ CLIPS = sorted(RECORDINGS.glob("*.webm")) if RECORDINGS and RECORDINGS.exists() 
 
 
 @pytest.mark.parametrize("clip", CLIPS, ids=[c.stem for c in CLIPS])
-def test_real_clip_produces_words_and_valid_json(clip, tmp_path, monkeypatch):
+def test_real_clip_produces_words_and_valid_json(clip):
     from app import pipeline
     from app.stages import s6_assemble
 
-    monkeypatch.setattr(pipeline, "SESSIONS_DIR", tmp_path)
     data = pipeline.run_pipeline(clip.stem, str(clip))
     s6_assemble.validate(data)
     assert data["words"], "WhisperX returned no words"

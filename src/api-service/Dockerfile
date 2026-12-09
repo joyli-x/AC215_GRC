@@ -1,4 +1,4 @@
-# Front desk: serves static/index.html and calls audio, visual and interview-rag.
+# Front desk API: called by the frontend page (nginx, /api), calls audio, visual and interview-rag.
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
@@ -21,4 +21,6 @@ RUN uv sync --frozen --no-dev
 COPY --chown=app:app . ./
 
 ENV SESSIONS_DIR=/sessions
-CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT}"]
+# --forwarded-allow-ips: trust X-Forwarded-Proto from the Cloud Run front end (and nginx), so the
+# identity cookie is Secure on https. Only those proxies can reach this port.
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips '*'"]

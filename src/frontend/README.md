@@ -1,7 +1,9 @@
 # frontend
 
 The InterviewLens page: plain HTML, CSS and JavaScript served by nginx on http://localhost:3000.
-nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever calls `/api/...`.
+nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever calls `/api/...`. The page's own
+files are served with `Cache-Control: no-cache`: their URLs carry no version, so the browser checks each one on every
+load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older cached `logic.js` or `index.html`.
 
 | File | What it is |
 |---|---|
@@ -15,7 +17,7 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
 | `lighting.js` | live lighting: a port of `src/visual/scripts/video_quality.py` (`frame_metrics`), same thresholds, plus the smoothing for the chip, pure |
 | `live-gaze.js` | runs MediaPipe Face Landmarker on the camera preview and feeds `gaze.js` and `lighting.js`; the only file that touches the camera frames |
 | `logo.svg` | the logo |
-| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner) |
+| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, and an optional fake camera and recorder) |
 | `tests/fixtures/` | frames with values computed by the Python code, and the scripts that make them (`make_gaze_fixture.py`, `make_lighting_fixture.py`), so the JavaScript ports are checked against Python |
 
 ## Screens and the API calls behind them
@@ -31,14 +33,58 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   next question. After all four, `POST /practice-rounds/{id}/followup` returns a related question for the weakest
   area; it opens on the Follow-up page with its goal (`content.scores.<dim>`), and the result shows
   `practice.comparison`. `practice.memory_updated: false` shows a "didn't count toward your round" notice. The active
-  round id and answered questions are kept in localStorage `grc_round` and restored with `GET /practice-rounds/{id}`.
-  A saved résumé/JD pre-fills the card. If rounds are unavailable (RAG down, or mock mode, where the endpoint
-  returns 502), the page falls back to untracked `POST /questions` and says so. `GET /companies` fills the company list.
-- **Record**: the chosen question, then record in the browser (MediaRecorder,
-  webcam + mic, stops at 3 min) or upload a file, and `POST /analyze` with `client_id` (the random browser id
-  `grc_client_id` from localStorage) so the answer is saved to this browser's history. A retry also sends
-  `parent_session_id`. "Hide video" covers the live preview while the camera keeps recording (remembered in
-  localStorage `grc_hide_video`). If the upload fails, the recording is kept and a "Try the upload again" button appears.
+  round id and answered questions are kept in localStorage `grc_round` (merged, not overwritten, when two tabs
+  answer the same round) and restored with `GET /practice-rounds/{id}`. After a round starts the page re-reads
+  `GET /learner/memory` (204 = no memory), so Settings is current. A saved résumé/JD pre-fills the card; each is
+  checked against the server's 18,000-character limit before sending. If rounds are unavailable (RAG down, or mock
+  mode, where the endpoint returns 502), the question service has no unused question left (a 4xx with
+  `detail: {message, rag}`) or the request had no cookie (403), the page falls back to untracked `POST /questions`
+  and says why, with the server's own message when it gave one (`roundFallbackNote`); api-service's own 422s (bad
+  inputs) are shown instead. With cookies off no round is started at all (the button reads "Find questions", Home
+  says rounds need cookies, and the résumé and JD go only to the untracked `POST /questions`, which keeps nothing).
+  If a round answer comes back 401/404 and `GET /practice-rounds/{id}` confirms the round is
+  gone, the page drops the round and returns Home, keeping the recording; "Get my follow-up question" answered
+  401/404 drops it too and says the round is gone (another tab may have deleted the memory). Dropping a round (that, or "Delete practice
+  memory") also drops a question picked from it: the Record page then shows "No question", as Skip does, and the
+  next answer is sent without one. `GET /companies` fills the company list.
+- **Record**: the chosen question, then record in the browser (MediaRecorder, webcam + mic, capped at
+  1.2 Mbit/s video + 96 kbit/s audio, stops at 3 min, so an answer stays under 30 MB) or upload a file. Sending
+  it (`runAnalysis` in `app.js`, `uploadStep` in `logic.js`): `POST /uploads` `{filename, content_type, size}`,
+  then a `PUT` of the file to the signed `url` with exactly its `headers` (the progress bar tracks it), then
+  `POST /analyze` with `upload_id` instead of `video`. Cloud Run refuses request bodies over 32 MiB, hence the
+  direct upload. `/uploads` 404 (local compose, no bucket) sends the file to `/analyze` as multipart, as before;
+  if `/uploads` or the PUT fails, a file of 30 MiB or less falls back to multipart, a larger one gets an error:
+  "check your connection" only when nothing came back, otherwise the server's own reason (e.g. a 429 or 503
+  detail, `uploadErrorText`), with "Try the upload again" (which re-runs the whole sequence) when that can help.
+  If `/analyze` answers 422 "upload wasn't found" and the file is 30 MiB or less, it is sent once more as
+  multipart (`uploadLost`); a larger one gets "Try the upload again" (`analysisFailure`). With cookies off (`navigator.cookieEnabled === false`) `/analyze` can't find a direct
+  upload, so a file of 30 MiB or less skips `/uploads` and goes as multipart, and a larger one is refused with a
+  message that big videos need cookies (`uploadRoute`). **Length**: every hop times out after 900 s; measured on
+  Cloud Run, analysis takes about half to two thirds of the video's length (docs/evidence/ms3), so the limit is
+  10 minutes. A chosen file's duration is read first with a detached `<video>`; over 10 minutes it is refused with
+  its length and the limit before uploading (`MAX_VIDEO_S`, `videoTooLong`). When the browser can't read it (gives
+  up after 5 s or on error) the file is sent, the speech and face services measure it, and over 10 minutes
+  `/analyze` answers 422 with a message that is shown as is, without "Try the upload again" (`analysisFailure`).
+  A 502 says both speech and face analysis failed only when it carries api-service's own string `detail`; any other
+  502 (nginx's HTML page when api-service is unreachable) says the analysis server couldn't be reached.
+  In-page recording stops itself at 3 minutes and says so
+  (`recordingStoppedText`). The answer is saved to this browser's history
+  (the cookie, see below). A retry also sends `parent_session_id`; a round answer sends `practice_id` and an
+  `attempt_id` that changes with the question. The Advanced Session ID is sent for the Record page's answer only
+  and cleared after it is used; it is not sent with a practice-round answer (the round gives the answer its own ID),
+  where a note next to the field says so and it stays for the next other answer. It is refused before anything is
+  uploaded (`sessionIdProblem`; api-service would refuse it only after the whole video) with cookies off (Advanced
+  says it needs cookies; the server's 403) and when it has the form of a round answer's own ID, `p` + 24 hex + `_`
+  + attempt (the server's 422). A 409 "That upload was
+  already analyzed." is shown as is, without "Try the upload again" (`uploadAlreadyAnalyzed`). The main menu waits
+  while recording or analyzing, until the result or the error is on screen (a click before that would drop the
+  exercise or drill the answer belongs to). Analyze waits during think time (disabled until it is cancelled or the
+  recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
+  recording runs is refused. The camera turns off when the analysis starts, and Results' "Review your video" plays
+  the file that was analyzed. "Hide video" covers the live
+  preview while the camera keeps recording (remembered in localStorage `grc_hide_video`). If the upload fails, the
+  recording is kept and a "Try the upload again" button appears. Recording needs https or localhost; on plain
+  http the page says so.
   **Think time**: "Start recording" first shows the question with time to think ("I'm ready" skips it, Cancel or
   Esc goes back), then a 3-2-1, then the recorder starts (`prepPhase` in `logic.js`). The "Think time" choice
   (None, 15 s, 30 s, 1 min, 2 min; default 30 s) is kept for every question (localStorage `grc_think`); None still
@@ -50,21 +96,37 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   dashed after 1 s with no face. About once a second a 480-px-wide copy of the frame goes to `lighting.js`; a
   problem is shown only when it appears in at least half of the last 4 checks (and at least 3 were judged), most
   important first: too bright, backlit, too dark, light from one side. Everything runs in the browser and nothing
-  is uploaded. If the model can't load (offline, old browser, blocked CDN) the hint says so and recording works as
-  before.
-  The Calibrate button opens a popup (also opened by Re-calibrate in Settings): `POST /sessions/{id}/consent`,
-  then `/calibration`; after consent the popup shows the `withdraw_code` and Settings keeps it.
+  is uploaded. If the model can't load (offline, old browser, blocked CDN) the hint says so (it needs an internet
+  connection) and recording works as before. If it loaded but 20 frames in a row fail (no WebGL, a lost GPU), the
+  hints stop with their own notice that doesn't blame the connection (`live-gaze.js` sends `reason: "load"` or
+  `"frames"`, `liveHintsOffText`). If that happens during a recording the notice stays when the recording stops:
+  no "Live estimate", which would cover only the part before (`recordingShare`).
+  The Calibrate button opens a popup (also opened by Re-calibrate in Settings): a new `cal…` session id of its
+  own (never the Session ID field, and never reused by an answer), `POST /sessions/{id}/consent`
+  `{training_consent, consent_version}`, then `/calibration`; after consent the popup shows the `withdraw_code` and
+  Settings keeps it. Every code is kept in localStorage `grc_withdraw_codes` (a JSON array, oldest first, each once;
+  `addWithdrawCode`); the one code older pages kept in `grc_withdraw_code` is copied into it on load and left in
+  place (`withdrawCodesFrom`). Settings shows the newest. Cancel stops the task at once. With cookies off the popup
+  says the calibration needs cookies and Start refuses before the task (consent and the clip would reach the server
+  as two different browsers); a 403 from either call is shown with the server's message.
 - **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and
   eye contact (in parallel on the server), grading (skipped when there is no question). The server answers once,
-  so the server steps are estimates that never reach 100% before the answer arrives.
-- **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended" from `POST /sessions/{id}/followups`
-  (items `{kind, area, instruction, goal: {metric, op, target}, baseline}`; a list, `{followups: [...]}` or a
-  single item are all accepted). `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
+  so the server steps are estimates that never reach 100% before the answer arrives. Cancel stops the upload;
+  once the video is uploaded the server still finishes and saves the analysis. After a round answer refused with
+  401/404, Cancel also stops the check whether the round still exists, and the error is shown.
+- **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended":
+  the page's own picks (`localFollowups` in `logic.js`; api-service has no follow-ups endpoint), items
+  `{kind, area, instruction, goal: {metric, op, target}, baseline}` (content: rubric's weakest dimension;
+  delivery: fillers, length, pace, long pauses; eye contact: only look-aways of 6 s or more);
+  `#re-exercises[data-source]` is `local`. `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
   `duration_s`, `speaking_rate_wpm`, `long_pause_count`, `gaze_on_camera`, `score_mean`) or a rubric dimension
   (`specificity`, `scores.specificity`, or `score` with `area`); `op` is `<`, `<=`, `>`, `>=`, `==` (or
-  `lt`/`le`/`gt`/`ge`/`eq`) or `between` with `[low, high]`. If the endpoint fails or returns nothing, the page
-  picks its own (content: rubric's weakest dimension; delivery: fillers, length, pace, long pauses; eye
-  contact: only look-aways of 6 s or more); `#re-exercises[data-source]` says which (`api` or `local`).
+  `lt`/`le`/`gt`/`ge`/`eq`) or `between` with `[low, high]`. With nothing to suggest, it says "nothing stands
+  out" only when speech and face were both measured; otherwise it says what wasn't. When the speech or eye-contact
+  service failed (named in the result's `unavailable`) it says that feedback was unavailable and to try again
+  later, instead of blaming the microphone or the framing (`noExercisesText`). When content grading failed (`rag`)
+  it never says "nothing to fix": only delivery was checked, try again later for content feedback. A saved grade
+  shown without its full result (`storage`) says the answer was graded earlier.
   Starting an exercise opens the **Follow-up** page: the goal across the top, question and recorder on the left,
   tips and "last time" on the right. "Answer a different question" keeps the exercise and lets you write a
   question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's
@@ -90,7 +152,8 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   hazy, face not visible, short video) is listed with the share of the video's windows it affected and what to
   change (`qualityTips` in `logic.js`).
   States: "Eye-contact feedback unavailable for this answer" (visual down), "We couldn't see your face"
-  (no visible windows, never "0%"), "We didn't hear an answer", grading unavailable, not saved to history.
+  (no visible windows, never "0%"), "We didn't hear an answer", grading unavailable, not saved to history (history
+  storage down, or `history.reason: "no_cookie"`: the request had no cookie, so nothing was kept; `historyNote`).
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
   (past answers; Open → `GET /sessions/{id}`). Empty and "history unavailable" states.
 - **Drills** (nav): single-skill drills in three tracks (STAR structure, Delivery, Presence). Each has a weak vs
@@ -104,7 +167,14 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   prompt as the question, so the answer is graded and saved to history like any other (not as a retry). The
   result shows the goal check; met/tried per drill is kept in localStorage `grc_drills`. Results' exercise
   cards link to the matching drill, and the syllabus marks drills suggested by your latest answer.
-- **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`), `DELETE /sessions`, `POST /consent/withdraw` with `client_id` or a pasted `withdraw_code`.
+- **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`, re-read whenever Settings opens;
+  deleting it keeps the history; "Nothing saved" and no Delete button only when the read answered 204: when it
+  fails, Settings says it couldn't check and keeps Delete, and a Delete answered 404 says there was nothing), `DELETE /sessions` (saved answers and their stored results; the reply's
+  `not_deleted` counts answers that couldn't be deleted now, and the page says how many and to press the button
+  again, never "nothing to delete", `forgetText`), `POST
+  /consent/withdraw` (the button sends `{}` for this browser's cookie, then `{withdraw_code}` once per code in
+  `grc_withdraw_codes`, and reports the total; a refusal such as a 429 is shown with the server's message), or a
+  pasted `{withdraw_code}`, and the browser id from `GET /me`.
 
 Look: one colour per skill (content, speech, eye contact) used in Results, Drills and Progress; dark mode follows
 the system and the toggle in the top bar overrides it (localStorage `grc_theme`).
@@ -112,7 +182,21 @@ the system and the toggle in the top bar overrides it (localStorage `grc_theme`)
 Back buttons: Record → Home, Follow-up → Results (or Drills), Drills → the page you came from, Results → Home (or Progress when opened from there),
 Progress and Settings → the page you came from.
 
-History calls send the browser id in the `X-Client-ID` header.
+Identity: api-service's HttpOnly cookie `grc_learner` is the only browser identity (history, practice memory,
+rounds, consent and withdrawal). Same-origin requests send it on their own; the page sends no `X-Client-ID` or
+`client_id`, and removes the old localStorage `grc_client_id` on load. Every API call (fetch and XHR to `/api`, never
+the PUT to storage) sends `X-GRC-Page: 1`: api-service gives a new cookie only to a `GET /me` with it, which a link or
+form from another site can't send. On start the page calls `GET /me` first, and
+every later API call waits until it has answered (or failed), the user's own included (starting a round, the
+calibration, Analyze, Settings' own `GET /me`), so a first visit gets one cookie before any other call.
+api-service keeps nothing for a request without its cookie: `/analyze` still answers, with `history: {saved: false, reason: "no_cookie"}` (Results says so), and practice rounds,
+`PUT /learner/memory`, consent and calibration answer 403 with a message the page shows. With cookies off
+(`navigator.cookieEnabled === false`) Home, Settings, Progress and Advanced say what needs cookies (history, practice
+rounds and memory, calibration, videos over 30 MB, a Session ID), and the page doesn't start a round or a calibration
+or send a Session ID.
+
+Health pill: `GET /health` once a minute while the tab is visible; a service reported `starting` (waking from
+zero) shows as "starting", not "down".
 
 ## Run it
 

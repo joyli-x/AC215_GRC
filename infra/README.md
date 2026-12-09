@@ -10,13 +10,15 @@ Each service owner keeps their own deploy script next to their service and follo
 | GCP project | `ac215-peter` (education billing, $50 credit; budget alert at $40) |
 | Region | `us-central1` (Gemini stays at location `global`) |
 | Artifact Registry | `us-central1-docker.pkg.dev/ac215-peter/grc/<service>:<git-sha>` |
-| Sessions bucket | `gs://ac215-grc-sessions/sessions/<session_id>/raw.<ext>`; results next to it (`result.json`, audio and visual outputs) |
+| Sessions bucket | `gs://ac215-grc-sessions/sessions/<session_id>/` holds `result.json`, `owner.json` and outputs; the video (`raw-<id>.<ext>`) is deleted after analysis. Direct uploads wait in `uploads/` (deleted by `/analyze`, or by a 1-day lifecycle rule; each is analyzed once, marked by `<upload>.taken`). A second lifecycle rule deletes any video left under `sessions/` after a day. `consents/<user_hash>/<session_id>` indexes consent records for withdrawal. CORS allows PUT from both frontend URLs (`infra/set_upload_cors.sh`, run by `gcp_setup.sh` and after every `deploy_frontend.sh`). Soft delete is off for this bucket and the learners bucket: deleted user data is gone, not kept 7 days. |
+| Learners bucket | `gs://ac215-grc-learners/learners/<key>/memory.json`: practice memory (résumé, job description, rounds); only api-service can read it |
+| History database | Cloud SQL Postgres `grc-pg` (db `grc`, table `practice_sessions`); its URL is the secret `database-url`, attached with `--add-cloudsql-instances` |
 | ML bucket | `gs://ac215-grc-ml/` — `data/` (training tables), `models/<name>/<version>/`, `pipelines/` (pipeline root), `question-bank/<version>/` |
 | Cloud Run services | `api-service` (public), `audio`, `visual`, `interview-rag` (private: only api-service may call them). Note the audio **service** is `audio`; its service **account** is `audio-service@` (account ids need 6+ characters). |
 | Service accounts | `api-service@`, `audio-service@` (ids need 6+ chars), `visual@`, `interview-rag@`, plus `training@` (Vertex AI custom jobs) and `pipeline@` (Vertex AI Pipelines), all `…@ac215-peter.iam.gserviceaccount.com` |
-| Secrets | `wandb-api-key` (training), `gaze-user-hash-salt` (api-service, see `docs/gaze_training_data.md`; created with a random value by `gcp_setup.sh`) |
+| Secrets | `wandb-api-key` (training), `gaze-user-hash-salt` (api-service, see `docs/gaze_training_data.md`; created with a random value by `gcp_setup.sh`), `database-url` (api-service; created with the Cloud SQL user by `gcp_setup.sh`) |
 | W&B | team (entity) `benzyl` (Yide's academic org; the plan allows one team), projects `grc-audio` (audio experiments) and `grc-training` (training, gaze pipeline) → `wandb.init(entity="benzyl", project="grc-training")`; API key in Secret Manager `wandb-api-key` |
-| Access | api-service is public (anyone with the URL); the other three accept only identity tokens from api-service |
+| Access | `frontend` and `api-service` are public (anyone with the URL); the other three accept only identity tokens from api-service |
 
 Service-account roles (see the script for the exact bindings): api-service reads/writes the sessions
 bucket and may invoke Cloud Run services; audio and visual read/write the sessions bucket; interview-rag
@@ -31,17 +33,23 @@ GRANT_TEAM=1 bash infra/gcp_setup.sh    # also gives the teammates listed in the
 printf '%s' "$WANDB_API_KEY" | gcloud secrets versions add wandb-api-key --data-file=-   # W&B key, once
 ```
 
-The script is idempotent: re-run it after adding a teammate or a bucket.
+The script is idempotent: re-run it after adding a teammate or a bucket. Re-running also repairs a run
+that stopped halfway: a `database-url` secret with no enabled version gets a new password (set on the
+`grc` user) and a version. The database password and the owner's access token never appear on a
+command line.
 
-## Deploy api-service (and the web page)
+## Deploy api-service and the frontend
 
 ```bash
 bash infra/deploy_api_service.sh             # builds with Cloud Build, deploys, prints the URL and /health
 MOCK=1 bash infra/deploy_api_service.sh      # demo mode: no other service needed
+bash infra/deploy_frontend.sh                # the page (nginx), which proxies /api to api-service
 ```
 
-Redeploy = run it again (the image tag is the git commit). The other services' URLs are read from
-Cloud Run by name (`audio`, `visual`, `interview-rag`); pass `AUDIO_URL=…` etc. to override.
+Redeploy = run it again (the image tag is the git commit, with `-dirty` when the service folder has
+uncommitted changes). The other services' URLs are read from Cloud Run by name (`audio`, `visual`,
+`interview-rag`); pass `AUDIO_URL=…` etc. to override. Pushes to `main` can deploy both automatically
+once the one-time setup in [`docs/CD.md`](../docs/CD.md) is done.
 
 ## How a service becomes private, and how api-service calls it
 

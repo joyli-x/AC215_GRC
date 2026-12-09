@@ -1,6 +1,11 @@
 # MS3 discussion guide: platform (api-service, cloud setup, integration)
 
 Owner: Yide. For the whole team, so anyone can answer the TF's questions about this part.
+
+> **Written for MS3; since then:** api-service no longer serves a page (`GET /` returns JSON). The app is the
+> frontend service, https://frontend-ffhi3dlfja-uc.a.run.app, which forwards `/api` to api-service; the
+> api-service URL below is the API only. Users are identified by one HttpOnly cookie (`grc_learner`), not a
+> `client_id`. Current design: [DESIGN.md](DESIGN.md).
 Code: `src/api-service/`, `infra/`, `docs/gaze_training_data.md` (the api-service and frontend parts).
 
 ## What this part is

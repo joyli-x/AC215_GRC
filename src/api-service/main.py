@@ -12,15 +12,26 @@ Settings (environment variables):
   MOCK=1                           answer from static/sample.json without calling any service
   GAZE_USER_HASH_SALT              secret salt for the pseudonymous user id in consent.json
                                    (Secret Manager on Cloud Run; a fixed dev value in compose)
-  DATABASE_URL                     saved sessions (Postgres in compose); unset = SQLite in SESSIONS_DIR
+  DATABASE_URL                     saved sessions (Postgres: compose, and Cloud SQL on Cloud Run);
+                                   unset = SQLite in SESSIONS_DIR (tests, bare uvicorn)
+  LEARNERS_BUCKET                  practice memory (résumé, JD, rounds); defaults to SESSIONS_BUCKET
 
-Saved sessions and progress (sessions_db.py): /analyze with a client_id saves one row per
-answer; GET /sessions, GET /sessions/{id}, GET /progress, DELETE /sessions read it back.
+Who is who (identity.py): one HttpOnly cookie per browser, set by this service. Saved answers,
+progress, practice memory, consent and session-folder ownership all key off it.
+
+Saved sessions and progress (sessions_db.py): every /analyze saves one row per answer;
+GET /sessions, GET /sessions/{id}, GET /progress, DELETE /sessions read it back.
+
+Large videos (Cloud Run refuses request bodies over 32 MiB): POST /uploads returns a signed URL,
+the page PUTs the video straight into the sessions bucket, then POST /analyze names the upload_id.
+Videos are deleted once audio and visual have read them; result.json stays for the history.
 
 Consented gaze training data (docs/gaze_training_data.md): POST /sessions/{id}/consent,
 POST /sessions/{id}/calibration and POST /consent/withdraw.
 """
 import asyncio
+import base64
+import collections
 import contextvars
 import hashlib
 import hmac
@@ -29,33 +40,54 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
-from google.api_core.exceptions import GoogleAPICallError
+from fastapi.responses import JSONResponse
+from google.api_core.exceptions import GoogleAPICallError, NotFound, PreconditionFailed
 
+import identity
 import practice
 import sessions_db
 
-AUDIO_URL = os.environ.get("AUDIO_URL", "http://localhost:8001")
-VISUAL_URL = os.environ.get("VISUAL_URL", "http://localhost:8002")
+AUDIO_URL = os.environ.get("AUDIO_URL", "http://localhost:8002")    # the ports the service READMEs use
+VISUAL_URL = os.environ.get("VISUAL_URL", "http://localhost:8003")
 RAG_URL = os.environ.get("RAG_URL", "http://localhost:8090")
 SESSIONS_DIR = Path(os.environ.get("SESSIONS_DIR", "sessions"))
 SESSIONS_BUCKET = os.environ.get("SESSIONS_BUCKET", "")
+LEARNERS_BUCKET = os.environ.get("LEARNERS_BUCKET", "")
 MOCK = os.environ.get("MOCK", "") == "1"
-GAZE_USER_HASH_SALT = os.environ.get("GAZE_USER_HASH_SALT", "dev-salt-not-for-production")
+DEV_SALT = "dev-salt-not-for-production"
+GAZE_USER_HASH_SALT = os.environ.get("GAZE_USER_HASH_SALT", DEV_SALT)
+if os.environ.get("K_SERVICE") and GAZE_USER_HASH_SALT == DEV_SALT:
+    # On Cloud Run the pseudonyms must not be computable from a public constant.
+    raise RuntimeError("GAZE_USER_HASH_SALT is not set (Secret Manager: gaze-user-hash-salt)")
 GAZE_TARGETS = {"camera", "screen_script", "desk_note", "top_left", "top_right", "bottom_left", "bottom_right"}
 CONSENT_SCHEMA = 1
 STATIC_DIR = Path(__file__).parent / "static"
 # Audio and visual on CPU take about 1-2x the clip length, so allow long calls.
 TIMEOUT = httpx.Timeout(900, connect=5)
-SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# Always used with fullmatch. No leading "_": locally SESSIONS_DIR/_learners holds every browser's
+# practice memory, so a session id must never name it.
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
+UPLOAD_ID = re.compile(r"[a-f0-9]{32}\.(mp4|mov|webm|mkv|avi)")
+UPLOAD_MAX_BYTES = 500 * 1024 * 1024
+UPLOAD_SIZE_RANGE = f"1,{UPLOAD_MAX_BYTES}"
+UPLOAD_TTL_S = 1800
+# Files a session folder keeps after "Delete my history": consented training data has its own withdrawal.
+TRAINING_FILES = {"consent.json", "gaze_task.json", "calibration_evaluate.parquet"}
+# Requests that cost model time (Gemini, Whisper, MediaPipe), per browser and per instance.
+RATE_WINDOW_S = 600
+RATE_PER_BROWSER = int(os.environ.get("RATE_PER_BROWSER", "60"))
+RATE_PER_INSTANCE = int(os.environ.get("RATE_PER_INSTANCE", "400"))
+HEALTH_TTL_S = 120          # how long an all-"ok" probe is reused
+HEALTH_RETRY_S = 15         # a "down" or "starting" answer is re-checked sooner, so a recovered service shows up fast
 
 app = FastAPI(title="api-service", description=__doc__)
 REQUEST_ID = contextvars.ContextVar("request_id", default="")
@@ -86,19 +118,71 @@ async def request_trace(request: Request, call_next):
         response.headers["X-Request-ID"] = rid
         return response
     finally:
-        print(json.dumps({"severity": "INFO" if status < 400 else "ERROR", "service": "api-service",
+        # A refused request (4xx) is the caller's problem, not an outage: WARNING keeps ERROR alerts meaningful.
+        severity = "INFO" if status < 400 else "WARNING" if status < 500 else "ERROR"
+        print(json.dumps({"severity": severity, "service": "api-service",
             "stage": "request", "request_id": rid, "endpoint": request.url.path,
             "duration_ms": round((time.monotonic() - started) * 1000),
             "status": "ok" if status < 400 else "error", "http_status": status}), flush=True)
         REQUEST_ID.reset(token)
 
 
+identity.install(app)
+
+
+def current_user(request: Request) -> str:
+    """The pseudonym of this request's browser (cookie identity.COOKIE)."""
+    return user_hash(identity.token(request))
+
+
+# ---- rate limit: requests that spend model time ----
+
+_hits: dict[str, collections.deque] = {}
+
+
+def rate_limit(request: Request, kind: str = "model", per_browser: int | None = None,
+               per_instance: int | None = None, who: str | None = None):
+    """429 once a browser (or this instance overall) has made too many requests of one kind in
+    RATE_WINDOW_S. The page is public, so this caps what one tab or one script can spend. Kinds have
+    separate budgets: answering 60 questions must not stop anyone from withdrawing consent."""
+    now = time.monotonic()
+    # A request that sent no cookie gets a brand-new identity every time, so its own bucket would never
+    # fill: all of them share one, and a cookieless script can't use up the whole instance alone.
+    if who is None:
+        who = "new-browser" if getattr(request.state, "browser_fresh", True) else current_user(request)
+    limits = ((f"{kind}:{who}", per_browser or RATE_PER_BROWSER), (f"{kind}:*", per_instance or RATE_PER_INSTANCE))
+    if len(_hits) > 10000:                                   # forget idle browsers, before any 429 too
+        for key in [k for k, q in _hits.items() if not k.endswith(":*") and (not q or now - q[-1] > RATE_WINDOW_S)]:
+            del _hits[key]
+    for key, limit in limits:
+        q = _hits.get(key)                                   # a refused request adds no key
+        while q and now - q[0] > RATE_WINDOW_S:
+            q.popleft()
+        if q is not None and len(q) >= limit:
+            raise HTTPException(429, "Too many requests from this browser right now. Wait a few minutes and try again.")
+    for key, _ in limits:
+        _hits.setdefault(key, collections.deque()).append(now)
+
+
 # ---- storage: local folder (compose) or the sessions bucket (Cloud Run) ----
 
-def _bucket():
-    from google.cloud import storage  # imported here so local runs and tests need no GCP library
+_client_lock = threading.Lock()
+_client = None
 
-    return storage.Client().bucket(SESSIONS_BUCKET)
+
+def storage_client():
+    """One storage client per process. Building one asks the metadata server for credentials and the
+    project (blocking HTTP), so it isn't done again on every call, or on the event loop each time."""
+    global _client
+    with _client_lock:
+        if _client is None:
+            from google.cloud import storage  # imported here so local runs and tests need no GCP library
+            _client = storage.Client()
+        return _client
+
+
+def _bucket():
+    return storage_client().bucket(SESSIONS_BUCKET)
 
 
 def bucket_write(name: str, data: bytes):
@@ -116,8 +200,24 @@ def bucket_delete(name: str):
         blob.delete()
 
 
-def bucket_list(prefix: str) -> list[str]:
-    return [b.name for b in _bucket().list_blobs(prefix=prefix)]
+def bucket_list(prefix: str, match_glob: str | None = None) -> list[str]:
+    return [b.name for b in _bucket().list_blobs(prefix=prefix, match_glob=match_glob)]
+
+
+def bucket_create(name: str, data: bytes) -> bool:
+    """Write only if the object doesn't exist yet (generation 0); False if someone else's does. The client
+    retries a lost response, and the retry of a write that went through fails its own precondition: an
+    object holding exactly our bytes is ours (callers that must tell two writers apart put a nonce in it)."""
+    try:
+        _bucket().blob(name).upload_from_string(data, if_generation_match=0)
+        return True
+    except PreconditionFailed:
+        return bucket_read(name) == data
+
+
+def bucket_upload(name: str, fileobj):
+    """Stream a file object into the bucket (no full copy in memory)."""
+    _bucket().blob(name).upload_from_file(fileobj, rewind=True)
 
 
 # The same four operations on a session's folder, whichever storage is configured.
@@ -154,22 +254,101 @@ def store_sessions_with(name: str) -> list[str]:
     """Session ids whose folder holds `name` (e.g. consent.json)."""
     if SESSIONS_BUCKET:
         suffix = "/" + name
-        return sorted(k.split("/")[1] for k in bucket_list("sessions/") if k.endswith(suffix) and k.count("/") == 2)
+        # The glob is applied by GCS, so this doesn't page through every video and result in the bucket.
+        keys = bucket_list("sessions/", match_glob=f"sessions/*/{name}")
+        return sorted(k.split("/")[1] for k in keys if k.endswith(suffix) and k.count("/") == 2)
     if not SESSIONS_DIR.exists():
         return []
     return sorted(p.name for p in SESSIONS_DIR.iterdir() if (p / name).exists())
 
 
+def store_files(session_id: str) -> list[str]:
+    """Every file in the session's folder, relative to it (e.g. "result.json", "out/frames.parquet")."""
+    if SESSIONS_BUCKET:
+        prefix = f"sessions/{session_id}/"
+        return [k[len(prefix):] for k in bucket_list(prefix)]
+    folder = SESSIONS_DIR / session_id
+    if not folder.is_dir():
+        return []
+    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
+
+
+def store_create_json(session_id: str, name: str, obj: dict) -> bool:
+    """Write the file only if it doesn't exist yet; False if someone else already wrote it."""
+    data = json.dumps(obj, indent=1).encode()
+    if SESSIONS_BUCKET:
+        return bucket_create(f"sessions/{session_id}/{name}", data)
+    folder = SESSIONS_DIR / session_id
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        with (folder / name).open("xb") as f:
+            f.write(data)
+        return True
+    except FileExistsError:
+        return False
+
+
+def session_owner(session_id: str) -> str | None:
+    """The user_hash that owns a session folder, "?" for an older folder with data but no owner
+    on record, or None if the id is unused."""
+    owner = store_read_json(session_id, "owner.json")
+    if owner:
+        return owner.get("user_hash") or "?"
+    consent = store_read_json(session_id, "consent.json")     # folders from before owner.json
+    if consent and consent.get("user_hash"):
+        return consent["user_hash"]
+    return "?" if store_files(session_id) else None
+
+
+def claim_session(session_id: str, user: str):
+    """The first browser to use a session id owns it; anyone else gets 409. A session id typed into
+    the page (or reused by a script) can't overwrite, read or re-consent someone else's answer."""
+    owner = session_owner(session_id)
+    if owner is None:
+        if store_create_json(session_id, "owner.json", {"user_hash": user}):
+            return
+        owner = session_owner(session_id)                    # lost a race: whoever won owns it
+    if owner != user:
+        # The page adds where to change it ("Clear the Session ID under Advanced").
+        raise HTTPException(409, "That session ID is already used by another browser.")
+
+
+def delete_session_files(session_id: str):
+    """Delete an answer's stored files. Consented training data stays (it has its own withdrawal),
+    and so does owner.json while any of it does."""
+    names = store_files(session_id)
+    keep = {n for n in names if n in TRAINING_FILES}
+    for name in names:
+        if name in keep or (keep and name == "owner.json"):
+            continue
+        store_delete(session_id, name)
+    if not SESSIONS_BUCKET and not keep:
+        shutil.rmtree(SESSIONS_DIR / session_id, ignore_errors=True)
+
+
+def delete_media(uri: str):
+    """Delete an uploaded video once audio and visual have read it: the page tells users videos
+    aren't kept (index.html), and nothing downstream needs them afterwards."""
+    try:
+        if uri.startswith("gs://"):
+            bucket_delete(uri.split("/", 3)[3])
+        else:
+            Path(uri).unlink(missing_ok=True)
+    except Exception as exc:  # never fail an answer because cleanup failed; the log shows it
+        print(json.dumps({"severity": "WARNING", "service": "api-service", "stage": "delete_media",
+                          "error": type(exc).__name__}), flush=True)
+
+
 def save_upload(session_id: str, ext: str, fileobj) -> str:
     """Store the video and return the address audio and visual should read it from."""
     if SESSIONS_BUCKET:
-        name = f"sessions/{session_id}/raw{ext}"
-        bucket_write(name, fileobj.read())
+        name = f"sessions/{session_id}/raw-{uuid.uuid4().hex[:8]}{ext}"
+        bucket_upload(name, fileobj)
         return f"gs://{SESSIONS_BUCKET}/{name}"
-    # Named after the session: visual uses the file name as its output folder.
+    # A name of its own per request, as in the bucket: two runs for one session never share a file.
     session_dir = SESSIONS_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
-    media_path = session_dir / f"{session_id}{ext}"
+    media_path = session_dir / f"raw-{uuid.uuid4().hex[:8]}{ext}"
     with media_path.open("wb") as f:
         shutil.copyfileobj(fileobj, f)
     return str(media_path)
@@ -180,7 +359,92 @@ def save_result(session_id: str, result: dict):
     if SESSIONS_BUCKET:
         bucket_write(f"sessions/{session_id}/result.json", text.encode())
     else:
+        (SESSIONS_DIR / session_id).mkdir(parents=True, exist_ok=True)
         (SESSIONS_DIR / session_id / "result.json").write_text(text)
+
+
+# ---- direct uploads: browser -> signed URL -> uploads/<user>/<upload_id>, then /analyze ----
+
+_signing_creds = None
+
+
+def staged_key(user: str, upload_id: str) -> str:
+    """Where a browser's direct upload waits. The folder comes from the caller's own identity, so a
+    browser can only ever analyze its own uploads."""
+    return f"uploads/{user[:32]}/{upload_id}"
+
+
+def signed_put_url(key: str, content_type: str) -> str:
+    """A V4 signed URL for one PUT. On Cloud Run the runtime service account has no private key,
+    so the signature comes from the IAM signBlob API (roles/iam.serviceAccountTokenCreator on itself)."""
+    global _signing_creds
+    import google.auth
+    import google.auth.transport.requests
+
+    if _signing_creds is None:
+        _signing_creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    if not _signing_creds.valid:
+        _signing_creds.refresh(google.auth.transport.requests.Request())
+    extra = {}
+    if not hasattr(_signing_creds, "sign_bytes"):           # no key file: sign through IAM
+        extra = {"service_account_email": _signing_creds.service_account_email,
+                 "access_token": _signing_creds.token}
+    # The size range is part of the signature, so GCS itself refuses a bigger body (the page sends
+    # exactly the headers POST /uploads returns).
+    return _bucket().blob(key).generate_signed_url(version="v4", method="PUT", content_type=content_type,
+                                                    headers={"x-goog-content-length-range": UPLOAD_SIZE_RANGE},
+                                                    expiration=timedelta(seconds=UPLOAD_TTL_S), **extra)
+
+
+def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str, str, int]:
+    """Move a finished direct upload into the session folder. Returns (gs:// URI, md5, size)."""
+    blob = _bucket().blob(staged_key(user, upload_id))
+    try:
+        blob.reload()
+    except NotFound:
+        raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    if not blob.size:
+        raise HTTPException(422, "That upload is empty. Upload the video again.")
+    if blob.size > UPLOAD_MAX_BYTES:
+        blob.delete()
+        raise HTTPException(413, "That video is larger than 500 MB.")
+    # Each upload_id is analyzed once. Its signed URL stays valid for UPLOAD_TTL_S and could put a video
+    # there again, and /analyze doesn't charge a direct upload (POST /uploads did): without this one ticket
+    # would buy any number of analyses. Whoever creates the marker first wins (the uploads/ lifecycle
+    # rule removes markers after a day, well after the URL expires).
+    if not bucket_create(staged_key(user, upload_id) + ".taken", uuid.uuid4().hex.encode()):
+        raise HTTPException(409, ALREADY_ANALYZED)
+    ext = "." + upload_id.rsplit(".", 1)[1]
+    target = f"sessions/{session_id}/raw-{uuid.uuid4().hex[:8]}{ext}"
+    bucket = _bucket()
+    # Copy exactly the generation whose size was checked: a PUT that replaced it since gets 412.
+    try:
+        bucket.copy_blob(blob, bucket, target, if_source_generation_match=blob.generation)
+    except PreconditionFailed:
+        raise HTTPException(409, "That upload changed while it was being read. Upload the video again.")
+    except NotFound:                       # taken (and deleted) by another request meanwhile
+        raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    # The copy is ours (the marker says so). Gone already: our own retried delete went through. A newer
+    # generation: someone PUT again meanwhile; analyze() drops that one too, it is never analyzed.
+    try:
+        blob.delete(if_generation_match=blob.generation)
+    except (NotFound, PreconditionFailed):
+        pass
+    return f"gs://{SESSIONS_BUCKET}/{target}", blob.md5_hash or "", blob.size
+
+
+ALREADY_ANALYZED = "That upload was already analyzed."
+
+
+def upload_taken(user: str, upload_id: str) -> bool:
+    return bucket_read(staged_key(user, upload_id) + ".taken") is not None
+
+
+def drop_staged_upload(user: str, upload_id: str):
+    try:
+        bucket_delete(staged_key(user, upload_id))
+    except Exception:
+        pass
 
 
 # ---- calling the other services (private on Cloud Run: identity token per call) ----
@@ -254,12 +518,42 @@ async def call(service: str, session_id: str, url: str, payload: dict) -> dict:
 
 async def service_status(url: str) -> str:
     try:
-        # Private Cloud Run services scale to zero; a cold start takes several seconds.
-        async with httpx.AsyncClient(timeout=15) as client:
+        # Private Cloud Run services scale to zero; a cold start of audio/visual can take ~30 s.
+        async with httpx.AsyncClient(timeout=httpx.Timeout(40, connect=10)) as client:
             r = await client.get(f"{url}/health", headers=await auth_headers(url))
         return "ok" if r.status_code == 200 else f"HTTP {r.status_code}"
+    except httpx.TimeoutException:
+        return "starting"
     except Exception:
         return "down"
+
+
+# /health is polled by every open page. Audio and visual take one request per instance, so a probe
+# during an analysis would start a second 4 GiB instance: probe at most every HEALTH_TTL_S, never
+# while this instance is analyzing, and share one probe between concurrent callers.
+_health = {"at": -1e9, "states": None, "task": None}
+_busy = {"n": 0}
+
+
+async def downstream_states() -> tuple:
+    states = _health["states"]
+    ttl = HEALTH_TTL_S if states and all(x == "ok" for x in states) else HEALTH_RETRY_S
+    fresh = time.monotonic() - _health["at"] < ttl
+    if _health["states"] is not None and (fresh or _busy["n"] > 0):
+        return _health["states"]
+    if _busy["n"] > 0:                    # nothing known yet, and a probe would wake concurrency-1 services
+        return ("busy",) * 3
+    task = _health["task"]
+    if task is None:
+        async def probe():
+            try:
+                states = await asyncio.gather(*(service_status(u) for u in (AUDIO_URL, VISUAL_URL, RAG_URL)))
+                _health.update(at=time.monotonic(), states=tuple(states))
+            finally:
+                _health["task"] = None
+        task = _health["task"] = asyncio.ensure_future(probe())
+    await asyncio.shield(task)
+    return _health["states"] or ("down",) * 3
 
 
 def delivery_signals(audio: dict, visual: dict) -> dict:
@@ -292,27 +586,33 @@ def sample_result() -> dict:
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    """This is the API. The page is the frontend service (src/frontend), which forwards /api here."""
+    return {"service": "api-service", "docs": "/docs", "health": "/health",
+            "page": "Open the frontend service's URL (src/frontend); it calls this API under /api."}
 
 
 @app.get("/health")
 async def health():
-    """Liveness of this service plus a reachability check of the three services behind it."""
+    """Liveness of this service, its history database, and (cached) reachability of the services behind it."""
     names = ("audio", "visual", "rag")
-    if MOCK:
-        states = ("mock",) * 3
-    else:
-        states = await asyncio.gather(*(service_status(u) for u in (AUDIO_URL, VISUAL_URL, RAG_URL)))
+    states = ("mock",) * 3 if MOCK else await downstream_states()
     return {"ok": True, "mock": MOCK, "storage": f"gs://{SESSIONS_BUCKET}" if SESSIONS_BUCKET else str(SESSIONS_DIR),
             "history": await asyncio.to_thread(history_status), "services": dict(zip(names, states))}
 
 
 def history_status() -> str:
+    """"postgres" or "sqlite" when a query on the history database works right now, else "down"."""
     try:
-        sessions_db.engine()
+        sessions_db.ping()
         return sessions_db.backend_name()
     except Exception:
         return "down"
+
+
+@app.get("/me")
+def me(request: Request):
+    """A short form of this browser's pseudonym, for the Settings page."""
+    return {"id": current_user(request)[:8]}
 
 
 @app.get("/sample")
@@ -332,6 +632,7 @@ async def questions(request: Request):
         raise HTTPException(400, "Request body must be JSON")
     if MOCK:
         return {"mock": True, "questions": [sample_result()["question"]]}
+    rate_limit(request)
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             url = f"{RAG_URL}/v1/questions/select"
@@ -374,10 +675,56 @@ def grading_precondition(has_question, audio) -> dict | None:
     return None
 
 
+@app.post("/uploads")
+async def create_upload(request: Request):
+    """Start a direct upload: a signed URL the page PUTs the video to (Cloud Run refuses request
+    bodies over 32 MiB, so big answers can't go through /analyze). 404 without a sessions bucket
+    (docker compose): the page then sends the file to /analyze as before."""
+    if not SESSIONS_BUCKET or MOCK:
+        raise HTTPException(404, "Direct upload isn't available here; send the video to /analyze.")
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Request body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Body needs filename, content_type and size.")
+    filename, content_type, size = body.get("filename"), body.get("content_type") or "", body.get("size")
+    ext = Path(filename if isinstance(filename, str) else "").suffix.lower()
+    if ext not in VIDEO_EXTS:
+        raise HTTPException(422, f"Unsupported file type '{ext}'.")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        raise HTTPException(422, "size must be the file's size in bytes.")
+    if size > UPLOAD_MAX_BYTES:
+        raise HTTPException(413, "That video is larger than 500 MB.")
+    if not isinstance(content_type, str) or not re.fullmatch(r"video/[A-Za-z0-9.+-]{1,60}", content_type):
+        content_type = "application/octet-stream"
+    rate_limit(request)
+    upload_id = uuid.uuid4().hex + ext
+    try:
+        url = await asyncio.to_thread(signed_put_url, staged_key(current_user(request), upload_id), content_type)
+    except Exception as exc:
+        log_stage("", "upload_url", time.monotonic(), "error", type(exc).__name__)
+        raise HTTPException(503, "Direct upload is unavailable right now.") from exc
+    headers = {"Content-Type": content_type, "x-goog-content-length-range": UPLOAD_SIZE_RANGE}
+    return {"upload_id": upload_id, "url": url, "method": "PUT", "headers": headers,
+            "max_bytes": UPLOAD_MAX_BYTES, "expires_in": UPLOAD_TTL_S}
+
+
+def _upload_digest(fileobj) -> str:
+    """The video's md5 in the form GCS reports it (blob.md5_hash), read without loading it into
+    memory: a practice retry gets the same digest whether it was sent directly or as multipart."""
+    digest = hashlib.md5(usedforsecurity=False)
+    while chunk := fileobj.read(1024 * 1024):
+        digest.update(chunk)
+    fileobj.seek(0)
+    return "md5:" + base64.b64encode(digest.digest()).decode()
+
+
 @app.post("/analyze")
 async def analyze(
     request: Request,
-    video: UploadFile = File(...),
+    video: UploadFile | None = File(None),
+    upload_id: str = Form(""),
     session_id: str = Form(""),
     question_id: str = Form(""),
     question_text: str = Form(""),
@@ -385,38 +732,100 @@ async def analyze(
     company: str = Form(""),
     practice_id: str = Form(""),
     attempt_id: str = Form(""),
-    client_id: str = Form(""),
     parent_session_id: str = Form(""),
 ):
-    """Analyze one recorded answer: audio + visual in parallel, then the RAG evaluator."""
+    """Analyze one recorded answer: audio + visual in parallel, then the RAG evaluator.
+    The video comes either as the `video` file or as `upload_id` from POST /uploads."""
+    try:
+        return await _analyze(request, video, upload_id, session_id, question_id, question_text, company_specific,
+                              company, practice_id, attempt_id, parent_session_id)
+    finally:
+        # However the request ended (refused, failed, done), a direct upload doesn't wait in the
+        # bucket for the lifecycle rule: the page says videos are deleted after analysis.
+        staged = upload_id.strip()
+        if video is None and SESSIONS_BUCKET and UPLOAD_ID.fullmatch(staged):
+            await asyncio.to_thread(drop_staged_upload, current_user(request), staged)
+
+
+async def _analyze(
+    request: Request,
+    video: UploadFile | None,
+    upload_id: str,
+    session_id: str,
+    question_id: str,
+    question_text: str,
+    company_specific: bool,
+    company: str,
+    practice_id: str,
+    attempt_id: str,
+    parent_session_id: str,
+):
     total = time.monotonic()
-    session_id = session_id.strip() or new_session_id()
-    if not SESSION_ID.match(session_id):
-        raise HTTPException(422, "Session ID can only use letters, digits, - and _ (max 64).")
-    if not practice_id and re.fullmatch(r"p[a-f0-9]{24}_[A-Za-z0-9_-]{1,32}", session_id):
+    user = current_user(request)
+    typed_id = session_id.strip()
+    session_id = typed_id or new_session_id()
+    if not SESSION_ID.fullmatch(session_id):
+        raise HTTPException(422, "Session ID can only use letters, digits, - and _ (max 64), and must start with a letter or digit.")
+    if not practice_id and PRACTICE_ID.fullmatch(session_id):
         raise HTTPException(422, "This session namespace is reserved for authenticated practice rounds")
-    ext = Path(video.filename or "").suffix.lower()
-    if ext not in VIDEO_EXTS:
-        raise HTTPException(422, f"Unsupported file type '{ext}'.")
+    # Each answer's row stores these: bounded, so one request can't write megabytes into the database.
+    if len(question_text) > MAX_QUESTION_CHARS:
+        raise HTTPException(422, f"The question is longer than {MAX_QUESTION_CHARS} characters.")
+    if len(question_id) > 128 or len(company) > 128 or len(attempt_id) > 128:
+        raise HTTPException(422, "question_id, company and attempt_id are at most 128 characters.")
+    if parent_session_id.strip() and not SESSION_ID.fullmatch(parent_session_id.strip()):
+        raise HTTPException(422, "parent_session_id isn't a session ID.")
+    upload_id = upload_id.strip()
+    if video is None and not upload_id:
+        raise HTTPException(422, "Send the video file, or the upload_id from POST /uploads.")
+    if video is None:
+        if not UPLOAD_ID.fullmatch(upload_id) or not SESSIONS_BUCKET:
+            raise HTTPException(422, "Unknown upload_id.")
+        ext = "." + upload_id.rsplit(".", 1)[1]
+    else:
+        ext = Path(video.filename or "").suffix.lower()
+        if ext not in VIDEO_EXTS:
+            raise HTTPException(422, f"Unsupported file type '{ext}'.")
+    # A direct upload was charged at POST /uploads: charging it again here could refuse the answer
+    # after the video was sent, and the retry would upload it all over again.
+    if not MOCK and video is not None:
+        rate_limit(request)
+    fresh = getattr(request.state, "browser_fresh", False)   # no cookie: nothing is kept (keep_answer)
+    if practice_id:
+        identity.require(request, "practice rounds")
+    elif typed_id:
+        identity.require(request, "an answer under a Session ID")
     question = question_text.strip() or None
     prepared = None
     if practice_id:
-        # Hash the upload without loading the whole video into memory; stable attempt IDs make retries safe.
-        digest = hashlib.sha256()
-        while chunk := video.file.read(1024 * 1024):
-            digest.update(chunk)
-        video.file.seek(0)
-        prepared = practice.prepare_answer(sys.modules[__name__], request, practice_id, question_id,
-                                           attempt_id or uuid.uuid4().hex, digest.hexdigest())
+        # Stable attempt IDs make retries safe; the digest tells a retry from a different answer.
+        if video is not None:
+            digest = await asyncio.to_thread(_upload_digest, video.file)
+        else:
+            # before prepare_answer writes a claim: an upload used once must not buy more claims
+            if await asyncio.to_thread(upload_taken, user, upload_id):
+                raise HTTPException(409, ALREADY_ANALYZED)
+            blob = _bucket().blob(staged_key(user, upload_id))
+            try:
+                await asyncio.to_thread(blob.reload)
+            except NotFound:
+                raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+            digest = "md5:" + (blob.md5_hash or "")
+        prepared = await asyncio.to_thread(practice.prepare_answer, sys.modules[__name__], request, practice_id,
+                                           question_id, attempt_id or uuid.uuid4().hex, digest)
         session_id = prepared["session_id"]
+        typed_id = ""                     # the round made this id: owned and cleaned up like a generated one
         question = prepared["question"]["question_text"]
         company = prepared["question"].get("company_context", {}).get("company", "")
         company_specific = bool(company)
-        if prepared["existing"]:
-            cached = store_read_json(session_id, "result.json")
+        if prepared["existing"]:              # (analyze() drops a direct upload either way)
+            cached = await asyncio.to_thread(store_read_json, session_id, "result.json")
             if cached:
                 return cached
-            raise HTTPException(409, "Answer was already graded through the text API; use a new attempt_id")
+            # Graded before, but its full result wasn't stored: answer with the saved grade.
+            return await asyncio.to_thread(saved_grade_result, prepared, question_id, question)
+    elif typed_id:
+        await asyncio.to_thread(claim_session, session_id, user)
 
     if MOCK:
         if prepared:
@@ -425,28 +834,55 @@ async def analyze(
         result.update({"session_id": session_id, "mock": True,
                        "question": {"question_id": question_id or None, "question_text": question}})
         result.setdefault("grading", {"status": "done", "reason": None})
-        remember(result, client_id, parent_session_id)
-        store_write(session_id, "result.json", json.dumps(result, indent=1).encode())
+        made_folder = not typed_id and await asyncio.to_thread(store_create_json, session_id, "owner.json",
+                                                                {"user_hash": user, "made_by": uuid.uuid4().hex})
+        await asyncio.to_thread(keep_answer, result, user, parent_session_id, made_folder, fresh)
         log_stage(session_id, "total", total)
         return result
 
     started = time.monotonic()
-    media = save_upload(session_id, ext, video.file)
-    log_stage(session_id, "upload", started)
-
-    # media_uri is the contract (local path or gs://); media_path is what the MS2 services still read.
-    job = {"session_id": session_id, "media_uri": media, "media_path": media}
-    # Graceful degradation: one failed service shouldn't throw away the others' results.
-    # Audio and visual run in parallel; whichever succeeds is returned, with a note on what's missing.
-    outcomes = await asyncio.gather(
-        call("audio", session_id, f"{AUDIO_URL}/analyze", job),
-        call("visual", session_id, f"{VISUAL_URL}/analyze", job),
-        return_exceptions=True,
-    )
+    # Whether this request made the folder: only then may its failure paths delete the folder. A retry of
+    # a practice answer (same attempt_id) reuses the folder, which may hold the first run's video or result.
+    made_folder = False
+    if not typed_id:                       # generated or practice-round id: this browser owns it
+        made_folder = await asyncio.to_thread(store_create_json, session_id, "owner.json",
+                                              {"user_hash": user, "made_by": uuid.uuid4().hex})
+    try:
+        if video is not None:
+            media = await asyncio.to_thread(save_upload, session_id, ext, video.file)
+        else:
+            media, _, _ = await asyncio.to_thread(take_staged_upload, user, upload_id, session_id)
+    except BaseException:                  # no video (expired upload, storage error): no folder either
+        if made_folder:
+            await asyncio.to_thread(delete_session_files, session_id)
+        raise
+    # From here the video is stored: whatever happens next (a failed call, a bug), it is deleted.
+    try:
+        log_stage(session_id, "upload", started)
+        # media_uri is the contract (local path or gs://); media_path is what the MS2 services still read.
+        job = {"session_id": session_id, "media_uri": media, "media_path": media}
+        # Graceful degradation: one failed service shouldn't throw away the others' results.
+        # Audio and visual run in parallel; whichever succeeds is returned, with a note on what's missing.
+        _busy["n"] += 1
+        try:
+            outcomes = await asyncio.gather(
+                call("audio", session_id, f"{AUDIO_URL}/analyze", job),
+                call("visual", session_id, f"{VISUAL_URL}/analyze", job),
+                return_exceptions=True,
+            )
+        finally:
+            _busy["n"] -= 1
+    finally:
+        await asyncio.to_thread(delete_media, media)
+    if any(too_long(o) for o in outcomes):   # a length the page couldn't read: the services measured it
+        log_stage(session_id, "total", total, "error", "video_too_long")
+        if made_folder:
+            await asyncio.to_thread(delete_session_files, session_id)
+        raise HTTPException(422, TOO_LONG_TEXT)
     unavailable, found = [], {}
     for service, outcome in zip(("audio", "visual"), outcomes):
         if isinstance(outcome, ServiceError):
-            unavailable.append({"service": service, "detail": str(outcome)})
+            unavailable.append({"service": service, "detail": service_problem(outcome)})
         elif isinstance(outcome, BaseException):
             raise outcome                                   # a bug, not an outage: fail loudly
         else:
@@ -454,7 +890,10 @@ async def analyze(
     if not found:
         detail = "; ".join(u["detail"] for u in unavailable)
         log_stage(session_id, "total", total, "error", detail)
-        raise HTTPException(502, detail)
+        unreadable = all(isinstance(o, ServiceError) and o.status_code in (400, 415, 422) for o in outcomes)
+        if made_folder:                    # nothing was saved: don't leave an empty folder holding owner.json
+            await asyncio.to_thread(delete_session_files, session_id)
+        raise HTTPException(422 if unreadable else 502, detail)
     audio, visual = found.get("audio"), found.get("visual")
 
     signals = delivery_signals(audio or {}, visual or {})
@@ -497,7 +936,8 @@ async def analyze(
     }
     if prepared and evaluation is not None:
         try:
-            result["practice"] = practice.record_answer(sys.modules[__name__], prepared, evaluation, audio["transcript"])
+            result["practice"] = await asyncio.to_thread(practice.record_answer, sys.modules[__name__], prepared,
+                                                         evaluation, audio["transcript"])
             # Concurrent retries use the first committed model result consistently.
             result["evaluation"] = result["practice"]["evaluation"]
         except HTTPException as exc:
@@ -508,21 +948,67 @@ async def analyze(
                                   "error": "Memory storage unavailable; retry with the same attempt_id"}
     elif prepared:
         result["practice"] = {"practice_id": practice_id, "memory_updated": False}
-    remember(result, client_id, parent_session_id)
-    save_result(session_id, result)
+    await asyncio.to_thread(keep_answer, result, user, parent_session_id, made_folder, fresh)
     log_stage(session_id, "total", total)
     return result
 
 
-def remember(result: dict, client_id: str, parent_session_id: str = ""):
+TOO_LONG_TEXT = "This video is longer than 10 minutes. Trim it or record a shorter answer."
+MAX_QUESTION_CHARS = 2000                  # bank questions are a few hundred; the page's own box allows 500
+
+
+def too_long(outcome) -> bool:
+    """audio or visual refused the video for its length (422, detail error "video_too_long")."""
+    if not isinstance(outcome, ServiceError) or outcome.status_code != 422 or not isinstance(outcome.payload, dict):
+        return False
+    detail = outcome.payload.get("detail")
+    return isinstance(detail, dict) and detail.get("error") == "video_too_long"
+
+
+def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bool, fresh: bool):
+    """Save the answer to history, and its full result next to it, or neither. "Delete my history"
+    finds an answer's files through its row, so a result.json without a row could never be deleted;
+    the same goes for anything saved for a request without a cookie (an identity nobody holds)."""
+    if fresh:
+        result["history"] = {"saved": False, "reason": "no_cookie"}
+    else:
+        remember(result, user, parent_session_id)
+    if result["history"]["saved"]:
+        save_result(result["session_id"], result)
+    elif made_folder:                      # made for this answer: only owner.json is there now
+        delete_session_files(result["session_id"])
+
+
+def service_problem(error: ServiceError) -> str:
+    """What went wrong with one service, in words: a 4xx means it couldn't use this video."""
+    if error.status_code in (400, 415, 422):
+        detail = error.payload.get("detail") if isinstance(error.payload, dict) else None
+        if isinstance(detail, dict):
+            detail = detail.get("error") or detail.get("message")
+        what = "the audio track" if error.service == "audio" else "the video"
+        return f"{error.service} couldn't read {what} of this file" + (f" ({detail})" if isinstance(detail, str) else "")
+    return str(error)
+
+
+def saved_grade_result(prepared: dict, question_id: str, question: str | None) -> dict:
+    """A tracked answer whose grade is in learner memory but whose result.json was never written
+    (e.g. the instance stopped in between): answer with the saved grade instead of a dead-end 409."""
+    existing = prepared["existing"]
+    practice_result = practice.record_answer(sys.modules[__name__], prepared, existing["evaluation"], "")
+    return {"session_id": prepared["session_id"], "status": "partial",
+            "unavailable": [{"service": "storage", "detail": "The full result wasn't stored; showing the saved grade."}],
+            "question": {"question_id": question_id or prepared["question"]["question_id"], "question_text": question},
+            "visual": None, "audio": None, "delivery_signals": {}, "evaluation": practice_result["evaluation"],
+            "grading": {"status": "done", "reason": None}, "practice": practice_result,
+            "history": {"saved": False, "reason": "graded_earlier"}}
+
+
+def remember(result: dict, user: str, parent_session_id: str = ""):
     """Add the answer to this browser's history. A database outage never fails the analysis:
     the result says history.saved = false and the page can tell the user."""
-    if not client_id:
-        result["history"] = {"saved": False, "reason": "no_client_id"}
-        return
     started = time.monotonic()
     try:
-        row = sessions_db.record(result, user_hash(client_id), parent_session_id.strip() or None)
+        row = sessions_db.record(result, user, parent_session_id.strip() or None)
         result["history"] = {"saved": True, "parent_session_id": row["parent_session_id"]}
         log_stage(result["session_id"], "history", started)
     except Exception as exc:  # SQLAlchemy, driver or disk errors alike
@@ -532,14 +1018,17 @@ def remember(result: dict, client_id: str, parent_session_id: str = ""):
 
 # ---- consented gaze training data: consent, calibration task, withdrawal ----
 
-def user_hash(client_id: str) -> str:
-    """Pseudonymous, stable per browser/account; the salt keeps it from being reversed by guessing."""
-    return hmac.new(GAZE_USER_HASH_SALT.encode(), client_id.encode(), hashlib.sha256).hexdigest()
+def user_hash(browser_token: str) -> str:
+    """Pseudonymous, stable per browser; the salt keeps it from being reversed by guessing."""
+    return hmac.new(GAZE_USER_HASH_SALT.encode(), browser_token.encode(), hashlib.sha256).hexdigest()
+
+
+PRACTICE_ID = re.compile(r"p[a-f0-9]{24}_[A-Za-z0-9_-]{1,32}")
 
 
 def check_session_id(session_id: str):
-    if not SESSION_ID.match(session_id):
-        raise HTTPException(422, "Session ID can only use letters, digits, - and _ (max 64).")
+    if not SESSION_ID.fullmatch(session_id):
+        raise HTTPException(422, "Session ID can only use letters, digits, - and _ (max 64), and must start with a letter or digit.")
 
 
 def validate_gaze_task(task) -> dict:
@@ -579,21 +1068,30 @@ async def session_consent(session_id: str, request: Request):
         body = await request.json()
     except ValueError:
         raise HTTPException(400, "Request body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Body needs training_consent (bool) and consent_version (str).")
     agree = body.get("training_consent")
-    client_id = body.get("client_id")
     version = body.get("consent_version")
-    if not isinstance(agree, bool) or not isinstance(client_id, str) or not client_id or not isinstance(version, str):
-        raise HTTPException(422, "Body needs training_consent (bool), consent_version (str) and client_id (str).")
+    if not isinstance(agree, bool) or not isinstance(version, str) or not 0 < len(version) <= 64:
+        raise HTTPException(422, "Body needs training_consent (bool) and consent_version (str).")
+    identity.require(request, "a consent choice")
+    check_not_practice(session_id)
+    user = current_user(request)
+    rate_limit(request, "consent", per_browser=30, per_instance=300)
+    await asyncio.to_thread(claim_session, session_id, user)     # 409 if another browser owns it
     record = {
         "schema_version": CONSENT_SCHEMA,
         "session_id": session_id,
-        "user_hash": user_hash(client_id),
+        "user_hash": user,
         "training_consent": agree,
         "consent_version": version,
         "consented_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "withdrawn_at": None,
     }
-    store_write(session_id, "consent.json", json.dumps(record, indent=1).encode())
+    await asyncio.to_thread(index_consent, user, session_id)      # first: a withdrawal must find it
+    await asyncio.to_thread(store_write, session_id, "consent.json", json.dumps(record, indent=1).encode())
+    # and again: a withdrawal running in between found no consent.json yet and dropped the entry
+    await asyncio.to_thread(index_consent, user, session_id)
     print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent", "session_id": session_id,
                       "training_consent": agree, "user": record["user_hash"][:12], "status": "ok"}), flush=True)
     # The withdrawal code is the full pseudonym. Whoever keeps it can withdraw without this
@@ -606,9 +1104,23 @@ def consent_allows_keeping(consent: dict | None) -> bool:
     return bool(consent) and consent.get("training_consent") is True and not consent.get("withdrawn_at")
 
 
+def may_keep(session_id: str, user: str) -> bool:
+    """This browser consented, and hasn't withdrawn, for this session's calibration data."""
+    consent = store_read_json(session_id, "consent.json")
+    return consent_allows_keeping(consent) and consent.get("user_hash") == user
+
+
+def check_not_practice(session_id: str):
+    """Practice-round ids (practice.py) are made by the server; nobody may claim one in advance."""
+    if PRACTICE_ID.fullmatch(session_id):
+        raise HTTPException(422, "This session namespace is reserved for practice rounds.")
+
+
 @app.post("/sessions/{session_id}/calibration")
-async def session_calibration(session_id: str, video: UploadFile = File(...), gaze_task: str = Form(...)):
-    """Save the one-minute calibration clip + its step times; visual keeps the features only with consent."""
+async def session_calibration(session_id: str, request: Request, video: UploadFile = File(...),
+                              gaze_task: str = Form(...)):
+    """Save the one-minute calibration's step times and measure it; visual keeps the features only
+    with consent. The clip itself is deleted after the measurement (the consent text promises that)."""
     total = time.monotonic()
     check_session_id(session_id)
     try:
@@ -619,20 +1131,37 @@ async def session_calibration(session_id: str, video: UploadFile = File(...), ga
     if ext not in VIDEO_EXTS:
         raise HTTPException(422, f"Unsupported file type '{ext}'.")
     task["session_id"] = session_id
-    keep = consent_allows_keeping(store_read_json(session_id, "consent.json"))
+    identity.require(request, "a calibration")
+    check_not_practice(session_id)
+    if not MOCK:                           # before the claim: refused requests reserve no session ids
+        rate_limit(request)
+    user = current_user(request)
+    await asyncio.to_thread(claim_session, session_id, user)     # consent comes first, from this browser
+    keep = await asyncio.to_thread(may_keep, session_id, user)
 
     started = time.monotonic()
-    media = store_write(session_id, f"calibration{ext}", await video.read())
-    store_write(session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
-    log_stage(session_id, "calibration_upload", started)
-
+    # Named calibration<ext>: visual names the kept features after it (calibration_evaluate.parquet).
+    media = await asyncio.to_thread(store_write, session_id, f"calibration{ext}", await video.read())
     status, unavailable = "complete", []
-    if not MOCK:
-        job = {"session_id": session_id, "media_uri": media, "media_path": media, "keep_features": keep}
-        try:
-            await call("visual", session_id, f"{VISUAL_URL}/analyze", job)
-        except ServiceError as e:
-            status, unavailable = "partial", [{"service": "visual", "detail": str(e)}]
+    try:
+        if keep:                           # step times are training data: only with consent
+            await asyncio.to_thread(store_write, session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
+        log_stage(session_id, "calibration_upload", started)
+        if not MOCK:
+            job = {"session_id": session_id, "media_uri": media, "media_path": media, "keep_features": keep}
+            _busy["n"] += 1
+            try:
+                await call("visual", session_id, f"{VISUAL_URL}/analyze", job)
+            except ServiceError as e:
+                status, unavailable = "partial", [{"service": "visual", "detail": str(e)}]
+            finally:
+                _busy["n"] -= 1
+    finally:
+        await asyncio.to_thread(delete_media, media)
+        if keep:                           # consent withdrawn while visual was measuring: keep nothing
+            keep = await asyncio.to_thread(may_keep, session_id, user)
+        if not keep:                       # visual's shadow mode writes gaze aggregates next to the clip
+            await asyncio.to_thread(drop_calibration_data, session_id)
     log_stage(session_id, "calibration_total", total, "ok" if status == "complete" else "error",
               unavailable[0]["detail"] if unavailable else None)
     return {"session_id": session_id, "keep_features": keep, "completed": bool(task.get("completed")),
@@ -644,38 +1173,162 @@ WITHDRAW_CODE = re.compile(r"^[0-9a-f]{64}$")
 
 @app.post("/consent/withdraw")
 async def consent_withdraw(request: Request):
-    """Withdraw training consent for every session of this browser/account and delete its kept features.
+    """Withdraw training consent for every session of this browser and delete its kept features
+    (and any calibration clip still stored).
 
-    Body: {"client_id": ...} from the page, or {"withdraw_code": ...} (returned when consent was
-    given) from anywhere else, e.g.
+    Body: {} from the page (this browser, by its cookie), or {"withdraw_code": ...} (returned when
+    consent was given) from anywhere else, e.g.
       curl -X POST <api>/consent/withdraw -H 'content-type: application/json' -d '{"withdraw_code": "<code>"}'
     """
     try:
         body = await request.json()
     except ValueError:
-        raise HTTPException(400, "Request body must be JSON")
-    client_id, code = body.get("client_id"), body.get("withdraw_code")
-    if isinstance(code, str) and WITHDRAW_CODE.fullmatch(code.strip().lower()):
+        body = {}
+    code = body.get("withdraw_code") if isinstance(body, dict) else None
+    if code is not None:
+        if not isinstance(code, str) or not WITHDRAW_CODE.fullmatch(code.strip().lower()):
+            raise HTTPException(422, "withdraw_code must be 64 hex characters.")
         h = code.strip().lower()
-    elif isinstance(client_id, str) and client_id:
-        h = user_hash(client_id)
     else:
-        raise HTTPException(422, "Body needs client_id (str) or withdraw_code (64 hex characters).")
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    withdrawn = []
-    for sid in store_sessions_with("consent.json"):
-        consent = store_read_json(sid, "consent.json")
-        if not consent or consent.get("user_hash") != h:
-            continue
-        if not consent.get("withdrawn_at"):
-            consent["withdrawn_at"] = now
-            store_write(sid, "consent.json", json.dumps(consent, indent=1).encode())
-        store_delete(sid, "calibration_evaluate.parquet")
-        withdrawn.append(sid)
+        h = current_user(request)
+    # Limited per code and per instance; per code (not per browser) so nobody can use up someone
+    # else's withdrawals.
+    rate_limit(request, "withdraw", per_browser=10, per_instance=300, who=h)
+    withdrawn = await asyncio.to_thread(withdraw_consents, h)
     print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent_withdraw",
                       "user": h[:12], "sessions": len(withdrawn), "status": "ok"}), flush=True)
     return {"user": h[:12], "withdrawn_sessions": len(withdrawn)}
 
 
+CALIBRATION_DATA = {"calibration_evaluate.parquet", "gaze_task.json", "visual_shadow.json"}
+
+
+def drop_calibration_data(session_id: str) -> bool:
+    """Delete what a calibration leaves besides consent.json; True if anything was there."""
+    found = False
+    for name in store_files(session_id):
+        if name in CALIBRATION_DATA or name.startswith("calibration."):
+            store_delete(session_id, name)
+            found = True
+    return found
+
+
+# Consent records are found by user_hash through a small index, consents/<user_hash>/<session_id>
+# (locally SESSIONS_DIR/_consents/...): a withdrawal lists its own entries instead of reading every
+# consent.json there is. The first withdrawal on a store from before the index builds it once.
+CONSENT_INDEX_BUILT = "consents/.built"
+_consent_index = {"built_for": None}       # the store (bucket or folder) this process has indexed
+_consent_index_lock = threading.Lock()
+
+
+def index_consent(h: str, session_id: str):
+    if SESSIONS_BUCKET:
+        bucket_write(f"consents/{h}/{session_id}", b"1")
+    else:
+        folder = SESSIONS_DIR / "_consents" / h
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / session_id).write_bytes(b"1")
+
+
+def unindex_consent(h: str, session_id: str):
+    if SESSIONS_BUCKET:
+        bucket_delete(f"consents/{h}/{session_id}")
+    else:
+        (SESSIONS_DIR / "_consents" / h / session_id).unlink(missing_ok=True)
+
+
+def indexed_consents(h: str) -> list[str]:
+    build_consent_index()
+    if SESSIONS_BUCKET:
+        prefix = f"consents/{h}/"
+        return sorted(k[len(prefix):] for k in bucket_list(prefix) if SESSION_ID.fullmatch(k[len(prefix):]))
+    folder = SESSIONS_DIR / "_consents" / h
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+
+def build_consent_index():
+    """Once per store: index the consent records written before the index existed."""
+    store = SESSIONS_BUCKET or str(SESSIONS_DIR.resolve())
+    with _consent_index_lock:
+        if _consent_index["built_for"] == store:
+            return
+        marker = SESSIONS_DIR / "_consents" / ".built"
+        built = bucket_read(CONSENT_INDEX_BUILT) is not None if SESSIONS_BUCKET else marker.exists()
+        if not built:
+            for sid in store_sessions_with("consent.json"):
+                consent = store_read_json(sid, "consent.json") or {}
+                if WITHDRAW_CODE.fullmatch(str(consent.get("user_hash") or "")):
+                    index_consent(consent["user_hash"], sid)
+            if SESSIONS_BUCKET:
+                bucket_write(CONSENT_INDEX_BUILT, b"1")
+            else:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_bytes(b"1")
+        _consent_index["built_for"] = store
+
+
+def withdraw_consents(h: str) -> list[str]:
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    withdrawn = []
+    for sid in indexed_consents(h):
+        consent = store_read_json(sid, "consent.json")
+        if not consent or consent.get("user_hash") != h:
+            unindex_consent(h, sid)        # deleted since, or a stale entry
+            continue
+        changed = False
+        if not consent.get("withdrawn_at"):
+            consent["withdrawn_at"] = now
+            store_write(sid, "consent.json", json.dumps(consent, indent=1).encode())
+            changed = consent.get("training_consent") is True     # a declined one had nothing to withdraw
+        if drop_calibration_data(sid):
+            changed = True
+        if changed:                        # a second withdrawal reports 0, not the same sessions again
+            withdrawn.append(sid)
+    return withdrawn
+
+
 practice.install(app, sys.modules[__name__])
 sessions_db.install(app, sys.modules[__name__])
+
+
+# ---- request size: only the two video routes take big bodies ----
+
+MAX_JSON_BODY = 512 * 1024                 # résumé + job description at their limits fit several times over
+
+
+class BodyTooLarge(Exception):
+    pass
+
+
+class LimitBodies:
+    """413 for a body over MAX_JSON_BODY on every route but /analyze and calibration (multipart, spooled to
+    disk). The rest is JSON parsed in memory: two 32 MiB bodies could exhaust an instance and kill the
+    analyses running on it. A plain ASGI middleware, so it also counts a body sent without Content-Length."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or path == "/analyze" or (path.startswith("/sessions/") and path.endswith("/calibration")):
+            return await self.app(scope, receive, send)
+        too_large = JSONResponse({"detail": "Request body too large."}, status_code=413)
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > MAX_JSON_BODY:
+            return await too_large(scope, receive, send)
+        seen = 0
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > MAX_JSON_BODY:
+                raise BodyTooLarge()
+            return message
+        try:
+            await self.app(scope, counted, send)
+        except* BodyTooLarge:                # (Starlette's middlewares may wrap it in an exception group)
+            await too_large(scope, receive, send)
+
+
+app.add_middleware(LimitBodies)

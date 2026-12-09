@@ -4,7 +4,14 @@ import assert from "node:assert/strict";
 import {
   num, fmt, pct, clock, questionOf, notGradedReason, graded, measures, longestLookaway,
   localFollowups, goalCheck, metricOf, goalText, fromFollowup, verdict, STAR, TIPS, prepPhase, thinkSeconds, reviewMoments,
-  paceSeries, paceSummary, findHedges, hedgeCounts,
+  paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText,
+  errorDetail, sentence, fromRag, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT,
+  historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary,
+  uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey,
+  uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure,
+  MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
+  SESSION_ID_RESERVED_TEXT,
+  withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "../logic.js";
 
 // A small /analyze result in the shape api-service returns.
@@ -238,6 +245,9 @@ test("review moments: merged look-aways, face out of view, fillers and long paus
   assert.equal(m[0].label, "Filler: “um”");
   assert.equal(m[1].label, "Looked away for about 4 s");
   assert.equal(m[3].label, "Long pause (2.5 s)");
+  // a short last window is "under 1 s", never "about 0 s"
+  const short = reviewMoments({ visual: { windows: [{ start: 10, end: 10.4, face_visible: true, gaze_on_camera_ratio: 0.1 }] } });
+  assert.equal(short[0].label, "Looked away for under 1 s");
   assert.deepEqual(reviewMoments({}), []);
   assert.deepEqual(reviewMoments({ visual: null, audio: null }), []);
 });
@@ -285,4 +295,358 @@ test("hedging words: phrases found once, longest first; 'what kind of' isn't a h
   assert.deepEqual(hedgeCounts(found)[0], { phrase: "i think", n: 2 });
   assert.deepEqual(findHedges([]), []);
   assert.deepEqual(findHedges([{ word: "I’m", start: 0 }, { word: "not", start: 1 }, { word: "sure", start: 2 }]).map((h) => h.phrase), ["i'm not sure"]);
+});
+
+test("next steps with no exercise: 'nothing to fix' only when speech and face were measured", () => {
+  assert.match(noExercisesText(result()), /^Nothing stands out to fix/);
+  assert.match(noExercisesText(result({ audio: null })), /^We didn't hear any words/);
+  assert.match(noExercisesText(result({ audio: { transcript: " ", words: [], metrics: {} } })), /^We didn't hear any words/);
+  assert.match(noExercisesText(result({ visual: { windows: [{ start: 0, end: 2, face_visible: false }] } })), /couldn't see your face/);
+  assert.match(noExercisesText(result({ audio: null, visual: null })), /^We couldn't measure this answer/);
+});
+
+test("next steps with no exercise: a failed service is named, never blamed on the microphone or the framing", () => {
+  const down = (...services) => services.map((service) => ({ service, detail: "timeout" }));
+  const noAudio = noExercisesText(result({ status: "partial", audio: null, unavailable: down("audio") }));
+  assert.match(noAudio, /^Speech feedback was unavailable for this answer/);
+  assert.match(noAudio, /Nothing stands out in your eye contact\. Try again later/);
+  assert.doesNotMatch(noAudio, /microphone/);
+  const noAudioNoFace = noExercisesText(result({ audio: null, unavailable: down("audio"), visual: { windows: [{ start: 0, end: 2, face_visible: false }] } }));
+  assert.match(noAudioNoFace, /^Speech feedback was unavailable.*couldn't see your face/);
+  const noVisual = noExercisesText(result({ status: "partial", visual: null, unavailable: down("visual") }));
+  assert.match(noVisual, /^Nothing stands out in what you said.*Eye-contact feedback was unavailable for this answer; try again later/);
+  assert.doesNotMatch(noVisual, /face the camera|light in front/);
+  assert.match(noExercisesText(result({ audio: null, visual: null, unavailable: down("visual") })), /^We didn't hear any words.*Eye-contact feedback was unavailable/);
+  assert.match(noExercisesText(result({ audio: null, visual: null, unavailable: down("audio", "visual") })), /^Speech and eye-contact feedback were unavailable.*try again later/);
+});
+
+test("next steps with no exercise: grading down says only delivery was checked, never 'nothing to fix'", () => {
+  const down = (...services) => services.map((service) => ({ service, detail: "timeout" }));
+  const notGraded = { evaluation: null, grading: { status: "unavailable", reason: "rag_unavailable" } };
+  const rag = noExercisesText(result({ ...notGraded, unavailable: down("rag") }));
+  assert.equal(rag, "Content grading was unavailable for this answer, so only delivery was checked. " +
+    "Nothing stands out in how you said it or in your eye contact. Try again later for content feedback.");
+  assert.doesNotMatch(rag, /Nothing stands out to fix/);
+  // the grading reason alone is enough, and the delivery part still says what wasn't measured
+  assert.match(noExercisesText(result({ ...notGraded })), /^Content grading was unavailable/);
+  assert.match(noExercisesText(result({ ...notGraded, unavailable: down("rag", "visual"), visual: null })),
+    /only delivery was checked\. Nothing stands out in how you said it; eye-contact feedback was unavailable too\. Try again later for content/);
+  assert.match(noExercisesText(result({ ...notGraded, unavailable: down("rag"), visual: { windows: [{ start: 0, end: 2, face_visible: false }] } })),
+    /couldn't see your face.*Try again later for content feedback\.$/);
+  // speech down: content can't be graded anyway, and the speech outage is what's named
+  assert.match(noExercisesText(result({ ...notGraded, audio: null, unavailable: down("audio", "rag") })), /^Speech feedback was unavailable/);
+});
+
+test("next steps with no exercise: a saved grade without its full result isn't blamed on the microphone or camera", () => {
+  const saved = result({ status: "partial", audio: null, visual: null, delivery_signals: {},
+    unavailable: [{ service: "storage", detail: "The full result wasn't stored; showing the saved grade." }] });
+  const text = noExercisesText(saved);
+  assert.match(text, /^This answer was graded earlier/);
+  assert.doesNotMatch(text, /microphone|camera/);
+});
+
+test("errorDetail reads a string, an object or a validation list, and never shows [object Object]", () => {
+  assert.equal(errorDetail({ detail: "Bad session." }, 422), "Bad session.");
+  assert.equal(errorDetail({ detail: "Not enough matching questions", rag: { reason: "bank_exhausted" } }, 422), "Not enough matching questions");
+  assert.equal(errorDetail({ detail: { reason: "Complete all original questions first", progress: {} } }, 409), "Complete all original questions first");
+  assert.equal(errorDetail({ detail: { error: "No question", reason: "no_related_question" } }, 422), "No question");
+  assert.equal(errorDetail({ detail: { message: "Try later" } }, 400), "Try later");
+  assert.equal(errorDetail({ detail: [{ loc: ["body", "job_description"], msg: "String should have at most 18000 characters" },
+    { loc: ["body"], msg: "Field required" }] }, 422), "job description: String should have at most 18000 characters; Field required");
+  assert.equal(errorDetail({ error: "boom" }, 500), "boom");
+  assert.equal(errorDetail(null, 503), "The server rejected the request (503).");
+  assert.equal(errorDetail({ detail: { progress: {} } }, 409), "The server rejected the request (409).");
+});
+
+test("a failed practice round falls back to untracked questions, except for api-service's own input errors", () => {
+  assert.equal(fallsBackToQuestions(502, { detail: "RAG service unavailable" }), true);
+  assert.equal(fallsBackToQuestions(0, null), true);
+  assert.equal(fallsBackToQuestions(422, { detail: "Not enough matching questions", rag: {} }), true);
+  assert.equal(fallsBackToQuestions(422, { detail: "job_description cannot be blank" }), false);
+  // what api-service sends for a question-service 4xx (practice.rag): the marker sits inside detail
+  assert.equal(fallsBackToQuestions(422, { detail: { message: "Not enough matching questions", rag: 422 } }), true);
+  assert.equal(errorDetail({ detail: { message: "Not enough matching questions", rag: 422 } }, 422), "Not enough matching questions");
+  assert.equal(fallsBackToQuestions(422, { detail: [{ loc: ["body", "company"], msg: "bad" }] }), false);
+  assert.equal(fallsBackToQuestions(403, { detail: "Practice rounds need cookies. Turn them on for this site." }), true);
+});
+
+test("the fallback note gives the server's own reason: the question service's (in detail) or the 403 for no cookie", () => {
+  const nested = { detail: { message: "Not enough matching questions", rag: 422 } };     // practice.rag's shape
+  assert.equal(fromRag(nested), true);
+  assert.equal(fromRag({ detail: "x", rag: {} }), true);
+  assert.equal(fromRag({ detail: { message: "x" } }), false);
+  assert.equal(fromRag({ detail: [{ msg: "bad", rag: 1 }] }), false);
+  assert.equal(fromRag(null), false);
+  assert.equal(roundFallbackNote(422, nested),
+    "Not enough matching questions. These questions aren't part of a round, and some may repeat ones you've answered.");
+  assert.match(roundFallbackNote(404, { detail: { message: "No questions for this role.", rag: 404 } }), /^No questions for this role\. These/);
+  const noCookie = { detail: "Practice rounds need cookies. Turn them on for this site." };
+  assert.equal(roundFallbackNote(403, noCookie),
+    "Practice rounds need cookies. Turn them on for this site. These questions aren't part of a round: your answers get feedback but don't count toward one.");
+  assert.equal(roundFallbackNote(502, { detail: "RAG service unavailable" }),
+    "Practice rounds are unavailable right now, so these answers won't count toward a round.");
+  assert.equal(roundFallbackNote(0, null), "Practice rounds are unavailable right now, so these answers won't count toward a round.");
+  assert.equal(sentence("Done."), "Done.");
+  assert.equal(sentence(" Not enough matching questions "), "Not enough matching questions.");
+  assert.equal(sentence(""), "");
+});
+
+test("cookies off: rounds and calibration say they need cookies; an answer sent without the cookie says it wasn't kept", () => {
+  assert.match(ROUNDS_NEED_COOKIES_TEXT, /^Practice rounds need cookies/);
+  assert.match(ROUNDS_NEED_COOKIES_TEXT, /résumé and job description aren't saved/);
+  assert.match(CALIBRATION_NEEDS_COOKIES_TEXT, /^The calibration needs cookies/);
+  const noCookie = historyNote({ saved: false, reason: "no_cookie" });
+  assert.match(noCookie, /^This answer wasn't saved to your history: history needs cookies/);
+  assert.match(noCookie, /Turn cookies on for this site/);
+  assert.equal(historyNote({ saved: false, reason: "history_unavailable" }),
+    "This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.");
+  assert.equal(historyNote({ saved: true, parent_session_id: null }), "");
+  assert.equal(historyNote({ saved: false, reason: "graded_earlier" }), "");
+  assert.equal(historyNote(undefined), "");
+});
+
+test("Delete my history: answers that couldn't be deleted are counted, never 'nothing to delete'", () => {
+  assert.equal(forgetText({ deleted: 3 }), "Deleted 3 saved answers.");
+  assert.equal(forgetText({ deleted: 1, not_deleted: 0 }), "Deleted 1 saved answer.");
+  assert.equal(forgetText({ deleted: 0 }), "There was nothing to delete.");
+  assert.equal(forgetText(null), "There was nothing to delete.");
+  assert.equal(forgetText({ deleted: 0, not_deleted: 5 }),
+    "5 saved answers couldn't be deleted right now. Press “Delete my history” again to delete them.");
+  assert.equal(forgetText({ deleted: 3, not_deleted: 2 }),
+    "Deleted 3 saved answers, but 2 couldn't be deleted right now. Press “Delete my history” again to delete them.");
+  assert.match(forgetText({ deleted: 0, not_deleted: 1 }), /^1 saved answer couldn't be deleted right now\. .* to delete it\.$/);
+  for (const j of [{ deleted: 0, not_deleted: 1 }, { deleted: 2, not_deleted: 1 }]) {
+    assert.doesNotMatch(forgetText(j), /nothing to delete/);
+    assert.doesNotMatch(forgetText(j), /^Deleted \d+ saved answers?\.$/);
+  }
+});
+
+test("résumé and job description: over 18,000 characters (counted like Python) is caught before sending", () => {
+  assert.equal(profileTooLong("jd", "cv"), "");
+  assert.equal(profileTooLong("x".repeat(PROFILE_MAX_CHARS), ""), "");
+  assert.match(profileTooLong("x".repeat(PROFILE_MAX_CHARS + 1), "cv"), /^The job description is 18,001 characters\. The limit is 18,000 each/);
+  assert.match(profileTooLong("jd", "y".repeat(20000)), /^The résumé is 20,000 characters/);
+  assert.equal(profileTooLong("😀".repeat(PROFILE_MAX_CHARS), ""), "");     // 36,000 UTF-16 units, 18,000 characters
+});
+
+test("health pill: 'starting' is not an outage; 'down' and 'HTTP nnn' are", () => {
+  assert.deepEqual(healthSummary({ services: { audio: "ok", visual: "ok", rag: "ok" } }), { down: false, starting: false, text: "API · ok" });
+  assert.equal(healthSummary({ services: { audio: "mock" }, mock: true }).text, "API · ok · mock");
+  // analyzing right now: the server doesn't probe, and that isn't an outage
+  assert.deepEqual(healthSummary({ services: { audio: "busy", visual: "busy", rag: "busy" } }), { down: false, starting: false, text: "API · ok" });
+  const s = healthSummary({ services: { audio: "starting", visual: "ok", rag: "ok" } });
+  assert.equal(s.down, false); assert.equal(s.text, "API · audio starting");
+  const d = healthSummary({ services: { audio: "down", visual: "starting", rag: "HTTP 500" }, history: "down" });
+  assert.equal(d.down, true); assert.equal(d.text, "API · audio, rag, history down · visual starting");
+  assert.equal(healthSummary(null).text, "API · ok");
+});
+
+test("upload route: direct when offered, multipart for 404 or a small file, a clear error otherwise", () => {
+  const small = 5 * 1024 * 1024, big = MULTIPART_MAX_BYTES + 1, ticket = { upload_id: "u1", url: "https://storage.example/x", method: "PUT" };
+  assert.equal(uploadStep("ticket", 200, big, ticket), "direct");
+  assert.equal(uploadStep("ticket", 404, big, { detail: "Not Found" }), "multipart");       // local compose
+  assert.equal(uploadStep("ticket", 413, big, { detail: "too large" }), "fail");
+  assert.equal(uploadStep("ticket", 422, small, { detail: "bad type" }), "fail");
+  assert.equal(uploadStep("ticket", 0, small, null), "multipart");                          // no answer: fall back
+  assert.equal(uploadStep("ticket", 503, small, null), "multipart");
+  assert.equal(uploadStep("ticket", 503, big, null), "retry");                              // too big for /analyze itself
+  assert.equal(uploadStep("ticket", 200, small, {}), "multipart");                          // a reply without a URL
+  assert.equal(uploadStep("put", 200, big), "direct");
+  assert.equal(uploadStep("put", 204, big), "direct");
+  assert.equal(uploadStep("put", 0, small), "multipart");
+  assert.equal(uploadStep("put", 403, big), "retry");
+  assert.equal(uploadStep("put", 0, MULTIPART_MAX_BYTES), "multipart");                     // exactly 30 MiB still fits
+});
+
+test("upload errors: the server's reason whenever it answered, 'check your connection' only when nothing came back", () => {
+  assert.match(uploadErrorText("ticket", 0, null), /^Couldn't start the upload\. Check your connection/);
+  assert.match(uploadErrorText("put", 0, null), /^The upload didn't finish\. Check your connection/);
+  const busy = { detail: "Too many requests from this browser right now. Wait a few minutes and try again." };
+  assert.equal(uploadErrorText("ticket", 429, busy), busy.detail);
+  assert.equal(uploadErrorText("ticket", 503, { detail: "Direct upload is unavailable right now." }), "Direct upload is unavailable right now.");
+  assert.equal(uploadErrorText("ticket", 413, { detail: "That video is larger than 500 MB." }), "That video is larger than 500 MB.");
+  assert.equal(uploadErrorText("ticket", 413, null), TOO_LARGE_TEXT);
+  assert.equal(uploadErrorText("ticket", 500, null), "The server rejected the request (500).");
+  assert.match(uploadErrorText("ticket", 200, {}), /didn't offer an upload address/);          // a reply without a URL
+  assert.match(uploadErrorText("put", 403, null), /^The upload didn't finish\. The server rejected the request \(403\)\./);
+  for (const [stage, status] of [["ticket", 429], ["ticket", 503], ["put", 403]]) {
+    assert.doesNotMatch(uploadErrorText(stage, status, busy), /connection/);
+  }
+});
+
+test("cookies off: no direct upload; a small file goes to /analyze itself, a big one needs cookies", () => {
+  assert.equal(uploadRoute(MULTIPART_MAX_BYTES + 1, true), "ticket");
+  assert.equal(uploadRoute(5, undefined), "ticket");                                          // unknown: as usual
+  assert.equal(uploadRoute(MULTIPART_MAX_BYTES, false), "multipart");
+  assert.equal(uploadRoute(MULTIPART_MAX_BYTES + 1, false), "needs_cookies");
+  assert.match(NEEDS_COOKIES_TEXT, /over 30 MB need cookies/);
+});
+
+test("a lost direct upload is sent again as multipart, once, only when it fits", () => {
+  const lost = { detail: "That upload wasn't found (it may have expired). Upload the video again." };
+  assert.equal(uploadLost(422, lost, MULTIPART_MAX_BYTES), true);
+  assert.equal(uploadLost(422, { detail: "That upload wasn’t found." }, 1), true);            // curly apostrophe
+  assert.equal(uploadLost(422, lost, MULTIPART_MAX_BYTES + 1), false);                        // too big for /analyze
+  assert.equal(uploadLost(422, { detail: "Unknown upload_id." }, 1), false);
+  assert.equal(uploadLost(404, lost, 1), false);
+  assert.equal(uploadLost(0, null, 1), false);
+  assert.equal(uploadNotFound(422, lost), true);                                              // any size
+  assert.equal(uploadNotFound(404, lost), false);
+});
+
+test("a failed answer: the message, and 'Try the upload again' only where it can help", () => {
+  const lost = { detail: "That upload wasn't found (it may have expired). Upload the video again." };
+  // a lost direct upload too big to resend as multipart: retryable (the retry uploads it anew)
+  assert.deepEqual(analysisFailure({ status: 422, body: lost, stage: "analyze", direct: true }), { msg: lost.detail, canRetry: true });
+  assert.equal(analysisFailure({ status: 422, body: lost, stage: "analyze", direct: false }).canRetry, false);
+  // the gateway never answers 404/410 for a lost upload: no retry for those
+  assert.equal(analysisFailure({ status: 404, body: { detail: "Not Found" }, stage: "analyze", direct: true }).canRetry, false);
+  assert.equal(analysisFailure({ status: 410, body: null, stage: "analyze", direct: true }).canRetry, false);
+  // a video the services measured at over 10 minutes: shown as is, and trying again won't help
+  const tooLong = { detail: "This video is longer than 10 minutes. Trim it or record a shorter answer." };
+  for (const direct of [true, false]) {
+    assert.deepEqual(analysisFailure({ status: 422, body: tooLong, stage: "analyze", direct }), { msg: tooLong.detail, canRetry: false });
+  }
+  assert.equal(uploadLost(422, tooLong, 1), false);                                           // never resent as multipart
+  assert.deepEqual(analysisFailure({ status: 422, body: tooLong, stage: "analyze", direct: false }, { practiceId: "p1" }),
+    { msg: tooLong.detail, canRetry: false });
+  // the rest as before
+  assert.deepEqual(analysisFailure({ status: 0, body: null, stage: "cookies" }), { msg: NEEDS_COOKIES_TEXT, canRetry: false });
+  assert.deepEqual(analysisFailure({ status: 0, body: null, stage: "analyze" }),
+    { msg: "Couldn't reach the server. Check that the app is running, then try again.", canRetry: true });
+  assert.deepEqual(analysisFailure({ status: 502, body: { detail: "audio down" }, stage: "analyze" }),
+    { msg: "Both speech and face analysis failed for this video (audio down). Try again in a moment.", canRetry: true });
+  assert.equal(analysisFailure({ status: 429, body: { detail: "Wait." }, stage: "analyze" }).canRetry, true);
+  assert.deepEqual(analysisFailure({ status: 413, body: null, stage: "analyze" }), { msg: TOO_LARGE_TEXT, canRetry: false });
+  assert.deepEqual(analysisFailure({ status: 409, body: { detail: "Taken." }, stage: "analyze" }, { sid: "mine" }),
+    { msg: "Taken. Clear the Session ID under Advanced, or choose another.", canRetry: false });
+  assert.deepEqual(analysisFailure({ status: 409, body: { detail: "Busy." }, stage: "analyze" }, { practiceId: "p1", sid: "" }),
+    { msg: "Busy.", canRetry: true });
+  assert.equal(analysisFailure({ status: 503, body: { detail: "Direct upload is unavailable right now." }, stage: "ticket" }).canRetry, true);
+  assert.deepEqual(analysisFailure({ status: 422, body: { detail: "Not a video." }, stage: "ticket" }), { msg: "Not a video.", canRetry: false });
+  assert.equal(analysisFailure({ status: 403, body: null, stage: "put" }).canRetry, true);
+});
+
+test("a 502 blames both analysis services only when api-service said so (its string detail)", () => {
+  const gateway = { msg: "The analysis server couldn't be reached (502). Try again in a moment.", canRetry: true };
+  // nginx's own HTML 502 (api-service down or restarting) arrives as a null body
+  assert.deepEqual(analysisFailure({ status: 502, body: null, stage: "analyze" }), gateway);
+  assert.deepEqual(analysisFailure({ status: 502, body: { detail: "" }, stage: "analyze" }), gateway);
+  assert.deepEqual(analysisFailure({ status: 502, body: { detail: { message: "x" } }, stage: "analyze" }), gateway);
+  assert.deepEqual(analysisFailure({ status: 502, body: { detail: "audio: timed out; visual: HTTP 500" }, stage: "analyze" }),
+    { msg: "Both speech and face analysis failed for this video (audio: timed out; visual: HTTP 500). Try again in a moment.", canRetry: true });
+});
+
+test("an upload analyzed before (409): its own message, never 'Try the upload again' or the Session ID hint", () => {
+  const taken = { detail: "That upload was already analyzed." };
+  assert.equal(uploadAlreadyAnalyzed(409, taken), true);
+  assert.equal(uploadAlreadyAnalyzed(409, { detail: "That session ID is already used by another browser." }), false);
+  assert.equal(uploadAlreadyAnalyzed(422, taken), false);
+  assert.equal(uploadLost(409, taken, 1), false);                                             // never resent on its own
+  for (const ctx of [{}, { sid: "mine" }, { practiceId: "p1" }, { practiceId: "p1", sid: "" }]) {
+    assert.deepEqual(analysisFailure({ status: 409, body: taken, stage: "analyze", direct: true }, ctx),
+      { msg: "That upload was already analyzed.", canRetry: false });
+  }
+});
+
+test("a typed Session ID: refused before the upload when cookies are off, checked for its form otherwise", () => {
+  assert.equal(sessionIdProblem("", false), "");                       // none typed: nothing to refuse
+  assert.equal(sessionIdProblem("mysid1", true), "");
+  assert.equal(sessionIdProblem("mysid1", undefined), "");             // unknown: as if on (the server decides)
+  assert.equal(sessionIdProblem("mysid1", false), SESSION_ID_NEEDS_COOKIES_TEXT);
+  assert.equal(sessionIdProblem("bad id!", false), SESSION_ID_NEEDS_COOKIES_TEXT);   // clearing it is the fix either way
+  assert.match(SESSION_ID_NEEDS_COOKIES_TEXT, /^A Session ID needs cookies.*Clear the Session ID under Advanced/);
+  assert.match(sessionIdProblem("-x", true), /^Session ID must start with a letter or digit/);
+  assert.match(sessionIdProblem("a".repeat(65), true), /max 64/);
+  assert.equal(sessionIdProblem("a".repeat(64), true), "");
+});
+
+test("a typed Session ID shaped like a practice-round answer's own ID is refused before the upload", () => {
+  const roundId = "p0123456789abcdef01234567_a1b2c3";                  // what Results shows for a round answer
+  assert.equal(sessionIdProblem(roundId, true), SESSION_ID_RESERVED_TEXT);
+  assert.equal(sessionIdProblem("p0123456789abcdef01234567_" + "a".repeat(32), true), SESSION_ID_RESERVED_TEXT);
+  assert.equal(sessionIdProblem(roundId, false), SESSION_ID_NEEDS_COOKIES_TEXT);   // cookies off says that first
+  // not the reserved form (api-service's PRACTICE_ID): allowed as before
+  assert.equal(sessionIdProblem("p0123456789ABCDEF01234567_a1", true), "");          // upper-case hex
+  assert.equal(sessionIdProblem("p0123456789abcdef0123456_a1", true), "");           // 23 hex digits
+  assert.equal(sessionIdProblem("p0123456789abcdef01234567_" + "a".repeat(33), true), "");
+  assert.equal(sessionIdProblem("p0123456789abcdef01234567", true), "");
+  assert.match(SESSION_ID_RESERVED_TEXT, /Clear it under Advanced/);
+});
+
+test("live estimate: only from updates while recording, and none once the live hints give up", () => {
+  assert.equal(recordingShare({ status: "on", share: 0.9 }, true), 0.9);
+  assert.equal(recordingShare({ status: "on", share: 0.9 }, false), null);       // not recording
+  assert.equal(recordingShare({ status: "starting", share: null }, true), null);
+  assert.equal(recordingShare({ status: "unavailable", share: 0.9 }, true), null);
+  assert.equal(recordingShare(null, true), null);                                  // hints turned off
+});
+
+test("live hints off: a model that couldn't load blames the connection, failing frames don't", () => {
+  assert.match(liveHintsOffText("load"), /couldn't run in this browser \(they need an internet connection\)/);
+  assert.equal(liveHintsOffText(undefined), liveHintsOffText("load"));            // an older update with no reason
+  const frames = liveHintsOffText("frames");
+  assert.doesNotMatch(frames, /internet|connection/);
+  assert.match(frames, /stopped.*graphics.*Recording works as usual\.$/);
+});
+
+test("video length: over 10 minutes is refused before uploading, with its length and the limit", () => {
+  assert.equal(MAX_VIDEO_S, 600);
+  assert.equal(videoTooLong(null), "");                       // unknown length: sent; over 10 min the services refuse it (422)
+  assert.equal(videoTooLong(Infinity), "");
+  assert.equal(videoTooLong(180), "");
+  assert.equal(videoTooLong(600.9), "");                      // 10:00 is still within the limit
+  assert.equal(videoTooLong(754), "This video is 12:34 long, and the limit is 10 minutes. Trim it or record a shorter answer.");
+  assert.match(videoTooLong(601), /^This video is 10:01 long/);
+  assert.equal(recordingStoppedText(180), "Recording stopped at the 3-minute limit. Your answer up to then is kept.");
+  assert.match(recordingStoppedText(90), /at the 1:30 limit/);
+});
+
+test("withdrawal codes: valid 64-hex codes only, each once, the newest last; the old single code is kept", () => {
+  const a = "a".repeat(64), b = "0123456789abcdef".repeat(4), c = "C".repeat(64);
+  assert.equal(withdrawCode(" " + a.toUpperCase() + " "), a);
+  assert.equal(withdrawCode("a".repeat(63)), "");
+  assert.equal(withdrawCode("g".repeat(64)), "");
+  assert.equal(withdrawCode(null), "");
+  assert.deepEqual(parseWithdrawCodes(JSON.stringify([a, "junk", b, a.toUpperCase(), 7, null])), [a, b]);
+  assert.deepEqual(parseWithdrawCodes(null), []);
+  assert.deepEqual(parseWithdrawCodes("{not json"), []);
+  assert.deepEqual(parseWithdrawCodes('{"a": 1}'), []);
+  // a new consent appends; the same code again moves to the end; junk changes nothing
+  assert.deepEqual(addWithdrawCode([a], b), [a, b]);
+  assert.deepEqual(addWithdrawCode([a, b], a), [b, a]);
+  const kept = [a];
+  assert.deepEqual(addWithdrawCode(kept, "nope"), [a]);
+  assert.deepEqual(kept, [a]);                                 // never changes the list it was given
+  // migration: the old grc_withdraw_code goes in front (it's older than any listed code), once
+  assert.deepEqual(withdrawCodesFrom(null, a), [a]);
+  assert.deepEqual(withdrawCodesFrom(JSON.stringify([b]), a), [a, b]);
+  assert.deepEqual(withdrawCodesFrom(JSON.stringify([b, a]), a), [b, a]);
+  assert.deepEqual(withdrawCodesFrom(JSON.stringify([b]), "not a code"), [b]);
+  assert.deepEqual(withdrawCodesFrom(JSON.stringify([b]), c), [c.toLowerCase(), b]);
+});
+
+test("withdrawal result: the total over all calls, and a refusal is shown, not swallowed", () => {
+  assert.equal(withdrawnText(0), "Nothing to withdraw: no calibrations with consent were found.");
+  assert.equal(withdrawnText(1), "Done: consent withdrawn and measurements deleted for 1 calibration.");
+  assert.equal(withdrawnText(3), "Done: consent withdrawn and measurements deleted for 3 calibrations.");
+  const busy = "Too many requests from this browser right now. Wait a few minutes and try again.";
+  assert.equal(withdrawnText(0, busy), "Couldn't withdraw: " + busy);
+  assert.equal(withdrawnText(2, busy), "Couldn't withdraw: " + busy + " Consent was already withdrawn and measurements deleted for 2 calibrations.");
+});
+
+test("video type for POST /uploads: the browser's, else from the extension", () => {
+  assert.equal(videoType("a.webm", "video/webm"), "video/webm");
+  assert.equal(videoType("clip.MOV", ""), "video/quicktime");
+  assert.equal(videoType("clip.mkv", undefined), "video/x-matroska");
+  assert.equal(videoType("clip", ""), "application/octet-stream");
+});
+
+test("questionKey changes with the question, so an attempt_id is never reused for another one", () => {
+  const a = { question_id: "q1", question_text: "T", practice_id: "p1" };
+  assert.equal(questionKey(a), questionKey({ ...a }));
+  assert.notEqual(questionKey(a), questionKey({ ...a, question_id: "q2" }));
+  assert.notEqual(questionKey(a), questionKey({ ...a, practice_id: "" }));
+  assert.notEqual(questionKey({ question_id: "", question_text: "A" }), questionKey({ question_id: "", question_text: "B" }));
+  assert.equal(questionKey(null), "");
 });

@@ -11,7 +11,7 @@ REGION="${REGION:-us-central1}"
 AR_REPO="${AR_REPO:-grc}"
 SERVICE="${SERVICE:-frontend}"
 SA="frontend@$PROJECT.iam.gserviceaccount.com"
-TAG="${TAG:-$(git rev-parse --short HEAD)}"
+TAG="${TAG:-$(git rev-parse --short HEAD)$([ -n "$(git status --porcelain -- src/frontend)" ] && echo -dirty || true)}"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/$SERVICE:$TAG"
 
 API_UPSTREAM="${API_UPSTREAM:-$(gcloud run services describe api-service --region "$REGION" --project "$PROJECT" --format 'value(status.url)')}"
@@ -27,11 +27,13 @@ gcloud builds submit src/frontend --tag "$IMAGE" --project "$PROJECT" --quiet
 echo "== deploy $SERVICE (/api -> $API_UPSTREAM)"
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
   --service-account "$SA" --allow-unauthenticated --port 3000 \
-  --memory 256Mi --cpu 1 --concurrency 80 --min-instances 0 --max-instances 3 \
+  --memory 512Mi --cpu 1 --concurrency 80 --min-instances 0 --max-instances 3 \
   --timeout 3600 \
   --set-env-vars "API_UPSTREAM=$API_UPSTREAM" \
   --quiet
 
 URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format 'value(status.url)')
 echo "== deployed: $URL"
+# Big answers are PUT straight to the sessions bucket from this page: allow every URL it answers on.
+PROJECT="$PROJECT" REGION="$REGION" bash infra/set_upload_cors.sh
 curl -s "$URL/api/health"; echo

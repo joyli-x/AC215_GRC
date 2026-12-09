@@ -27,40 +27,33 @@ def test_analyze_merges_audio_visual_and_rag(analyze):
     assert body["delivery_signals"]               # computed from audio + visual
 
 
-def test_stopping_visual_gives_partial_result(analyze, compose):
-    compose("stop", "visual")
-    try:
+def test_stopping_visual_gives_partial_result(analyze, stopped):
+    with stopped("visual"):
         r = analyze("it-no-visual")
-        assert r.status_code == 200, r.text       # degraded, not a 500
-        body = r.json()
-        assert body["status"] == "partial"
-        assert [u["service"] for u in body["unavailable"]] == ["visual"]
-        assert body["visual"] is None
-        assert body["audio"] and body["evaluation"]
-    finally:
-        compose("start", "visual")
+    assert r.status_code == 200, r.text           # degraded, not a 500
+    body = r.json()
+    assert body["status"] == "partial"
+    assert [u["service"] for u in body["unavailable"]] == ["visual"]
+    assert body["visual"] is None
+    assert body["audio"] and body["evaluation"]
 
 
-def test_stopping_audio_skips_grading(analyze, compose):
-    compose("stop", "audio")
-    try:
+def test_stopping_audio_skips_grading(analyze, stopped):
+    with stopped("audio"):
         r = analyze("it-no-audio")
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["status"] == "partial"
-        assert body["audio"] is None and body["visual"]
-        assert body["evaluation"] is None         # grading needs the transcript
-    finally:
-        compose("start", "audio")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "partial"
+    assert [u["service"] for u in body["unavailable"]] == ["audio"]
+    assert body["audio"] is None and body["visual"]
+    assert body["evaluation"] is None             # grading needs the transcript
+    assert body["grading"] == {"status": "skipped", "reason": "audio_unavailable"}
 
 
 def test_session_saved_in_postgres(analyze, compose):
-    # Yide's sessions table. Skipped until it exists, so this can merge before his work.
-    has = compose("exec", "-T", "postgres", "psql", "-U", "mlops_user", "-d", "mlops_db",
-                  "-tAc", "select to_regclass('public.sessions') is not null", check=False)
-    if has.stdout.strip() != "t":
-        pytest.skip("sessions table not created yet (Yide's DB work)")
-    analyze("it-db")
+    r = analyze("it-db")
+    assert r.status_code == 200, r.text
+    sid = r.json()["session_id"]
     out = compose("exec", "-T", "postgres", "psql", "-U", "mlops_user", "-d", "mlops_db",
-                  "-tAc", "select count(*) from sessions where session_id='it-db'")
-    assert int(out.stdout.strip()) >= 1
+                  "-tAc", f"select count(*) from practice_sessions where session_id='{sid}'")
+    assert int(out.stdout.strip()) == 1

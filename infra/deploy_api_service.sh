@@ -12,11 +12,14 @@ REGION="${REGION:-us-central1}"
 AR_REPO="${AR_REPO:-grc}"
 SERVICE="${SERVICE:-api-service}"
 SESSIONS_BUCKET="${SESSIONS_BUCKET:-ac215-grc-sessions}"
-TAG="${TAG:-$(git rev-parse --short HEAD)}"
-# Saved sessions are a SQLite file inside the instance until MS5 picks a managed database
-# (Cloud SQL ~$51/month idle vs Firestore). One instance keeps every request on the same file;
-# the history still resets when the service scales to zero.
-MAX_INSTANCES="${MAX_INSTANCES:-1}"
+LEARNERS_BUCKET="${LEARNERS_BUCKET:-ac215-grc-learners}"   # résumés/JDs: only api-service can read it
+# Saved sessions and progress live in Cloud SQL (Postgres, db-f1-micro; created by infra/gcp_setup.sh).
+# DATABASE_URL comes from the secret database-url and connects through the Cloud SQL socket.
+SQL_INSTANCE="${SQL_INSTANCE:-$PROJECT:$REGION:grc-pg}"
+# The tag names the commit; "-dirty" when the folder has uncommitted changes, so a tag never lies.
+TAG="${TAG:-$(git rev-parse --short HEAD)$([ -n "$(git status --porcelain -- src/api-service)" ] && echo -dirty || true)}"
+# History is in Postgres and practice memory in GCS (generation-checked writes), so instances can scale.
+MAX_INSTANCES="${MAX_INSTANCES:-3}"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/$SERVICE:$TAG"
 
 url_of() { gcloud run services describe "$1" --region "$REGION" --project "$PROJECT" --format 'value(status.url)' 2>/dev/null || true; }
@@ -28,7 +31,7 @@ echo "== build $IMAGE"
 gcloud builds submit src/api-service --tag "$IMAGE" --project "$PROJECT" --quiet
 
 # Only URLs that resolved are written, so a failed lookup never blanks a working one on the service.
-ENV_VARS="SESSIONS_BUCKET=$SESSIONS_BUCKET,MOCK=${MOCK:-0}"
+ENV_VARS="SESSIONS_BUCKET=$SESSIONS_BUCKET,LEARNERS_BUCKET=$LEARNERS_BUCKET,MOCK=${MOCK:-0}"
 [ -n "$AUDIO_URL" ] && ENV_VARS="$ENV_VARS,AUDIO_URL=$AUDIO_URL"
 [ -n "$VISUAL_URL" ] && ENV_VARS="$ENV_VARS,VISUAL_URL=$VISUAL_URL"
 [ -n "$RAG_URL" ] && ENV_VARS="$ENV_VARS,RAG_URL=$RAG_URL"
@@ -39,7 +42,8 @@ gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PRO
   --memory 1Gi --cpu 1 --concurrency 10 --min-instances 0 --max-instances "$MAX_INSTANCES" \
   --timeout 3600 \
   --update-env-vars "$ENV_VARS" \
-  --set-secrets "GAZE_USER_HASH_SALT=gaze-user-hash-salt:latest" \
+  --add-cloudsql-instances "$SQL_INSTANCE" \
+  --set-secrets "GAZE_USER_HASH_SALT=gaze-user-hash-salt:latest,DATABASE_URL=database-url:latest" \
   --quiet
 
 URL=$(url_of "$SERVICE")

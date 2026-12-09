@@ -8,7 +8,7 @@ contact, needed to measure how often it would wrongly say "you looked away."
 
 | Who | Does | Section |
 |---|---|---|
-| Frontend (Yide) | Consent checkbox, the calibration task, uploading it | done: `src/api-service/static/index.html` (Answer tab card, Settings → Withdraw); spec in [Frontend](#frontend) |
+| Frontend (Yide) | Consent checkbox, the calibration task, uploading it | done: `src/frontend/app.js` (Record → "Calibrate eye contact" popup, Settings → Withdraw; the old api-service page is gone); spec in [Frontend](#frontend) |
 | api-service (Yide) | Saving consent and the task, calling visual, withdrawal | done: `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration`, `POST /consent/withdraw` in `src/api-service/main.py`, 8 tests; spec in [api-service](#api-service) |
 | Visual | Keeps features when asked (`keep_features`) | done |
 | Training | Ingests consented sessions into the pipeline | done: [Training](#training) |
@@ -103,12 +103,13 @@ app must not depend on it. Suggested text (if you change it, change `consent_ver
 > can withdraw at any time in Settings, and we'll delete them. Your feedback works the same either way.
 
 Send it before the task: `POST /sessions/{id}/consent` with
-`{"training_consent": true|false, "consent_version": "2026-11-v1", "client_id": "<id>"}`.
-`client_id` is a random id generated once per browser (`crypto.randomUUID()`, kept in
-`localStorage`) or the user's account id if the app has accounts. The server hashes it; the
-frontend never needs to.
+`{"training_consent": true|false, "consent_version": "2026-11-v1"}`, using a session id of its own
+for the calibration (not an interview answer's). The browser is identified by the HttpOnly
+`grc_learner` cookie that api-service sets (`src/api-service/identity.py`); the page sends no id and
+can't read the cookie. The first browser to use a session id owns it; another browser gets 409.
 
-Settings needs a **Withdraw** button calling `POST /consent/withdraw` with the same `client_id`.
+Settings needs a **Withdraw** button calling `POST /consent/withdraw` with `{}` (this browser, by its
+cookie). Show the `withdraw_code` from the consent response so the user can withdraw from elsewhere.
 
 ### 2. The calibration task
 
@@ -174,18 +175,20 @@ When the task ends: `POST /sessions/{id}/calibration` as `multipart/form-data` w
 
 ### 1. `POST /sessions/{id}/consent`
 
-Body: `{"training_consent": bool, "consent_version": str, "client_id": str}`. Write
-`sessions/<id>/consent.json` (format above) with:
+Body: `{"training_consent": bool, "consent_version": str}`. The session id is claimed for this
+browser (`owner.json`; 409 if another browser owns it). Write `sessions/<id>/consent.json` (format
+above) with the browser's pseudonym, computed from its `grc_learner` cookie token:
 
 ```python
 import hashlib, hmac, os
 salt = os.environ["GAZE_USER_HASH_SALT"]          # from Secret Manager, never in the repo
-user_hash = hmac.new(salt.encode(), client_id.encode(), hashlib.sha256).hexdigest()
+user_hash = hmac.new(salt.encode(), browser_token.encode(), hashlib.sha256).hexdigest()
 ```
 
-Using a secret salt means the hash can't be reversed into the client id by guessing. Create the
-secret once (`gcloud secrets create gaze-user-hash-salt` with a long random value) and give
-api-service's service account `roles/secretmanager.secretAccessor` on it. Never log `client_id`.
+The same `user_hash` keys the browser's saved answers and session ownership. Using a secret salt
+means the hash can't be reversed into the token by guessing. Create the secret once
+(`gcloud secrets create gaze-user-hash-salt` with a long random value) and give api-service's
+service account `roles/secretmanager.secretAccessor` on it. Never log the token.
 
 ### 2. `POST /sessions/{id}/calibration`
 
@@ -203,13 +206,17 @@ Multipart: `video` and `gaze_task`.
 
    `keep_features` is true **only** if `training_consent` is true and `withdrawn_at` is null.
    Visual then writes `calibration_evaluate.parquet` next to the video (its service account
-   already has write access to the sessions bucket).
+   already has write access to the sessions bucket). Consent is read again once visual is done:
+   if it was withdrawn meanwhile, what visual wrote is deleted.
 4. The calibration clip doesn't need to appear in the user's feedback.
 
 ### 3. `POST /consent/withdraw`
 
-Body: `{"client_id": str}`. Compute `user_hash`, then for every session whose `consent.json` has
-that hash: set `withdrawn_at` to now and delete `calibration_evaluate.parquet`. Then let the
+Body: `{}` (this browser: `user_hash` from its cookie) or `{"withdraw_code": "<64 hex>"}` (the code
+returned at consent, usable from any device). For every session whose `consent.json` has that hash:
+set `withdrawn_at` to now and delete `calibration_evaluate.parquet` and any calibration clip left. Those
+sessions are found through an index written with each consent, `consents/<user_hash>/<session_id>` (not by
+reading every `consent.json`; the first withdrawal on an older bucket builds it once). Then let the
 training owner know the hash (or its first 12 characters), so it's removed from existing training
 inputs (see [Withdrawal](#withdrawal-and-deletion)).
 
@@ -219,7 +226,7 @@ inputs (see [Withdrawal](#withdrawal-and-deletion)).
 - [ ] Without consent: `consent.json` says `false`, and there's no `calibration_evaluate.parquet`.
 - [ ] Two sessions from the same browser get the same `user_hash`; different browsers don't.
 - [ ] Withdrawing sets `withdrawn_at` and deletes the features for all that user's sessions.
-- [ ] No `client_id` appears in any log.
+- [ ] No cookie token appears in any log.
 
 ## Training
 

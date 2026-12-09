@@ -5,7 +5,11 @@ import {
   PACE, paceSeries, paceSummary, findHedges, hedgeCounts,
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
-  verdict, metricOf, skillOf,
+  verdict, metricOf, skillOf, noExercisesText,
+  errorDetail, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
+  profileTooLong, healthSummary, uploadStep, videoType, questionKey,
+  uploadRoute, NEEDS_COOKIES_TEXT, uploadLost, uploadAlreadyAnalyzed, analysisFailure, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
+  sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "./logic.js";
 import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
 import { STEPS, analysisProgress, WAIT_TIPS } from "./progress.js";
@@ -16,10 +20,12 @@ const API = (document.querySelector('meta[name="api-base"]')?.content ?? "/api")
 const api = (path) => API + path;
 const EXT = [".mp4", ".mov", ".webm", ".mkv", ".avi"];
 const MAX_MB = 500;
-const MAX_REC_S = 180;
+const MAX_REC_S = 180;          // in-page recording stops itself here (well under logic.js MAX_VIDEO_S, 10 min)
+// Recorder bitrate caps: a 3-minute answer stays under 30 MB, small enough even without the direct upload.
+const REC_BITS = { videoBitsPerSecond: 1_200_000, audioBitsPerSecond: 96_000 };
 const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-let file = null, fileSource = "", xhr = null, attemptId = "";
+let file = null, fileSource = "", job = null, attemptId = "", attemptFor = null;
 let prep = null;              // {t0, thinkS, timer} during think time / countdown before recording
 let fileSeconds = null;        // the answer's length when known: sizes the progress estimates
 let question = null;           // {question_id, question_text, company_context?} or null: what /analyze sends
@@ -38,38 +44,54 @@ function el(tag, cls, text) {
   return e;
 }
 
-/* ---------- browser id (no account; only its salted hash is stored) ---------- */
-function clientId() {
-  try {
-    let id = localStorage.getItem("grc_client_id");
-    if (!id) { id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); localStorage.setItem("grc_client_id", id); }
-    return id;
-  } catch { return "no-storage-" + Date.now(); }
-}
+/* ---------- who this browser is: api-service's HttpOnly cookie (no account; only its hash is stored) ----------
+   History, practice memory, rounds and consent all belong to that one cookie. Same-origin requests send it on
+   their own; the page never sees it. GET /me gives a short pseudonym for Settings. */
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode: keep it on screen only */ } },
 };
-$("client-id-short").textContent = clientId().slice(0, 8) + "…";
+try { localStorage.removeItem("grc_client_id"); } catch { /* no storage */ }   // the old id, replaced by the cookie
+// Cookies off: each request is a new browser to api-service, so history and practice memory aren't kept, a direct
+// upload can't be found by the /analyze after it (runAnalysis), and a round or a calibration can't be tied
+// together: Home lists questions without a round, Calibrate refuses up front, and so does Analyze with a typed
+// Session ID (analyze). Home, Settings, Progress and Advanced say so.
+const cookiesOff = () => navigator.cookieEnabled === false;
+const randomId = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "")
+  : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""));
+async function loadMe() {
+  try { const j = await request("/me"); $("client-id-short").textContent = (j && j.id) || "—"; }
+  catch { $("client-id-short").textContent = "unavailable"; }
+}
+// The start-up GET /me (see "start" below). Every later API call waits for it to settle, answered or not, Settings'
+// own GET /me too: on a first visit a call sent before it returns goes without the cookie it sets (and is refused as
+// "cookies are off"), and a second cookieless /me would be given a second cookie.
+let meReady = null;
+// api-service gives a new cookie only to a GET /me with this header: a link or form from another site can't add
+// one, so it can't make the browser swap its cookie. Sent on every API call (fetch and XHR to /api), never to storage.
+const PAGE_HEADERS = { "X-GRC-Page": "1" };
 
-async function request(path, opts = {}) {
-  const headers = { "X-Client-ID": clientId(), ...(opts.headers || {}) };
+// One API call: {status, body}; status 0 when the server can't be reached (or the call was aborted).
+// A 204 or an empty reply has body null.
+async function call(path, opts = {}) {
+  await meReady;                   // still null while the start-up /me itself goes out
   let r;
-  try { r = await fetch(api(path), { ...opts, headers }); }
-  catch { throw new Error("Couldn't reach the server. Check that the app is running and try again."); }
+  try { r = await fetch(api(path), { ...opts, headers: { ...opts.headers, ...PAGE_HEADERS } }); }
+  catch { return { status: 0, body: null }; }
   let body = null;
-  try { body = await r.json(); } catch { /* empty or not JSON */ }
-  if (!r.ok) {
-    const e = new Error(detailText(body, r.status));
-    e.status = r.status;
+  if (r.status !== 204) { try { body = await r.json(); } catch { /* empty or not JSON */ } }
+  return { status: r.status, body };
+}
+// The same, throwing an Error with the server's message (and .status, .body) unless it's a 2xx.
+async function request(path, opts = {}) {
+  const { status, body } = await call(path, opts);
+  if (!status) throw new Error("Couldn't reach the server. Check that the app is running and try again.");
+  if (status < 200 || status >= 300) {
+    const e = new Error(errorDetail(body, status));
+    e.status = status; e.body = body;
     throw e;
   }
   return body;
-}
-function detailText(body, status) {
-  if (body && typeof body.detail === "string") return body.detail;
-  if (body && typeof body.error === "string") return body.error;
-  return "The server rejected the request (" + status + ").";
 }
 
 /* ---------- views ---------- */
@@ -85,14 +107,23 @@ function show(name) {
   for (const b of document.querySelectorAll("nav button")) {
     if (b.dataset.view === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
-  if (!["record", "retry", "processing"].includes(name) && !isRecording()) cameraOff();
+  // Off for "processing" too (analyze() never starts during think time or a recording): left on, the camera would
+  // run with nothing on screen showing it.
+  if (!["record", "retry"].includes(name) && !isRecording()) cameraOff();
+  if (name === "record") drawSidNote();
   if (name !== "results") $("rv-video").pause();
   if (name === "progress") loadProgress();
   if (name === "drills") renderDrills();
-  if (name === "settings") showCode();
+  if (name === "settings") { showCode(); loadMemory(); loadMe(); }   // always what the server has now
   window.scrollTo({ top: 0 });
 }
-document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+// The main menu waits while a recording or an analysis is running: leaving would keep the camera recording
+// off-screen, or lose the exercise the answer belongs to.
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  if (job) { $("pc-nav").hidden = false; return; }          // first: the processing page is the one on screen
+  if (isRecording()) { $("go-hint").textContent = "Stop your recording first, then switch pages."; return; }
+  show(b.dataset.view);
+}));
 // Back on Progress and Settings: wherever you were before (never a half-finished upload).
 const backTo = () => previous === "retry" ? (lastResult ? "results" : "practice")
   : ["processing", current].includes(previous) ? "practice" : previous;
@@ -100,27 +131,32 @@ $("progress-back").addEventListener("click", () => show(backTo()));
 $("settings-back").addEventListener("click", () => show(backTo()));
 $("drills-back").addEventListener("click", () => show(backTo()));
 
-/* ---------- API health pill ---------- */
+/* ---------- API health pill ----------
+   Once a minute, and not while the tab is hidden: each check can wake the scaled-to-zero services. */
+const HEALTH_MS = 60000;
+let healthAt = 0;
 async function pollHealth() {
   const pill = $("pill");
+  healthAt = Date.now();
   try {
-    const r = await fetch(api("/health"));
-    const j = await r.json();
-    const down = Object.entries(j.services || {}).filter(([, v]) => v !== "ok" && v !== "mock").map(([k]) => k);
-    if (j.history === "down") down.push("history");
-    pill.classList.toggle("down", down.length > 0);
-    $("pill-text").textContent = down.length ? "API · " + down.join(", ") + " down" : "API · ok" + (j.mock ? " · mock" : "");
+    const r = await fetch(api("/health"), { headers: PAGE_HEADERS });
+    const h = healthSummary(await r.json());
+    pill.classList.toggle("down", h.down);
+    $("pill-text").textContent = h.text;
   } catch {
     pill.classList.add("down");
     $("pill-text").textContent = "API · unreachable";
   }
 }
-pollHealth();
-setInterval(pollHealth, 15000);
+function startHealth() {
+  pollHealth();
+  setInterval(() => { if (!document.hidden) pollHealth(); }, HEALTH_MS);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - healthAt >= HEALTH_MS) pollHealth(); });
+}
 
 /* ================= Practice: step 1, the question ================= */
 $("company-mode").addEventListener("change", () => { $("company").disabled = !$("company-mode").checked; });
-(async () => {
+async function loadCompanies() {
   try {
     const catalog = await request("/companies");
     if (!catalog.companies || !catalog.companies.length) throw new Error("none");
@@ -131,7 +167,7 @@ $("company-mode").addEventListener("change", () => { $("company").disabled = !$(
     $("company").hidden = true;
     $("company-note").textContent = "Company practice is unavailable right now. General practice still works.";
   }
-})();
+}
 
 // The three ways to start: each card opens in place; opening one closes the other.
 function openOption(id, open) {
@@ -147,16 +183,30 @@ function openOption(id, open) {
 }));
 
 let chosen = false;              // a question (or "no question") has been picked on Home
+const NO_QUESTION_TEXT = "You'll get speech and eye-contact feedback, but the content isn't graded without a question.";
 function pickQuestion(q, { keepRetry = false, skipped = false } = {}) {
+  if (isRecording()) return;                // never relabel a recording in progress
   if (!keepRetry) setRetry(null);
   question = q; picked = q; chosen = true;
+  $("round-gone").hidden = true;
+  drawChosen(skipped ? NO_QUESTION_TEXT : "");
+  show("record");
+}
+// The Record page's question box: Home's pick, which is what the Record page's answer is sent with.
+function drawChosen(note = "") {
+  const q = picked;
   $("q-chosen-label").textContent = !q ? "No question"
     : q.practice_id ? (q.round_index >= 0 ? "Practice round · question " + (q.round_index + 1) + " of " + roundTotal() : "Practice round · follow-up")
     : q.company_context ? q.company_context.name + " practice question" : "Your question";
-  $("q-chosen-text").textContent = q ? q.question_text : (skipped ? "You'll get speech and eye-contact feedback, but the content isn't graded without a question." : "");
-  if (file) $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
-  show("record");
+  $("q-chosen-text").textContent = q ? q.question_text : note;
+  if (file && !isRecording()) $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
+  drawSidNote();
 }
+// A round answer is filed under the round's own ID (api-service ignores a typed one), so analyze() doesn't send the
+// Advanced Session ID with it and leaves it for the next other answer: say so next to the field.
+const roundAnswer = () => !retry && !!(question && question.practice_id);
+function drawSidNote() { $("sid-round").hidden = !(roundAnswer() && $("sid").value.trim()); }
+$("sid").addEventListener("input", drawSidNote);
 // Home shows a "continue" strip when a question is already chosen.
 function showContinue() {
   $("q-continue").hidden = !chosen;
@@ -196,25 +246,32 @@ $("q-go").addEventListener("click", async () => {
   const err = $("q-err"); err.hidden = true;
   const jd = $("jd").value.trim(), cv = $("cv").value.trim();
   if (!jd || !cv) { err.textContent = "Paste both the job description and the résumé, or type your own question instead."; err.hidden = false; return; }
-  $("q-go").disabled = true; $("q-status").hidden = false;
+  const tooLong = profileTooLong(jd, cv);
+  if (tooLong) { err.textContent = tooLong; err.hidden = false; return; }
+  $("q-go").disabled = true; $("q-status").hidden = false; $("round-gone").hidden = true;
   $("q-list").replaceChildren();
   const prefs = { company_specific: $("company-mode").checked, ...($("company-mode").checked ? { company: $("company").value } : {}) };
   try {
-    // 1. a tracked practice round (learner memory, follow-up on the weakest answer)
-    try {
-      const j = await startRound({ job_description: jd, resume_text: cv, num_questions: 4, ...prefs });
-      setRound({ practice_id: j.practice_id, questions: j.questions || [], answered: {}, progress: j.progress, followup: null });
-      openOption("opt-jd", false);
-      $("round-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    } catch (e) {
-      if (e.status === 422) throw e;               // a problem with the inputs: say so, don't fall back
+    // 1. a tracked practice round (learner memory, follow-up on the weakest answer). Not with cookies off: the
+    //    round's answers would each come from a new browser and never count, so the résumé and JD aren't sent to it.
+    let note = ROUNDS_NEED_COOKIES_TEXT;
+    if (!cookiesOff()) {
+      try {
+        const j = await startRound({ job_description: jd, resume_text: cv, num_questions: 4, ...prefs });
+        setRound({ practice_id: j.practice_id, questions: j.questions || [], answered: {}, progress: j.progress, followup: null });
+        loadMemory();                              // Settings shows the saved résumé (and its delete button) right away
+        openOption("opt-jd", false);
+        $("round-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      } catch (e) {
+        if (!fallsBackToQuestions(e.status, e.body)) throw e;   // a problem with the inputs: say so, don't fall back
+        note = roundFallbackNote(e.status, e.body);             // the server's reason (403: needs cookies), if any
+      }
     }
-    // 2. rounds unavailable (RAG down, mock mode, older api-service): untracked questions
+    // 2. no round (cookies off or refused, RAG down or out of questions, mock mode, older api-service): untracked questions
     const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4, company_specific: prefs.company_specific, company: $("company").value }) });
-    drawQuestionList(j.questions || [], (j.mock ? "Mock mode: the API returns a fixed example question. " : "") +
-      "Practice rounds are unavailable right now, so these answers won't count toward a round.");
+    drawQuestionList(j.questions || [], (j.mock ? "Mock mode: the API returns a fixed example question. " : "") + note);
   } catch (e) {
     err.textContent = e.status === 502 ? "The question bank is unavailable right now. Type your own question instead, or skip." : e.message;
     err.hidden = false;
@@ -226,6 +283,7 @@ $("q-go").addEventListener("click", async () => {
    which round is active and which of its questions were answered (localStorage grc_round). */
 let round = null;                 // {practice_id, questions, answered: {question_id: {session_id, mean}}, progress, followup}
 let memory = null;                // GET /learner/memory, or null when there is none
+let memoryUnknown = false;        // the last GET /learner/memory failed: there may be a memory we couldn't read
 
 async function startRound(body) {
   const post = (extra) => request("/practice-rounds", { method: "POST", headers: { "content-type": "application/json" },
@@ -237,10 +295,23 @@ async function startRound(body) {
     return post(memory ? { revision: memory.revision } : {});
   }
 }
+const savedRound = () => { try { return JSON.parse(store.get("grc_round") || "null"); } catch { return null; } };
 function saveRound() {
-  if (round) store.set("grc_round", JSON.stringify({ practice_id: round.practice_id, answered: round.answered }));
-  else { try { localStorage.removeItem("grc_round"); } catch { /* no storage */ } }
+  if (!round) { try { localStorage.removeItem("grc_round"); } catch { /* no storage */ } return; }
+  // another tab may have answered questions of the same round: keep both, never the last writer only
+  const other = savedRound();
+  if (other && other.practice_id === round.practice_id) round.answered = { ...(other.answered || {}), ...round.answered };
+  store.set("grc_round", JSON.stringify({ practice_id: round.practice_id, answered: round.answered }));
 }
+// Another tab answered a question of this round: don't offer it here again.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "grc_round" || !round) return;
+  let other = null;
+  try { other = JSON.parse(e.newValue || "null"); } catch { return; }
+  if (!other || other.practice_id !== round.practice_id) return;
+  round.answered = { ...(other.answered || {}), ...round.answered };
+  renderRound();
+});
 function setRound(r) { round = r; saveRound(); renderRound(); }
 const roundTotal = () => (round ? round.questions.length : 0);
 const roundAnswered = () => (round ? round.questions.filter((q) => round.answered[q.question_id]).length : 0);
@@ -307,14 +378,19 @@ function renderRoundFollowup() {
 }
 async function loadRoundFollowup(btn) {
   btn.disabled = true; btn.textContent = "Picking a question…";
+  const old = btn.nextElementSibling;
+  if (old && old.classList.contains("error")) old.remove();       // one message per button, not a stack
   try {
     round.followup = await request("/practice-rounds/" + encodeURIComponent(round.practice_id) + "/followup", { method: "POST" });
     renderRound();
     showRoundStatus();
   } catch (e) {
+    // the round is gone (memory deleted, maybe in another tab): every click would get the same 404
+    if (e.status === 401 || e.status === 404) return roundLost(ROUND_GONE_FOLLOWUP_TEXT);
     btn.disabled = false; btn.textContent = "Get my follow-up question";
-    const msg = e.status === 409 ? "Some answers in this round weren't graded yet. Answer them again, then try this." : e.message;
-    btn.after(el("div", "error small", msg));
+    // the 409 that carries the round's progress: some answers have no valid scores yet
+    const ungraded = e.status === 409 && e.body && e.body.detail && typeof e.body.detail === "object" && !Array.isArray(e.body.detail);
+    btn.after(el("div", "error small", ungraded ? "Some answers in this round weren't graded yet. Answer them again, then try this." : e.message));
   }
 }
 // The follow-up runs on the follow-up page: a new question, with the round's goal for the weakest area.
@@ -368,10 +444,11 @@ function recordRoundAnswer(r) {
   saveRound(); renderRound();
 }
 
-// Returning learners: their saved résumé/JD (GET /learner/memory, 401/404 = none) and active round.
+// Returning learners: their saved résumé/JD (GET /learner/memory; 204 = none) and active round.
+// A failed read is not "nothing saved": Settings says it couldn't check, and keeps Delete (memoryUnknown).
 async function loadMemory() {
-  try { memory = await request("/learner/memory"); }
-  catch { memory = null; }
+  try { memory = (await request("/learner/memory")) || null; memoryUnknown = false; }
+  catch { memory = null; memoryUnknown = true; }
   const p = (memory && memory.profile) || {};
   if (p.job_description && p.resume_text && !$("jd").value && !$("cv").value) {
     $("jd").value = p.job_description; $("cv").value = p.resume_text; $("q-saved").hidden = false;
@@ -380,8 +457,7 @@ async function loadMemory() {
   return memory;
 }
 async function restoreRound() {
-  let saved = null;
-  try { saved = JSON.parse(store.get("grc_round") || "null"); } catch { saved = null; }
+  const saved = savedRound();
   if (!saved || !saved.practice_id) return;
   try {
     const j = await request("/practice-rounds/" + encodeURIComponent(saved.practice_id));
@@ -392,7 +468,12 @@ async function restoreRound() {
 }
 function renderMemory() {
   const cm = memory && memory.coaching_memory;
-  $("mem-delete").hidden = !memory;
+  $("mem-delete").hidden = !memory && !memoryUnknown;      // hidden only when GET said 204 (none)
+  if (memoryUnknown) {
+    $("mem-status").textContent = "Couldn't check your practice memory right now, so it may still hold your résumé " +
+      "and job description. Open Settings again to retry, or delete it below.";
+    return;
+  }
   if (!memory) { $("mem-status").textContent = "Nothing saved. Memory starts when you start a practice round."; return; }
   const weak = ((cm && cm.recurring_weaknesses) || []).map((w) => pretty(w.dimension));
   $("mem-status").textContent = "Saved: your résumé and job description" +
@@ -400,15 +481,34 @@ function renderMemory() {
     (weak.length ? ". Recurring weak areas: " + weak.join(", ") + "." : ".");
 }
 $("mem-delete").addEventListener("click", async () => {
-  if (!window.confirm("Delete your saved résumé, job description, practice rounds and coaching history? This can't be undone.")) return;
+  if (!window.confirm("Delete your saved résumé, job description, practice rounds and coaching history? Your saved answers stay in your history. This can't be undone.")) return;
   const s = $("mem-delete-status"); s.textContent = "Deleting…";
-  try {
-    await request("/learner/memory", { method: "DELETE" });
-    memory = null; setRound(null); renderMemory();
-    drillPool = []; try { localStorage.removeItem("grc_drill_pool"); } catch { /* no storage */ }   // it came from the résumé
-    s.textContent = "Deleted.";
-  } catch (e) { s.textContent = "Couldn't delete: " + e.message; }
+  let text = "Deleted.";
+  try { await request("/learner/memory", { method: "DELETE" }); }
+  catch (e) {
+    // 404: there was none (Delete stays offered when the read failed): the same clean-up, without "Deleted."
+    if (e.status !== 404) { s.textContent = "Couldn't delete: " + e.message; return; }
+    text = "There was no practice memory to delete.";
+  }
+  // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does.
+  memory = null; memoryUnknown = false; if (dropRoundSelection()) chosen = true;
+  renderMemory();
+  if (!$("q-saved").hidden) { $("jd").value = ""; $("cv").value = ""; }   // Home's copy came from the memory
+  $("q-saved").hidden = true;
+  drillPool = []; try { localStorage.removeItem("grc_drill_pool"); } catch { /* no storage */ }   // it came from the résumé
+  s.textContent = text;
 });
+// The round is gone (memory deleted, or the server no longer has it): forget it and any question picked from it.
+// The Record page then shows "no question", which is what its next answer sends. True if a round question was picked.
+function dropRoundSelection() {
+  if (retry && retry.round) setRetry(null);          // the round's follow-up, on the follow-up page
+  const dropped = !!(picked && picked.practice_id);
+  if (dropped) { picked = null; chosen = false; }
+  if (question && question.practice_id) question = null;
+  setRound(null);
+  if (dropped) drawChosen("Your practice round is gone, so this answer has no question. " + NO_QUESTION_TEXT);
+  return dropped;
+}
 
 /* ---------- retries ---------- */
 function setRetry(r) {
@@ -532,7 +632,7 @@ function startRetry(result, exercise) {
 }
 
 /* ================= Practice: step 2, record or upload ================= */
-let stream = null, recorder = null, chunks = [], recTimer = null, recT0 = 0, playbackUrl = null;
+let stream = null, recorder = null, chunks = [], recTimer = null, recT0 = 0, playbackUrl = null, recCapped = false;
 const isRecording = () => !!recorder && recorder.state === "recording";
 
 function selectTab(which) {
@@ -545,26 +645,44 @@ function selectTab(which) {
 $("tab-record").addEventListener("click", () => selectTab("record"));
 $("tab-upload").addEventListener("click", () => selectTab("upload"));
 
+// One camera request at a time. cameraOff() while the permission prompt is open cancels it (camGen), so a
+// stream granted after the user left is stopped at once instead of staying live.
+let camPending = null, camGen = 0;
+const camMessage = (text) => { $("cam-empty").querySelector("p").textContent = text; };
 async function cameraOn() {
   if (stream) return true;
+  if (camPending) return camPending;
+  if (window.isSecureContext === false) {
+    camMessage("Recording needs a secure page (https://) or localhost. Upload a video instead.");
+    return false;
+  }
   if (!navigator.mediaDevices || !window.MediaRecorder) {
-    $("cam-empty").querySelector("p").textContent = "This browser can't record video. Upload a video instead.";
+    camMessage("This browser can't record video. Upload a video instead.");
     return false;
   }
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
-  } catch {
-    $("cam-empty").querySelector("p").textContent = "Camera or microphone access was blocked. Allow it from the browser's address bar, or upload a video instead.";
-    return false;
-  }
-  $("preview").srcObject = stream;
-  $("preview").hidden = false; $("playback").hidden = true; $("cam-empty").hidden = true;
-  $("rec-start").disabled = false;
-  applyHide();
-  liveGazeOn();
-  return true;
+  const gen = camGen;
+  const p = (async () => {
+    let s;
+    try {
+      s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+    } catch {
+      if (gen === camGen) camMessage("Camera or microphone access was blocked. Allow it from the browser's address bar, or upload a video instead.");
+      return false;
+    }
+    if (gen !== camGen || stream) { s.getTracks().forEach((t) => t.stop()); return !!stream; }
+    stream = s;
+    $("preview").srcObject = stream;
+    $("preview").hidden = false; $("playback").hidden = true; $("cam-empty").hidden = true;
+    $("rec-start").disabled = false;
+    applyHide();
+    liveGazeOn();
+    return true;
+  })();
+  camPending = p;
+  try { return await p; } finally { if (camPending === p) camPending = null; }
 }
 function cameraOff() {
+  camGen++; camPending = null;
   cancelPrep();
   liveGazeOff();
   if (stream) stream.getTracks().forEach((t) => t.stop());
@@ -600,12 +718,13 @@ function drawLight(light) {
 function drawLiveGaze(u) {
   drawLight(u && u.light);
   const show = !!u && u.status !== "unavailable";
+  // cleared once the hints give up mid-recording, so finishRec doesn't cover the notice with a partial estimate
+  liveShareNow = recordingShare(u, recordingGaze);
   $("gaze-ring").hidden = !show; $("gaze-chip").hidden = !show;
-  if (u && u.status === "unavailable") { $("gaze-summary").hidden = false; $("gaze-summary").textContent = "The live hints couldn't load here (it needs an internet connection). Recording works as usual."; }
+  if (u && u.status === "unavailable") { $("gaze-summary").hidden = false; $("gaze-summary").textContent = liveHintsOffText(u.reason); }
   if (!show) return;
   $("gaze-ring").dataset.state = u.status; $("gaze-chip").dataset.state = u.status;
   $("gaze-text").textContent = GAZE_TEXT[u.status] || "";
-  liveShareNow = recordingGaze ? u.share : null;
 }
 function liveGazeOn() {
   if (liveGaze || !stream || !gazeWanted()) return;
@@ -643,11 +762,11 @@ function startRec() {
   const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
     .find((m) => MediaRecorder.isTypeSupported(m)) || "";
   chunks = [];
-  recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = finishRec;
   recorder.start(1000);
-  recT0 = performance.now();
+  recT0 = performance.now(); recCapped = false;
   if (liveGaze) liveGaze.reset();
   recordingGaze = true; liveShareNow = null; $("gaze-summary").hidden = true;
   $("rec-time").textContent = "0:00";
@@ -659,7 +778,7 @@ function startRec() {
     const s = (performance.now() - recT0) / 1000;
     $("rec-time").textContent = clock(s);
     $("rec-badge").classList.toggle("over", !!limit && s > limit);
-    if (s >= MAX_REC_S) stopRec();
+    if (s >= MAX_REC_S && isRecording()) { recCapped = true; stopRec(); }
   }, 250);
   $("rec-start").hidden = true; $("rec-stop").hidden = false; $("rec-redo").hidden = true;
   setFile(null);
@@ -688,6 +807,7 @@ function finishRec() {
   $("rec-start").hidden = false; $("rec-stop").hidden = true; $("rec-redo").hidden = false;
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
   setFile(new File([blob], "answer-" + stamp + ext, { type }), "recorded", seconds);
+  if (recCapped && file) $("go-hint").textContent = recordingStoppedText(MAX_REC_S) + (question ? "" : " No question chosen: content won't be graded.");
 }
 // Think time and a 3-2-1 countdown before the recorder starts (logic.js prepPhase). The camera and the
 // live hints are already on, so this is also the time to fix the light. The length is a choice kept for every
@@ -701,6 +821,7 @@ function beginPrep() {
     ? "“" + question.question_text + "”" : "No question: answer whatever you'd like to practice.";
   $("prep").hidden = false;
   $("rec-start").hidden = true; $("rec-redo").hidden = true;
+  $("go").disabled = true;               // no Analyze during think time: the recorder would start behind it
   tickPrep();
   if (prep) prep.timer = setInterval(tickPrep, 200);
   $("prep-skip").focus();
@@ -731,6 +852,7 @@ function cancelPrep() {
   endPrep();
   $("rec-start").hidden = false;
   $("rec-redo").hidden = !(file && fileSource === "recorded");
+  $("go").disabled = !file || checkingLength;   // the answer chosen before, if any, can be analyzed again
 }
 $("prep-skip").addEventListener("click", () => { if (prep) { prep.t0 = performance.now() - prep.thinkS * 1000; tickPrep(); } });
 $("prep-cancel").addEventListener("click", () => { cancelPrep(); $("rec-start").focus(); });
@@ -761,7 +883,7 @@ function setFile(f, source = "upload", seconds = null) {
   showError("");
   file = null; fileSource = ""; fileSeconds = null;
   $("go").disabled = true;
-  $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB";
+  $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB and " + MAX_VIDEO_S / 60 + " min";
   $("go-hint").textContent = "Record or choose a video first.";
   if (!f) return;
   const ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
@@ -769,30 +891,63 @@ function setFile(f, source = "upload", seconds = null) {
   if (f.size > MAX_MB * 1024 * 1024) return showError("That file is larger than " + MAX_MB + " MB.");
   if (!f.size) return showError("That recording is empty. Check your camera and try again.");
   file = f; fileSource = source; fileSeconds = seconds;
-  if (seconds === null) readDuration(f);
-  attemptId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, "").slice(0, 32);
+  if (seconds === null) {
+    readDuration(f).then((s) => {
+      if (file !== f || s === null) return;
+      fileSeconds = s;
+      const tooLong = videoTooLong(s);
+      if (tooLong && !job) { setFile(null); $("file").value = ""; showError(tooLong); }
+    });
+  }
+  attemptFor = null;                       // a new answer: analyze() gives it a new attempt_id
   const mb = (f.size / 1048576).toFixed(1) + " MB";
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
   $("go").disabled = false;
   $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
 }
-// An uploaded video's length, read from its metadata in the browser (nothing is sent).
+// An uploaded video's length in seconds, read from its metadata by a detached <video> (nothing is sent). Resolves
+// null when the browser can't tell (an unknown format, no duration in the file) within DURATION_WAIT_MS: then the
+// video is sent, and the speech and face services measure it: over 10 minutes, POST /analyze answers 422 with
+// a message that is shown as is (no "Try the upload again"). One read per file, so Analyze waits for the same one.
+const DURATION_WAIT_MS = 5000;
+let durationRead = { file: null, seconds: null };
 function readDuration(f) {
-  const v = document.createElement("video"), url = URL.createObjectURL(f);
-  v.preload = "metadata";
-  const end = () => URL.revokeObjectURL(url);
-  v.onloadedmetadata = () => { if (file === f && Number.isFinite(v.duration)) fileSeconds = v.duration; end(); };
-  v.onerror = end;
-  v.src = url;
+  if (durationRead.file === f) return durationRead.seconds;
+  const seconds = new Promise((resolve) => {
+    const v = document.createElement("video"), url = URL.createObjectURL(f);
+    let timer = null;
+    const end = (secs) => {
+      clearTimeout(timer);
+      v.onloadedmetadata = v.onerror = null;
+      v.removeAttribute("src"); URL.revokeObjectURL(url);
+      resolve(secs);
+    };
+    timer = setTimeout(() => end(null), DURATION_WAIT_MS);
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = () => end(Number.isFinite(v.duration) && v.duration > 0 ? v.duration : null);
+    v.onerror = () => end(null);
+    v.src = url;
+  });
+  durationRead = { file: f, seconds };
+  return seconds;
 }
-$("choose").addEventListener("click", () => $("file").click());
-$("file").addEventListener("change", (e) => setFile(e.target.files[0]));
+// Not while a recording runs (the Upload tab leaves it running): when it stops it would replace the chosen video.
+const RECORDING_BUSY_TEXT = "You're still recording: go back to “Record here” and stop it first, then choose a video.";
+function chooseUpload(f) {
+  if (isRecording()) { $("file").value = ""; return showError(RECORDING_BUSY_TEXT); }
+  setFile(f);
+}
+$("choose").addEventListener("click", () => { if (isRecording()) showError(RECORDING_BUSY_TEXT); else $("file").click(); });
+$("file").addEventListener("change", (e) => chooseUpload(e.target.files[0]));
 const drop = $("drop");
 ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
+drop.addEventListener("drop", (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) chooseUpload(f); });
+// A file dropped anywhere else would make the browser leave the app to show it (dropped text still works).
+const hasFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+["dragover", "drop"].forEach((t) => document.addEventListener(t, (e) => { if (hasFiles(e)) e.preventDefault(); }));
 
-/* ---------- POST /analyze ---------- */
+/* ---------- POST /analyze (with POST /uploads first; see runAnalysis) ---------- */
 // The steps on the processing page. Upload is measured; the server steps are estimates (progress.js).
 let stageTimer = null, tipTimer = null;
 const STEP_SUB = {
@@ -826,25 +981,108 @@ function startTips() {
   tipTimer = setInterval(next, 7000);
 }
 
-function analyze() {
-  if (!file) return;
-  const sid = $("sid").value.trim();
-  if (sid && !/^[A-Za-z0-9_-]{1,64}$/.test(sid)) return showError("Session ID can only use letters, digits, - and _ (max 64).");
-  const fd = new FormData();
-  fd.append("video", file);
-  if (sid) fd.append("session_id", sid);
-  if (question) { fd.append("question_id", question.question_id || ""); fd.append("question_text", question.question_text || ""); }
-  if (question && question.company_context) { fd.append("company_specific", "true"); fd.append("company", question.company_context.company); }
-  if (question && question.practice_id) {               // a practice-round answer: tracked in learner memory
-    fd.append("practice_id", question.practice_id);
-    fd.append("attempt_id", attemptId);                  // the same id on "try again", so the server doesn't count it twice
+// One XMLHttpRequest (for its upload progress) as a promise: {status, body}, status 0 when nothing came back.
+// The job keeps it so Cancel can abort it.
+function send(me, method, url, data, { headers = {}, onProgress = null, onSent = null } = {}) {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    me.xhr = x;
+    x.open(method, url);
+    x.responseType = "json";
+    Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
+    if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    if (onSent) x.upload.onload = onSent;
+    x.onload = () => resolve({ status: x.status, body: x.response });
+    x.onerror = x.onabort = () => resolve({ status: 0, body: null });
+    x.send(data);
+  });
+}
+
+// Upload and analyze one answer. Cloud Run refuses request bodies over 32 MiB, so the video goes straight to
+// storage when api-service offers it (POST /uploads, then a PUT to the URL it signed), and /analyze gets only
+// its upload_id. Without a direct upload (404: local compose) or when it fails, a small enough file goes to
+// /analyze itself (logic.js uploadStep). With cookies off, /analyze can't find a direct upload (each call is a new
+// browser to the server), so a small file skips POST /uploads and a big one is refused (stage "cookies"); an
+// upload /analyze can't find is sent once more as multipart when it fits (else "Try the upload again" sends it
+// anew). Resolves {status, body, stage, direct}; stage says which call answered.
+async function runAnalysis(me, f, fields, ui) {
+  const route = uploadRoute(f.size, navigator.cookieEnabled);
+  if (route === "needs_cookies") return { status: 0, body: null, stage: "cookies" };
+  await meReady;                                       // as call() does: the XHRs below don't go through it
+  if (me.cancelled) return {};
+  let step = "multipart", stage = "ticket", uploadId = "";
+  if (route === "ticket") {
+    me.ctl = new AbortController();
+    const ticket = await call("/uploads", { method: "POST", headers: { "content-type": "application/json" }, signal: me.ctl.signal,
+      body: JSON.stringify({ filename: f.name, content_type: videoType(f.name, f.type), size: f.size }) });
+    me.ctl = null;
+    if (me.cancelled) return {};
+    step = uploadStep("ticket", ticket.status, f.size, ticket.body);
+    if (step === "fail" || step === "retry") return { ...ticket, stage };   // the server's answer, if it gave one
+    if (step === "direct") {
+      const t = ticket.body;
+      stage = "put";
+      const put = await send(me, t.method || "PUT", t.url, f, { headers: t.headers || {}, onProgress: ui.progress, onSent: ui.sent });
+      if (me.cancelled) return {};
+      step = uploadStep("put", put.status, f.size);
+      if (step === "retry") return { ...put, stage };
+      if (step === "direct") { uploadId = t.upload_id; ui.sent(); }
+      else ui.restart();                                 // the progress bar starts over for the fallback
+    }
   }
-  fd.append("client_id", clientId());                                  // saves the answer to this browser's history
-  if (retry && retry.parent) fd.append("parent_session_id", retry.parent);
+  const post = (id) => {
+    const fd = new FormData();
+    if (id) fd.append("upload_id", id); else fd.append("video", f);
+    fields.forEach(([k, v]) => fd.append(k, v));
+    return send(me, "POST", api("/analyze"), fd, { headers: PAGE_HEADERS, ...(id ? {} : { onProgress: ui.progress, onSent: ui.sent }) });
+  };
+  let r = await post(uploadId);
+  if (uploadId && !me.cancelled && uploadLost(r.status, r.body, f.size)) {
+    uploadId = ""; ui.restart();
+    r = await post("");
+  }
+  return { ...r, stage: "analyze", direct: !!uploadId };
+}
+
+let checkingLength = false;
+async function analyze() {
+  // Not during think time or a recording: the recorder would start (or keep going) behind the processing page.
+  if (!file || job || checkingLength || prep || isRecording()) return;
+  // A chosen video's length first (at most DURATION_WAIT_MS): over the limit the server would refuse it, but only
+  // after the whole upload.
+  if (fileSeconds === null && fileSource !== "recorded") {
+    const f = file;
+    checkingLength = true; $("go").disabled = true; $("go-hint").textContent = "Checking the video's length…";
+    try { const s = await readDuration(f); if (file === f && s !== null) fileSeconds = s; }
+    finally { checkingLength = false; }
+    if (file !== f) return;                  // replaced or refused (setFile) meanwhile
+    $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
+    if (prep || isRecording()) return;       // "Start recording" meanwhile: cancelPrep gives Analyze back
+    $("go").disabled = false;
+    if (!["record", "retry"].includes(current)) return;   // left the page meanwhile: don't start
+  }
+  const tooLong = videoTooLong(fileSeconds);
+  if (tooLong) return showError(tooLong);
+  if (uploadRoute(file.size, navigator.cookieEnabled) === "needs_cookies") return showError(NEEDS_COOKIES_TEXT);
+  // The Advanced Session ID belongs to the Record page's non-round answer only, and is used once (see onResult); a
+  // round answer leaves it in place (drawSidNote says so). With cookies off, or shaped like a round answer's own ID,
+  // it is refused here: the server would refuse it too, but only after the whole upload.
+  const sid = retry || roundAnswer() ? "" : $("sid").value.trim();
+  const sidProblem = sessionIdProblem(sid, navigator.cookieEnabled);
+  if (sidProblem) return showError(sidProblem);
+  // A practice answer keeps its attempt_id on "Try the upload again", and gets a new one for another question.
+  if (attemptFor !== questionKey(question)) { attemptId = randomId().slice(0, 32); attemptFor = questionKey(question); }
+  const f = file, q = question, fields = [];
+  if (sid) fields.push(["session_id", sid]);
+  if (q) fields.push(["question_id", q.question_id || ""], ["question_text", q.question_text || ""]);
+  if (q && q.company_context) fields.push(["company_specific", "true"], ["company", q.company_context.company]);
+  if (q && q.practice_id) fields.push(["practice_id", q.practice_id], ["attempt_id", attemptId]);   // tracked in learner memory
+  if (retry && retry.parent) fields.push(["parent_session_id", retry.parent]);
 
   showError("");
-  $("pc-file").textContent = fileSource === "recorded" ? "Recorded answer" : file.name;
-  const t0 = performance.now(), hasQuestion = !!question, durationS = fileSeconds;
+  $("pc-file").textContent = fileSource === "recorded" ? "Recorded answer" : f.name;
+  $("pc-nav").hidden = true;
+  const t0 = performance.now(), hasQuestion = !!q, durationS = fileSeconds;
   let uploadFrac = 0, uploadedAt = null, uploadText = "";
   const tick = () => {
     const now = performance.now();
@@ -852,44 +1090,72 @@ function analyze() {
     drawSteps(analysisProgress({ uploadFrac, hasQuestion, durationS,
       sinceUpload: uploadedAt === null ? null : (now - uploadedAt) / 1000 }), { uploadText });
   };
+  const ui = {
+    progress: (loaded, total) => { uploadFrac = loaded / total; uploadText = Math.round(uploadFrac * 100) + "% of " + (total / 1048576).toFixed(1) + " MB"; },
+    sent: () => { uploadFrac = 1; if (uploadedAt === null) uploadedAt = performance.now(); },
+    restart: () => { uploadFrac = 0; uploadedAt = null; uploadText = ""; },
+  };
   tick();
   clearInterval(stageTimer);
   stageTimer = setInterval(tick, 250);
   startTips();
   show("processing");
 
-  xhr = new XMLHttpRequest();
-  xhr.open("POST", api("/analyze"));
-  xhr.responseType = "json";
-  xhr.upload.onprogress = (e) => {
-    if (!e.lengthComputable) return;
-    uploadFrac = e.loaded / e.total;
-    uploadText = Math.round(uploadFrac * 100) + "% of " + (e.total / 1048576).toFixed(1) + " MB";
-  };
-  xhr.upload.onload = () => { uploadFrac = 1; uploadedAt = performance.now(); };
-  const done = () => { clearInterval(stageTimer); clearInterval(tipTimer); xhr = null; };
-  xhr.onload = () => {
-    const status = xhr.status, body = xhr.response;
-    done();
-    if (status === 200 && body) {
+  const me = job = { cancelled: false, xhr: null, ctl: null };
+  // The menu stays locked (job) until the outcome is on screen, not just until the reply: a menu click in between
+  // would clear the exercise or drill (show → setRetry) that onResult and fail still read.
+  const release = () => { if (job === me) job = null; };
+  runAnalysis(me, f, fields, ui).then((out) => {
+    clearInterval(stageTimer); clearInterval(tipTimer);
+    if (me.cancelled) { release(); return show(retry ? "retry" : "record"); }
+    if (out.stage === "analyze" && out.status === 200 && out.body) {
       // a short beat with every step checked off, so the finish is visible
       drawSteps(analysisProgress({ finished: true, hasQuestion }));
-      return setTimeout(() => onResult(body), REDUCED_MOTION ? 0 : 450);
+      return setTimeout(() => { release(); onResult(out.body, sid, f); }, REDUCED_MOTION ? 0 : 450);
     }
-    const msg = status === 502 ? "Both speech and face analysis failed for this video (" + detailText(body, status) + "). Try again in a moment."
-      : status === 413 ? "That video is too large for the server."
-      : detailText(body, status);
-    fail(msg, status >= 500 || status === 0);
-  };
-  xhr.onerror = () => { done(); fail("Couldn't reach the server. Check that the app is running, then try again.", true); };
-  xhr.onabort = () => { done(); show(retry ? "retry" : "record"); };
-  xhr.send(fd);
+    analysisFailed(me, out, q, sid).finally(release);
+  });
+}
+async function analysisFailed(me, out, q, sid) {
+  const { status, stage, body } = out, practiceId = (q && q.practice_id) || "";
+  // A round answer refused as 401/404: is the round itself gone (memory deleted, another browser identity)?
+  // The menu waits for this check, so Cancel can stop it: the failure is then shown as is.
+  if (stage === "analyze" && practiceId && (status === 401 || status === 404)) {
+    me.ctl = new AbortController();
+    const r = await call("/practice-rounds/" + encodeURIComponent(practiceId), { signal: me.ctl.signal });
+    me.ctl = null;
+    if (r.status === 401 || r.status === 404) return roundLost();
+  }
+  // "try again" sends a fresh attempt_id; not for an upload analyzed before, which is no attempt_id clash
+  if (stage === "analyze" && practiceId && status === 409 && !uploadAlreadyAnalyzed(status, body)) attemptFor = null;
+  // the message, with "Try the upload again" only where trying again can help (logic.js analysisFailure)
+  const { msg, canRetry } = analysisFailure(out, { practiceId, sid });
+  fail(msg, canRetry);
 }
 function fail(msg, canRetry) { show(retry ? "retry" : "record"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
+// The practice round this answer (or the follow-up request) was for no longer exists: back to Home, keeping the
+// recording. index.html has the answer's wording; the follow-up has its own.
+const ROUND_GONE_TEXT = $("round-gone").textContent;
+const ROUND_GONE_FOLLOWUP_TEXT = "Your practice round is no longer available (its practice memory may have been " +
+  "deleted), so there's no follow-up for it. Start a new round or pick another question.";
+function roundLost(text = ROUND_GONE_TEXT) {
+  dropRoundSelection();
+  show("practice");
+  $("round-gone").textContent = text;
+  $("round-gone").hidden = false;
+  $("round-gone").scrollIntoView({ block: "center" });
+}
 $("go").addEventListener("click", analyze);
-$("cancel").addEventListener("click", () => { if (xhr) xhr.abort(); });
+// Cancel stops the upload. Once the video is uploaded the server finishes the analysis anyway (and saves it).
+$("cancel").addEventListener("click", () => {
+  if (!job) return;
+  job.cancelled = true;
+  if (job.ctl) job.ctl.abort();
+  if (job.xhr) job.xhr.abort();
+});
 
-function onResult(r) {
+// `f` is the video that was analyzed (the review plays it), not whatever `file` holds by now.
+function onResult(r, sentSid = "", f = file) {
   r._created_at = new Date().toISOString();
   resultExercise = retry && retry.exercise && retry.exercise.goal ? retry.exercise : null;
   resultGoal = resultExercise ? resultExercise.goal : null;
@@ -898,12 +1164,15 @@ function onResult(r) {
     saveDrillResult(retry.drill, goalCheck(resultGoal, r)[0]);
   }
   recordRoundAnswer(r);
-  setReviewVideo(r.session_id, file);     // keep the video for "Review your video" before the form resets
+  setReviewVideo(r.session_id, f);        // keep the video for "Review your video" before the form resets
   const asked = questionOf(r) || question;
   if (asked && asked.question_text) answeredTexts.add(asked.question_text);
   const from = retry && retry.drill ? "drills" : "practice";
+  const wasHomePick = !retry;             // the question picked on Home was just answered
+  if (sentSid && $("sid").value.trim() === sentSid) $("sid").value = "";   // a typed Session ID names one answer
   setRetry(null);
   resetAnswer();
+  if (wasHomePick) { chosen = false; picked = null; question = null; }   // Home no longer offers it as "ready"
   openResult(r, null, from);
 }
 
@@ -954,7 +1223,6 @@ const CAL_STEPS = [
   { target: "camera", s: 10, text: "Look into your camera" },
 ];
 const CAL_GAP_MS = 800;
-const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 let cal = null;
 
 function calShow(step) {
@@ -967,10 +1235,15 @@ function calShow(step) {
 }
 function calBlank() { $("cal-arrow").hidden = true; $("cal-script").hidden = true; $("cal-dot").hidden = true; $("cal-text").textContent = ""; }
 
+// Withdrawal codes this browser was given (logic.js), oldest first, in localStorage grc_withdraw_codes. Pages from
+// before the cookie kept one code in grc_withdraw_code, overwritten by each new consent: it is read into the list
+// and left in place. "Withdraw consent" sends every code, so calibrations under an older pseudonym are reached too.
+const savedCodes = () => withdrawCodesFrom(store.get("grc_withdraw_codes"), store.get("grc_withdraw_code"));
 function showCode(code) {
-  if (code) store.set("grc_withdraw_code", code);
-  const c = code || store.get("grc_withdraw_code");
-  $("st-code").hidden = !c; $("st-code-text").textContent = c || "";
+  const codes = code ? addWithdrawCode(savedCodes(), code) : savedCodes();
+  if (codes.length) store.set("grc_withdraw_codes", JSON.stringify(codes));
+  const c = withdrawCode(code) || codes.at(-1) || "";   // Settings shows the newest
+  $("st-code").hidden = !c; $("st-code-text").textContent = c;
   if (code) { $("cal-code").hidden = false; $("cal-code-text").textContent = code; }
 }
 document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
@@ -980,42 +1253,52 @@ document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("clic
 }));
 
 async function runCalibration() {
-  const status = $("cal-status"); status.textContent = "";
+  const status = $("cal-status"), start = $("cal-start");
+  status.textContent = "";
+  // consent and the clip would come from two different browsers to the server: refuse before the minute is spent
+  if (cookiesOff()) { status.textContent = CALIBRATION_NEEDS_COOKIES_TEXT; return; }
   if (isRecording()) { status.textContent = "Stop your recording first."; return; }
+  if (window.isSecureContext === false) { status.textContent = "The calibration needs a secure page (https://) or localhost."; return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) { status.textContent = "This browser can't record video, so it can't run the calibration."; return; }
+  start.disabled = true;                            // one calibration at a time (a double click sent two)
+  try { await calibrate(status); } finally { start.disabled = false; }
+}
+async function calibrate(status) {
   cameraOff();
-  const sid = $("sid").value.trim() || ("cal" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "_" + Math.random().toString(16).slice(2, 8));
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) { status.textContent = "Session ID can only use letters, digits, - and _ (max 64)."; return; }
+  // Its own new session id, never the Record page's Session ID: answers never share a calibration's id.
+  const sid = "cal" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "_" + randomId().slice(0, 12);
   // 1. consent (sent before the task; false is a valid answer)
   try {
     const j = await request("/sessions/" + sid + "/consent", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ training_consent: $("consent").checked, consent_version: CONSENT_VERSION, client_id: clientId() }) });
+      body: JSON.stringify({ training_consent: $("consent").checked, consent_version: CONSENT_VERSION }) });
     if (j && j.training_consent && j.withdraw_code) showCode(j.withdraw_code);
   } catch (e) { status.textContent = e.message; return; }
   // 2. camera
   let camStream;
   try { camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
   catch { status.textContent = "Camera access is needed for the calibration."; return; }
-  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
-  const rec = new MediaRecorder(camStream, mime ? { mimeType: mime } : undefined);
+  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  const rec = new MediaRecorder(camStream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
   const parts = []; rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-  cal = { sid, steps: [], t0: null, cancelled: false };
+  const c = cal = { sid, steps: [], t0: null, cancelled: false, wake: null };
+  // a wait that Cancel cuts short, so the overlay and the camera stop at once
+  const wait = (ms) => new Promise((res) => { const timer = setTimeout(res, ms); c.wake = () => { clearTimeout(timer); res(); }; });
   $("cal-dialog").close();                          // a modal dialog would sit above the task overlay
   const overlay = $("cal"); overlay.hidden = false; calBlank();
   try { await overlay.requestFullscreen(); } catch { /* fullscreen is optional */ }
-  $("cal-start").disabled = true;
 
   const stopped = new Promise((resolve) => { rec.onstop = resolve; });
   rec.onstart = async () => {
-    cal.t0 = performance.now();                       // all step times are relative to the recording start
-    const t = () => Math.round((performance.now() - cal.t0) / 10) / 100;
-    for (let i = 0; i < CAL_STEPS.length && !cal.cancelled; i++) {
+    c.t0 = performance.now();                         // all step times are relative to the recording start
+    const t = () => Math.round((performance.now() - c.t0) / 10) / 100;
+    for (let i = 0; i < CAL_STEPS.length && !c.cancelled; i++) {
       const step = CAL_STEPS[i];
       $("cal-step").textContent = "step " + (i + 1) + " of " + CAL_STEPS.length;
-      calShow(step); cal.steps.push({ target: step.target, start_s: t() });
-      await sleep(step.s * 1000);
-      cal.steps[cal.steps.length - 1].end_s = t();
+      calShow(step); c.steps.push({ target: step.target, start_s: t() });
+      await wait(step.s * 1000);
+      c.steps[c.steps.length - 1].end_s = t();
       calBlank();
-      if (i < CAL_STEPS.length - 1) await sleep(CAL_GAP_MS);
+      if (!c.cancelled && i < CAL_STEPS.length - 1) await wait(CAL_GAP_MS);
     }
     rec.stop();
   };
@@ -1023,12 +1306,12 @@ async function runCalibration() {
   await stopped;
   camStream.getTracks().forEach((tr) => tr.stop());
   if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch { /* ignore */ } }
-  overlay.hidden = true; $("cal-start").disabled = false;
+  overlay.hidden = true;
   openCalibration();                                // back to the popup for the result and the code
-  if (cal.cancelled) { status.textContent = "Calibration cancelled, nothing uploaded."; return; }
+  if (c.cancelled) { status.textContent = "Calibration cancelled, nothing uploaded."; return; }
   // 3. upload the clip + the step times
   const task = { schema_version: 1, session_id: sid, completed: true, app_version: APP_VERSION,
-    screen: { width_px: window.screen.width, height_px: window.screen.height }, steps: cal.steps };
+    screen: { width_px: window.screen.width, height_px: window.screen.height }, steps: c.steps };
   const fd = new FormData();
   fd.append("video", new Blob(parts, { type: "video/webm" }), "calibration.webm");
   fd.append("gaze_task", JSON.stringify(task));
@@ -1037,20 +1320,26 @@ async function runCalibration() {
     const j = await request("/sessions/" + sid + "/calibration", { method: "POST", body: fd });
     status.textContent = "Calibration saved" + (j.keep_features ? " · measurements kept for training (thank you)" : " · nothing kept for training") +
       (j.status === "partial" ? " · face analysis was unavailable, so no measurements were made" : "");
-    if (!$("sid").value.trim()) $("sid").value = sid;   // the answer that follows joins the same session
-  } catch (e) { status.textContent = "Upload failed: " + e.message; }
+  } catch (e) { status.textContent = (e.status === 403 ? "" : "Upload failed: ") + e.message; }   // 403: needs cookies
 }
 $("cal-start").addEventListener("click", runCalibration);
 function openCalibration() {
   const d = $("cal-dialog");
   if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
 }
-$("cal-open").addEventListener("click", () => { if (!isRecording()) { $("cal-status").textContent = ""; openCalibration(); } });
-$("st-recal").addEventListener("click", () => { $("cal-status").textContent = ""; openCalibration(); });
+// With cookies off the popup says at once that the calibration can't run (runCalibration refuses it too).
+const calNote = () => (cookiesOff() ? CALIBRATION_NEEDS_COOKIES_TEXT : "");
+// During think time the popup replaces it (cancelPrep): left running, the recorder would start behind the popup.
+$("cal-open").addEventListener("click", () => {
+  if (isRecording()) return;
+  cancelPrep();
+  $("cal-status").textContent = calNote(); openCalibration();
+});
+$("st-recal").addEventListener("click", () => { $("cal-status").textContent = calNote(); openCalibration(); });
 $("cal-dialog").addEventListener("close", () => {
   $("st-cal-status").textContent = $("cal-status").textContent;
 });
-$("cal-cancel").addEventListener("click", () => { if (cal) cal.cancelled = true; });
+$("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = true; if (cal.wake) cal.wake(); } });
 
 /* ================= Results ================= */
 // Opens a result on the Results screen. `saved` is the GET /sessions/{id} body when reopening.
@@ -1090,9 +1379,8 @@ function renderResults(r) {
     note("Some feedback is unavailable for this answer: " + missing.map((s) => names[s] || s).join(", ") + ". The rest is below." +
       (missing.includes("audio") && questionOf(r) ? " Grading needs the transcript, so the content wasn't graded." : ""));
   }
-  if (r.history && r.history.saved === false && r.history.reason === "history_unavailable") {
-    note("This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.", true);
-  }
+  const unsaved = historyNote(r.history);          // history down, or no cookie (nothing kept)
+  if (unsaved) note(unsaved, true);
   const pr = r.practice;
   if (pr && pr.memory_updated === false) {
     const why = typeof pr.error === "string" ? pr.error : pr.error && pr.error.reason ? pr.error.reason : "";
@@ -1121,7 +1409,7 @@ function renderResults(r) {
     $("t-wpm").parentElement.classList.toggle("flagged", wpm !== null && (wpm < 110 || wpm > 170));
     $("t-fill").parentElement.classList.toggle("flagged", (m.filler_count ?? 0) >= 3);
     $("re-transcript").textContent = a.transcript && a.transcript.trim() ? "“" + a.transcript.trim() + "”" : "We didn't hear any words in this recording.";
-  }
+  } else $("re-transcript").textContent = "No transcript for this answer.";   // never the previous answer's
   renderPace(noAudio ? [] : paceSeries(a.words, { pauses: mm.pauses, mode: mm.rate_mode }));
   $("pace-unit").textContent = "words per minute · 10-second stretches" + (mm.rate_mode === "articulation" ? " · pauses not counted" : "");
   renderHedges(noAudio ? null : a);
@@ -1351,41 +1639,20 @@ function renderContent(r) {
   list("How sure the grader is", g.uncertainty);
 }
 
-/* ---------- follow-ups from the API: POST /sessions/{id}/followups ----------
-   Each item: {kind, area, instruction, goal: {metric, op, target}, baseline}. kind is "content"
-   (interview-rag's rubric) or a delivery kind (audio's measurements). If the endpoint is missing,
-   fails or returns nothing, the page falls back to localFollowups() above. */
-let followupSeq = 0;
-async function loadFollowups(r) {
-  const seq = ++followupSeq;
-  const box = $("re-exercises"); box.replaceChildren();
-  if (r.sample) { box.dataset.source = "local"; return drawExercises(r, localFollowups(r).map((x) => fromFollowup(x, r))); }
-  const wait = el("div", "loading small muted");
-  wait.append(el("span", "spinner"), el("span", "", "Picking your exercises…"));
-  box.append(wait);
-  let items = null;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 10000);
-  try {
-    const j = await request("/sessions/" + encodeURIComponent(r.session_id) + "/followups", {
-      method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: ctl.signal });
-    const list = Array.isArray(j) ? j : (j && (j.followups || j.items)) || (j && j.kind ? [j] : []);
-    items = list.filter((x) => x && (x.instruction || x.goal));
-  } catch { /* endpoint missing or down: use the page's own picks */ }
-  finally { clearTimeout(timer); }
-  if (seq !== followupSeq || lastResult !== r) return;
-  box.dataset.source = items && items.length ? "api" : "local";
-  drawExercises(r, (items && items.length ? items : localFollowups(r)).map((x) => fromFollowup(x, r)));
+/* ---------- next steps: the page's own picks (logic.js localFollowups) ----------
+   Items {kind, area, instruction, goal: {metric, op, target}, baseline}; kind is "content" (the rubric's weakest
+   dimension) or a delivery kind (fillers, length, pace, long pauses; eye contact: look-aways of 6 s or more). */
+function renderExercises(r) {
+  $("re-exercises").dataset.source = "local";
+  drawExercises(r, localFollowups(r).map((x) => fromFollowup(x, r)));
 }
-
-function renderExercises(r) { loadFollowups(r); }
 
 // Compact cards for the "Next steps recommended" column. The evidence ("why this one", the meter,
 // tips) is shown on the follow-up page itself, next to the recording.
 function drawExercises(r, xs) {
   const box = $("re-exercises"); box.replaceChildren();
   if (!xs.length) {
-    box.append(el("div", "placeholder", "Nothing stands out to fix in this answer. Retry it to check it holds up, or practice a new question."));
+    box.append(el("div", "placeholder", noExercisesText(r)));
     return;
   }
   let n = 0;
@@ -1983,32 +2250,42 @@ $("pg-practice").addEventListener("click", () => show("practice"));
 
 /* ================= Settings ================= */
 $("forget").addEventListener("click", async () => {
-  if (!window.confirm("Delete every saved answer from this browser's history? This can't be undone.")) return;
+  if (!window.confirm("Delete every saved answer from this browser's history, with its stored results (scores, transcript, feedback)? Practice memory stays. This can't be undone.")) return;
   const s = $("forget-status"); s.textContent = "Deleting…";
   try {
-    const j = await request("/sessions", { method: "DELETE" });
-    s.textContent = j.deleted ? "Deleted " + j.deleted + " saved answer" + (j.deleted === 1 ? "" : "s") + "." : "There was nothing to delete.";
+    s.textContent = forgetText(await request("/sessions", { method: "DELETE" }));   // says what couldn't be deleted
   } catch (e) { s.textContent = "Couldn't delete: " + e.message; }
 });
-async function withdraw(body, statusEl) {
-  statusEl.textContent = "Withdrawing…";
+// POST /consent/withdraw once per body, adding up withdrawn_sessions. The first refusal (a 429 says to wait) stops it
+// and is shown with the server's message, plus what was already withdrawn.
+async function withdraw(bodies, btn, statusEl) {
+  btn.disabled = true; statusEl.textContent = "Withdrawing…";
+  let n = 0;
   try {
-    const j = await request("/consent/withdraw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    statusEl.textContent = j.withdrawn_sessions
-      ? "Done: consent withdrawn and measurements deleted for " + j.withdrawn_sessions + " calibration" + (j.withdrawn_sessions === 1 ? "" : "s") + "."
-      : "Nothing to withdraw: no calibrations with consent were found.";
-  } catch (e) { statusEl.textContent = "Couldn't withdraw: " + e.message; }
+    for (const body of bodies) {
+      const j = await request("/consent/withdraw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      n += num(j && j.withdrawn_sessions) || 0;
+    }
+    statusEl.textContent = withdrawnText(n);
+  } catch (e) { statusEl.textContent = withdrawnText(n, e.message); }
+  finally { btn.disabled = false; }
 }
-$("withdraw").addEventListener("click", () => withdraw({ client_id: clientId() }, $("withdraw-status")));
+// This browser: its cookie ({}), then every withdrawal code saved here.
+$("withdraw").addEventListener("click", () =>
+  withdraw([{}, ...savedCodes().map((c) => ({ withdraw_code: c }))], $("withdraw"), $("withdraw-status")));
 $("withdraw-code").addEventListener("click", () => {
-  const code = $("code-in").value.trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(code)) { $("withdraw-code-status").textContent = "A withdrawal code is 64 characters, 0–9 and a–f."; return; }
-  withdraw({ withdraw_code: code }, $("withdraw-code-status"));
+  const code = withdrawCode($("code-in").value);
+  if (!code) { $("withdraw-code-status").textContent = "A withdrawal code is 64 characters, 0–9 and a–f."; return; }
+  withdraw([{ withdraw_code: code }], $("withdraw-code"), $("withdraw-code-status"));
 });
 
 /* ---------- start ---------- */
 selectTab("record");
-showCode();
-loadMemory();
-restoreRound();
+showCode();                     // also copies an old page's grc_withdraw_code into grc_withdraw_codes
+["st-cookies", "pg-cookies", "q-cookies", "sid-cookies"].forEach((id) => { $(id).hidden = !cookiesOff(); });
+if (cookiesOff()) $("q-go").textContent = "✓ Find questions";   // no round without cookies (the q-go handler)
 show("practice");
+// GET /me first: on a first visit it sets the browser's cookie, so the calls after it all share that one identity.
+// That includes the user's own (Start a round, Calibrate, Analyze, Settings): call() waits for meReady.
+meReady = loadMe().catch(() => { /* settled is enough: the calls go on either way */ });
+meReady.then(() => { startHealth(); loadCompanies(); loadMemory(); restoreRound(); });

@@ -15,6 +15,7 @@ const COLUMN_MAJOR = true;
 const FRAME_MS = 100;                // about 10 frames a second, like the visual service's fps=10
 const LIGHT_MS = 1000;               // lighting changes slowly: check it once a second
 const LIGHT_W = 480;                 // ... on a small copy, the same width the service uses
+const MAX_FAILS = 20;                // this many failed frames in a row (no WebGL, a broken model): give up
 
 let landmarkerPromise = null;
 function loadLandmarker() {
@@ -46,9 +47,10 @@ export function scoreResult(res, aspect) {
 // startLiveGaze(video, onUpdate) → { stop(), reset() }; reset() starts the running share from zero
 // (a new recording) without reloading the model. onUpdate({status, share, light}) with status "loading" |
 // "starting" | "on" | "away" | "noface" | "unavailable"; share = fraction of judged frames on camera so far
-// (or null); light = {active: [lighting flags, most important first], ready}.
+// (or null); light = {active: [lighting flags, most important first], ready}. "unavailable" also has a reason:
+// "load" (the model couldn't be fetched: offline, blocked CDN) or "frames" (it loaded, then every frame failed).
 export function startLiveGaze(video, onUpdate) {
-  let stopped = false, timer = null, state = initialLive(), lastT = -1, lastLight = -Infinity;
+  let stopped = false, timer = null, state = initialLive(), lastT = -1, lastLight = -Infinity, fails = 0;
   let light = { history: [], active: [], ready: false };
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -78,13 +80,16 @@ export function startLiveGaze(video, onUpdate) {
             state = nextLive(state, scoreResult(res, video.videoWidth / video.videoHeight), t);
             checkLight(res, t);
             onUpdate({ status: state.status, share: liveShare(state), light: { active: light.active, ready: light.ready } });
-          } catch { /* a dropped frame: try the next one */ }
+            fails = 0;
+          } catch {                    // a dropped frame: try the next one, unless every frame fails
+            if (++fails >= MAX_FAILS) { stopped = true; onUpdate({ status: "unavailable", reason: "frames", share: null, light: null }); return; }
+          }
         }
       }
       timer = setTimeout(step, FRAME_MS);
     };
     step();
-  }).catch(() => { if (!stopped) onUpdate({ status: "unavailable", share: null, light: null }); });
+  }).catch(() => { if (!stopped) onUpdate({ status: "unavailable", reason: "load", share: null, light: null }); });
   return {
     stop() { stopped = true; clearTimeout(timer); },
     reset() { state = { ...initialLive(), status: state.status, since: state.since }; },

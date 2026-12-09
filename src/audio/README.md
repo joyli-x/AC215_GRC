@@ -52,7 +52,7 @@ active, run `deactivate` first.
 uv run pytest
 ```
 
-Expected: **129 passed, 1 skipped**, in a few seconds. Test inputs are in `tests/testdata/`, so
+Expected: **140 passed, 1 skipped**, in a few seconds. Test inputs are in `tests/testdata/`, so
 the suite runs on a fresh clone without `dvc pull`. The skipped test runs the real model on
 real recordings and only runs when asked:
 
@@ -67,7 +67,7 @@ RUN_WHISPERX=1 AUDIO_CLIPS_DIR=../../data/clips uv run pytest tests/test_whisper
 | `test_confidence.py` | Low-confidence spans |
 | `test_contract.py` | Output matches the schema; invalid output is rejected |
 | `test_edge_cases.py` | Messy input, empty answers, NaN, reruns, a missing schema |
-| `test_pipeline_api.py` | A real webm through the API to a valid JSON (transcription faked for speed) |
+| `test_pipeline_api.py` | A real webm through the API to a valid JSON (transcription faked for speed); no work files left behind; the `MAX_MEDIA_S` limit |
 | `test_experiments.py` | Experiment logging and data-version tracking |
 | `test_whisperx_slow.py` | The real model on real clips (opt-in) |
 
@@ -79,13 +79,15 @@ land in `data/clips/`.
 **One clip, from Python:**
 
 ```bash
-SESSIONS_DIR=./data/sessions uv run python -c "
+uv run python -c "
 import json; from app.pipeline import run_pipeline
-print(json.dumps(run_pipeline('long-pause-test', '../../data/clips/long_pause.webm'), indent=2))"
+print(json.dumps(run_pipeline('long-pause-test', '../../data/clips/long_pause.webm',
+                              keep_dir='data/sessions/long-pause-test'), indent=2))"
 ```
 
-Results go to `src/audio/data/sessions/long-pause-test/` (git-ignored, and separate from the
-DVC-tracked `data/` at the repo root):
+Without `keep_dir` (and always through the API) the work files go to a temporary folder that is
+deleted after the run. With it they stay in `src/audio/data/sessions/long-pause-test/` (git-ignored,
+and separate from the DVC-tracked `data/` at the repo root):
 
 | File | Contents |
 |---|---|
@@ -96,8 +98,12 @@ DVC-tracked `data/` at the repo root):
 **As an API** (the same endpoint `api-service` calls):
 
 ```bash
-SESSIONS_DIR=./data/sessions uv run uvicorn app.api:app --port 8002
+uv run uvicorn app.api:app --port 8002
 ```
+
+Port 8002 is the one Docker Compose publishes for audio. A local api-service must be started with
+`AUDIO_URL=http://localhost:8002`: its built-in default (`localhost:8001`) is ChromaDB's port
+(`src/api-service/README.md`, "Run without Docker").
 
 Then, in a second terminal:
 
@@ -109,8 +115,8 @@ curl -X POST localhost:8002/analyze -H "Content-Type: application/json" \
 
 | Response | Meaning |
 |---|---|
-| `200` | The JSON result (also written to `data/sessions/api-test/`) |
-| `422` | Bad input: missing file or no audio track (`detail.stage` is `s0_prep`), or a session id with characters other than letters, numbers, `-` and `_` |
+| `200` | The JSON result (nothing is kept on disk) |
+| `422` | Bad input: missing file or no audio track (`detail.stage` is `s0_prep`), audio longer than `MAX_MEDIA_S` (below), or a session id with characters other than letters, numbers, `-` and `_` |
 | `500` | A stage failed; `detail.stage` names it |
 
 ## 5. Run in Docker
@@ -125,7 +131,7 @@ curl -X POST localhost:8002/analyze -H "Content-Type: application/json" \
 ```
 
 Inside the container, the schema is mounted at `/app/templates`, sessions at `/sessions`
-(`./sessions` on your machine) and the recordings at `/clips`. The image installs from
+(`./sessions` on your machine; audio only reads uploads there) and the recordings at `/clips`. The image installs from
 `uv.lock` (`uv sync --frozen`) and uses CPU-only torch. The first start downloads the Whisper
 and alignment models, which are then kept in the `whisper_cache` volume. To run the whole app
 instead, see the root README (`docker compose up -d --build`).
@@ -134,7 +140,7 @@ instead, see the root README (`docker compose up -d --build`).
 
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
-| `SESSIONS_DIR` | env var | `/sessions` | Where session folders are written |
+| `MAX_MEDIA_S` | env var | `600` | Longest recording accepted, in whole seconds like the page's check (`src/frontend/logic.js`). ffmpeg stops extracting at `MAX_MEDIA_S + 2` s, and longer audio is refused before transcription with `422` and `{"detail": {"error": "video_too_long", "limit_s": 600, "stage": "s0_prep"}}`, so a video whose length the browser could not read cannot run into the 900 s timeouts. visual has the same limit |
 | `SCHEMA_DIR` | env var | nearest `templates/` folder | Where the schema is |
 | `WHISPER_MODEL` | env var | `base` | Whisper model size (`base.en`, `small.en`, ...) |
 | `HF_TOKEN` | `.env` (never committed) | none | Only if the voice-activity model asks for it |
@@ -215,7 +221,6 @@ uv run python eval/cost_estimate.py eval/aligned/base_prompt eval/aligned/smalle
 | `VIRTUAL_ENV=... does not match the project environment` | Another venv is active | `deactivate` (harmless either way) |
 | `No such file or directory: 'templates/01_audio_features...'` | Schema not found | Run inside the repo, or set `SCHEMA_DIR` |
 | `StageError: s0_prep: FileNotFoundError` | Wrong clip path, or `dvc pull` not run | Run `dvc pull`; relative paths start from where you run the command |
-| `StageError: s0_prep: ... '/sessions'` | `SESSIONS_DIR` not set locally | Prefix the command with `SESSIONS_DIR=./data/sessions` |
 | Long `torchcodec is not installed correctly` warning | pyannote looks for its own audio decoder | Harmless: audio is decoded with ffmpeg instead |
 | VS Code import errors for `app...` | Wrong interpreter | "Python: Select Interpreter" → `src/audio/.venv` |
 | `test_experiment_settings_match_the_service` fails | `eval/asr_dump.py` and `s1_transcribe.py` use a different prompt or model | Make them match, so experiments test what the service runs |
@@ -246,8 +251,10 @@ POST /analyze   {"session_id": "abc123", "media_uri": "gs://ac215-grc-sessions/s
 - `media_uri` is a `gs://` object (cloud) or a local path (Docker Compose, local runs).
   The old field name `media_path` is still accepted.
 - Returns the audio-feature JSON (`templates/01_audio_features.schema.json`).
-- `422` = bad input (missing field, file or object not found, no audio stream); `500` = a stage
-  failed. The error body names the stage: `{"detail": {"error": "...", "stage": "s1_transcribe"}}`.
+- `422` = bad input (missing field, file or object not found, no audio stream, audio longer than
+  `MAX_MEDIA_S`, section 6); `500` = a stage failed. The error body names the stage:
+  `{"detail": {"error": "...", "stage": "s1_transcribe"}}`; a too-long recording is
+  `{"detail": {"error": "video_too_long", "limit_s": 600, "stage": "s0_prep"}}`.
 
 ### One-time setup
 
@@ -277,7 +284,7 @@ update-traffic audio --to-revisions=<REVISION>=100 --region us-central1`.
 |---|---|---|
 | Memory / CPU | `4Gi` / `2` | Starting point for the `base` model; adjust from the measured numbers (model size comparison in `eval/EXPERIMENTS.md`). |
 | Concurrency | `1` | One answer at a time: each request runs the models on the CPU. |
-| Timeout | `900` s | Long enough for a long answer on CPU. |
+| Timeout | `900` s | Long enough for a long answer on CPU; recordings over `MAX_MEDIA_S` (10 min) are refused in s0. |
 | Min instances | `0` | Scales to zero, so it costs nothing when idle. Cold starts are fast because the models are baked in. |
 | Access | private | `--no-allow-unauthenticated`; only api-service's service account may call it. |
 
@@ -293,9 +300,10 @@ curl -X POST $URL/analyze -H "Authorization: Bearer $TOKEN" -H "Content-Type: ap
 
 ### Limitations of the deployment
 
-- Session files are written under `/tmp/sessions` and are not deleted after a request. Cloud Run's
-  filesystem is held in memory, so a long-lived instance accumulates them. Next step: delete the
-  session folder after responding.
+- Every request is processed in a temporary folder (the downloaded video for `gs://`,
+  `audio_16k.wav`, the parquet and the JSON) that is deleted after the request, also when a stage
+  fails, for local paths (Docker Compose) too: the wav is a copy of the user's voice, and Cloud
+  Run's filesystem is held in memory. The result is only in the HTTP reply.
 - Requests are synchronous: the caller waits for the whole answer to be processed.
 
 ## 11. Monitoring
@@ -347,8 +355,8 @@ On Cloud Run (2 vCPU, 4 GiB), a 48 s answer took about 25 s end to end: s0_prep 
   a local path. `media_path` still works.
 - **Models baked into the image.** The Whisper and alignment models are downloaded at build time,
   so a cold start downloads nothing.
-- **Cloud Run ready.** The container listens on `$PORT`, writes under `/tmp/sessions`
-  (`SESSIONS_DIR`), and is deployed with `src/audio/deploy.sh`.
+- **Cloud Run ready.** The container listens on `$PORT`, works on `gs://` uploads in a temporary
+  folder deleted after each request, and is deployed with `src/audio/deploy.sh`.
 - **Structured logs.** One JSON line per stage (`session_id`, `service`, `stage`, `duration_ms`,
   `status`, `error`); `s6_assemble` is split into `s6_assemble` and `s6_write`.
 - **Docker built with uv.** The image installs from `pyproject.toml` / `uv.lock` (CPU-only torch).

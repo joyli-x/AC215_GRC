@@ -10,6 +10,7 @@ import pandas as pd
 
 from config import cfg
 from scripts import video_quality, landmarks, evaluate, recompile, aggregate
+from scripts.frames import VideoTooLong
 
 STAGES = ["v1", "video_quality", "v2", "v3", "v4"]
 FILES = {"v1": "landmarks.parquet", "video_quality": "video_quality.parquet",
@@ -90,6 +91,8 @@ def cached(stage, out, fn, force, log=None):
         obj = fn()
         save(stage, obj, path)
     except Exception as e:
+        if isinstance(e, VideoTooLong) and e.stage is None:
+            e.stage = stage        # the HTTP reply names the stage that refused (api.py)
         if log:
             log(stage, "error", ms(), f"{type(e).__name__}: {e}")
         raise

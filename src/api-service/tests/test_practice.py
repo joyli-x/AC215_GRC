@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
+from conftest import page_client
 import practice
 from learner_memory import DIMENSIONS
 from learner_store import Conflict, LearnerStore
@@ -48,7 +49,7 @@ def setup(monkeypatch, tmp_path):
         return {"windows": []}
 
     monkeypatch.setattr(main, "post_json", service)
-    return TestClient(main.app), seen
+    return page_client(), seen
 
 
 def create(client):
@@ -84,7 +85,7 @@ def test_four_answers_followup_retry_and_durable_memory(setup):
     retry = answer(client, pid, "q5", "retry").json()
     assert retry["comparison"]["delta"] == 2
     assert retry["progress"] == {"answered": 4, "total": 4}
-    reopened = TestClient(main.app)
+    reopened = page_client()
     reopened.cookies.set(practice.COOKIE, cookie)
     memory = reopened.get("/learner/memory").json()
     assert memory["profile"]["resume_text"] == "Built an API"
@@ -113,18 +114,62 @@ def test_idempotency_and_original_baseline(setup):
 def test_user_isolation_and_memory_deletion(setup):
     client, _ = setup
     pid = create(client)
-    stolen = client.cookies[practice.COOKIE]
-    other = TestClient(main.app)
-    assert other.get("/learner/memory").status_code == 401
+    token = client.cookies[practice.COOKIE]
+    other = page_client()
+    assert other.get("/learner/memory").status_code == 204          # nothing saved for that browser
     create(other)
     assert other.get(f"/practice-rounds/{pid}").status_code == 404
     assert answer(other, pid, "q1").status_code == 404
     assert other.post(f"/practice-rounds/{pid}/followup").status_code == 404
     assert client.delete("/learner/memory").status_code == 200
-    assert client.get("/learner/memory").status_code == 401
-    client.cookies.set(practice.COOKIE, stolen)
-    assert client.get("/learner/memory").status_code == 404
-    assert client.post("/practice-rounds", json={}).status_code == 409
+    # the browser keeps its identity: memory is gone, the round with it, and it can start over
+    assert client.cookies[practice.COOKIE] == token
+    assert client.get("/learner/memory").status_code == 204
+    assert client.get(f"/practice-rounds/{pid}").status_code == 404
+    assert client.post("/practice-rounds", json={}).status_code == 422   # nothing saved to reuse
+    fresh = create(client)
+    assert fresh != pid and client.get("/learner/memory").json()["coaching_memory"]["attempt_count"] == 0
+
+
+def test_one_identity_for_practice_memory_and_history(setup):
+    """The TF's report: practice memory (cookie) and history (X-Client-ID) were two identities.
+    Now a round answer sent through /analyze is in this browser's history, and deleting practice
+    memory leaves that history alone."""
+    client, _ = setup
+    pid = create(client)
+    r = client.post("/analyze", files={"video": ("a.webm", b"video")}, data={"practice_id": pid, "question_id": "q1",
+                                                                              "attempt_id": "a1"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["practice"]["memory_updated"] is True and body["history"]["saved"] is True
+    assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == [body["session_id"]]
+    assert main.session_owner(body["session_id"]) == main.user_hash(client.cookies[practice.COOKIE])   # owner.json
+    assert client.get("/learner/memory").json()["coaching_memory"]["attempt_count"] == 1
+    assert client.delete("/learner/memory").status_code == 200
+    assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == [body["session_id"]]
+    assert page_client().get("/sessions").json() == {"sessions": []}
+
+
+def test_graded_answer_without_a_stored_result_is_not_a_dead_end(setup):
+    client, _ = setup
+    pid = create(client)
+    form = {"practice_id": pid, "question_id": "q1", "attempt_id": "a1"}
+    first = client.post("/analyze", files={"video": ("a.webm", b"video")}, data=form).json()
+    (main.SESSIONS_DIR / first["session_id"] / "result.json").unlink()     # e.g. the instance stopped
+    again = client.post("/analyze", files={"video": ("a.webm", b"video")}, data=form)
+    assert again.status_code == 200, again.text
+    assert again.json()["evaluation"] == first["evaluation"] and again.json()["status"] == "partial"
+
+
+def test_rag_error_reaches_the_page_as_a_sentence(setup, monkeypatch):
+    client, _ = setup
+
+    async def no_match(service, url, payload):
+        raise main.ServiceError("rag", "HTTP 422", 422, {"error": "Not enough matching questions", "candidate_profile": {}})
+    monkeypatch.setattr(main, "post_json", no_match)
+    r = client.post("/practice-rounds", json={"resume_text": "x", "job_description": "y"})
+    # a sentence the page can show, marked as the question service's, so the page falls back to /questions
+    assert r.status_code == 422 and r.json()["detail"] == {"message": "Not enough matching questions", "rag": 422}
 
 
 def test_revision_profile_edit_and_selection_memory(setup):
@@ -253,6 +298,8 @@ class FakeBlob:
         generation, raw = self.bucket.rows[self.key]
         if if_generation_match is not None and generation != if_generation_match:
             raise PreconditionFailed("changed")
+        if self.generation is not None:   # like GCS: a reloaded handle reads the generation it saw
+            return self.bucket.history[(self.key, self.generation)]
         return raw
 
     def upload_from_string(self, text, content_type, if_generation_match):
@@ -264,11 +311,15 @@ class FakeBlob:
         if current != if_generation_match:
             raise PreconditionFailed("changed")
         self.bucket.rows[self.key] = (current + 1, text.encode())
+        self.bucket.history[(self.key, current + 1)] = text.encode()
+        if self.bucket.lost:              # committed, but the response was lost: the retry sees 412
+            self.bucket.lost -= 1
+            raise PreconditionFailed("committed by the first try")
 
 
 class FakeBucket:
     def __init__(self):
-        self.rows, self.conflicts = {}, 0
+        self.rows, self.conflicts, self.lost, self.history = {}, 0, 0, {}
 
     def blob(self, key):
         return FakeBlob(self, key)
@@ -286,10 +337,41 @@ def test_gcs_generation_retry_and_tombstone(tmp_path):
     storage.delete(token)
     assert storage.read(token)["deleted"] is True
     assert "profile" not in storage.read(token)
+    assert storage.read(token)["revision"] == 2               # tombstones keep counting up
     bucket.conflicts = 9
     with pytest.raises(Conflict):
         storage.mutate(token, lambda doc: None)
     assert not list(tmp_path.iterdir())
+
+
+def test_gcs_write_that_committed_is_not_applied_twice(tmp_path):
+    """Audit: a conditional write that committed but lost its response was re-applied (counter +2)."""
+    bucket = FakeBucket()
+    storage = LearnerStore(tmp_path, bucket)
+    token = "c" * 43
+    storage.mutate(token, lambda doc: doc.update(counter=0), create=True)
+    bucket.lost = 1
+    document = storage.mutate(token, lambda doc: doc.update(counter=doc["counter"] + 1))
+    assert document["counter"] == 1 and storage.read(token)["counter"] == 1
+
+
+def test_round_selection_in_flight_when_memory_is_deleted_is_refused(setup, monkeypatch):
+    """A selection that started before "Delete practice memory" must not recreate the deleted résumé."""
+    client, _ = setup
+    create(client)
+    token = client.cookies[practice.COOKIE]
+    original = main.post_json
+
+    async def delete_during_selection(service, url, payload):
+        if url.endswith("/select"):
+            practice.store(main).delete(token)
+        return await original(service, url, payload)
+    monkeypatch.setattr(main, "post_json", delete_during_selection)
+    revision = client.get("/learner/memory").json()["revision"]
+    r = client.post("/practice-rounds", json={"resume_text": "Built a queue", "job_description": "Backend",
+                                              "revision": revision})
+    assert r.status_code == 409, r.text
+    assert practice.store(main).read(token)["deleted"] is True
 
 
 def test_deleted_memory_is_not_resurrected_by_inflight_grading(setup, monkeypatch):
@@ -309,7 +391,7 @@ def test_legacy_upload_cannot_overwrite_a_tracked_session(setup):
     client, _ = setup
     pid = create(client)
     sid = answer(client, pid, "q1").json()["session_id"]
-    stranger = TestClient(main.app)
+    stranger = page_client()
     response = stranger.post("/analyze", data={"session_id": sid}, files={"video": ("clip.webm", b"overwrite")})
     assert response.status_code == 422
 
@@ -352,3 +434,70 @@ def test_profile_edit_during_selection_does_not_restore_old_extracted_profile(se
     monkeypatch.setattr(main, "post_json", edit_during_selection)
     assert client.post("/practice-rounds", json={}).status_code == 409
     assert client.get("/learner/memory").json()["profile"]["resume_text"] == "New resume"
+
+
+def test_practice_memory_needs_cookies(setup, tmp_path):
+    """Cookies off: a résumé or round would be saved for an identity nobody holds, so it is refused."""
+    for method, path, body in (("put", "/learner/memory", {"resume_text": "Built an API"}),
+                               ("post", "/practice-rounds", {"resume_text": "Built an API", "job_description": "Backend"})):
+        r = getattr(TestClient(main.app), method)(path, json=body)
+        assert r.status_code == 403 and "Cookies are off" in r.json()["detail"]
+    assert not (tmp_path / "_learners").exists()
+
+
+def test_a_round_answer_ignores_a_typed_session_id(setup, tmp_path):
+    """The round makes the answer's id: it is owned (owner.json) and cleaned up like a generated one."""
+    client, _ = setup
+    pid = create(client)
+    r = client.post("/analyze", files={"video": ("a.webm", b"video")},
+                    data={"practice_id": pid, "question_id": "q1", "attempt_id": "a2", "session_id": "typed"})
+    sid = r.json()["session_id"]
+    assert r.status_code == 200 and sid != "typed" and not (tmp_path / "typed").exists()
+    assert main.session_owner(sid) == main.user_hash(client.cookies[practice.COOKIE])
+
+
+def test_a_failed_retry_keeps_the_first_runs_files(setup, tmp_path, monkeypatch):
+    """A round answer re-sent under the same attempt_id (Cancel, then Analyze) reuses the folder: if the second
+    run fails, it must not delete what the first run saved."""
+    client, _ = setup
+    pid = create(client)
+    form = {"practice_id": pid, "question_id": "q1", "attempt_id": "same"}
+
+    async def grading_down(service, url, payload):          # the grade never reaches memory: no "existing"
+        if service == "rag":
+            raise main.ServiceError("rag", "unreachable")
+        return {"transcript": "I shipped the service.", "metrics": {}} if service == "audio" else {"windows": []}
+    monkeypatch.setattr(main, "post_json", grading_down)
+    first = client.post("/analyze", files={"video": ("a.webm", b"video")}, data=form).json()
+    assert first["history"]["saved"] is True
+
+    async def all_down(service, url, payload):
+        raise main.ServiceError(service, "unreachable")
+    monkeypatch.setattr(main, "post_json", all_down)
+    assert client.post("/analyze", files={"video": ("a.webm", b"video")}, data=form).status_code == 502
+    assert sorted(p.name for p in (tmp_path / first["session_id"]).iterdir()) == ["owner.json", "result.json"]
+    assert client.get(f"/sessions/{first['session_id']}").json()["result"] is not None
+
+
+def test_a_refused_text_answer_claims_nothing(setup, monkeypatch):
+    client, _ = setup
+    pid = create(client)
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 1)
+    main._hits.clear()
+    assert answer(client, pid, "q1", attempt_id="a1").status_code == 200
+    claims = lambda: practice.store(main).read(client.cookies[practice.COOKIE]).get("answer_claims", {})
+    before = dict(claims())
+    for i in range(3):
+        assert answer(client, pid, "q2", attempt_id=f"x{i}").status_code == 429
+    assert claims() == before
+
+
+def test_memory_writes_are_rate_limited(setup, monkeypatch):
+    client, _ = setup
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 100)
+    revision = None
+    for i in range(30):
+        r = client.put("/learner/memory", json={"resume_text": f"v{i}", "revision": revision})
+        assert r.status_code == 200, r.text
+        revision = r.json()["revision"]
+    assert client.put("/learner/memory", json={"resume_text": "again", "revision": revision}).status_code == 429

@@ -26,11 +26,12 @@ sequenceDiagram
     end
     API->>RAG: grade transcript
     RAG-->>API: scores + weakest areas
-    Note over API: a service that fails is skipped; the result is partial and carries a notice
+    Note over API: a service that fails is skipped, so the result is partial and carries a notice
     API->>S: save result.json
     API-->>FE: merged feedback
     FE-->>U: Results screen
-    Note over FE,API: Tracked rounds, similar-question exercises and persistent memory<br/>use the new API contract in docs/LLM_RAG_MS4.md;<br/>frontend integration is pending.
+    FE->>FE: next steps picked by the page (logic.js localFollowups)
+    Note over FE,API: Tracked rounds, similar-question exercises and persistent memory<br/>use the API contract in docs/LLM_RAG_MS4.md.<br/>Every call carries the HttpOnly grc_learner cookie, never a user id.
 ```
 
 ## Continuous integration (.github/workflows/ci.yml)
@@ -41,10 +42,15 @@ and only downstream audio, visual and RAG inference use `MOCK=1`.
 
 | Job | What it does | Why |
 |---|---|---|
-| lint | `ruff check .` (rules E, F) and ESLint on `src/frontend` | catch bugs and style problems in seconds, before anything slow runs |
-| test | one run per service (api-service, audio, visual, interview-rag, training): `uv sync --frozen`, then pytest with coverage, fails under 50% | each service is checked with its own locked dependencies; PRs only run services whose files changed |
-| build | builds every Docker image with a GitHub Actions layer cache | proves every image still builds; the cache keeps the ~4 GB audio image from rebuilding each time |
-| system | starts the stack with `docker-compose.ci.yml`, waits for health, runs HTTP integration and the four-answer backend system flow; runs frontend Playwright tests when their file is available | validates gateway/service contracts and persistence; warns explicitly when browser tests are absent |
+| lint | `ruff check .` (rules E, F); `npm ci` (exact versions from `src/frontend/package-lock.json`), ESLint and the frontend unit tests with coverage | catch bugs and style problems in seconds, before anything slow runs |
+| parity-fixtures | regenerates `src/frontend/tests/fixtures/*.json` with the visual service's Python code, fails if they differ from the committed ones, then runs the JS gaze/lighting tests on them | the live hints in the page must keep matching the analysis; a stale snapshot would hide a drift |
+| test | one run per service (api-service, audio, visual, interview-rag, training) on the Python of that service's Dockerfile (3.12, 3.11, 3.11, 3.12, 3.12): `uv sync --frozen`, then pytest with coverage of the runtime modules, fails under 70%. audio gets ffmpeg, visual the MediaPipe model, interview-rag its `pipeline` group (kfp), so none of those tests skip; `-rs` lists any skip | each service is checked with its own locked dependencies and the interpreter it ships with; PRs only run services whose files changed |
+| build | builds every Docker image (CI overrides, no models baked) with a GitHub Actions layer cache | proves every image still builds; the cache keeps the ~4 GB audio image from rebuilding each time |
+| audio-image | builds the production audio image with the Whisper models baked in (no push), when audio changed | the image Cloud Run runs is not the one the CI override builds |
+| system | starts the stack with `docker-compose.ci.yml`, waits for health, runs HTTP integration, the four-answer backend system flow and the Playwright browser tests | validates gateway/service contracts and persistence; a missing browser test file fails the build |
+
+Deployment is a separate workflow, `.github/workflows/cd.yml`: on every push to `main` it deploys api-service and then
+the frontend to Cloud Run, signing in with Workload Identity Federation ([CD.md](CD.md)).
 
 Pushes to `main` and `milestone4` run everything. Pytest markers `integration` and `system` keep slow tests out of the per-service `test` job.
 

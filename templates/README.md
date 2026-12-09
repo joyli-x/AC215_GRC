@@ -27,7 +27,7 @@ written. Any change to a contract needs sign-off from the services that read it,
 removed or retyped field.
 
 Side files that are not part of the contract: `01_audio_frames.parquet` (pitch and loudness every
-10 ms) and `audio_16k.wav`.
+10 ms) and `audio_16k.wav`. They live in a temporary folder that audio deletes after each run.
 
 ---
 

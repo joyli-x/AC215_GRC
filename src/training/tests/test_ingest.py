@@ -1,6 +1,7 @@
 """ingest_sessions.py: only consented, complete, good-quality sessions become training data, in a
 layout the pipeline's build-table step reads directly."""
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -108,3 +109,59 @@ def test_rerunning_does_not_duplicate(sessions, tmp_path):
     assert again["accepted"] == 0
     assert all(r.get("reason") in (None, "already in the base inputs") or r["status"] == "skipped"
                for r in again["sessions"])
+
+
+def withdraw(root, sid):
+    p = root / sid / "consent.json"
+    p.write_text(json.dumps({**json.loads(p.read_text()), "withdrawn_at": "2026-11-20T09:00:00Z"}))
+
+
+def test_withdrawal_removes_clips_carried_over_from_the_base(sessions, tmp_path):
+    v2 = tmp_path / "v2"
+    ing.ingest(str(sessions), v2)
+    u1 = "app_" + ("u1" * 20)[:12]
+    withdraw(sessions, "good1")                          # u1 withdraws: both of u1's sessions
+    withdraw(sessions, "good2")
+    shutil.rmtree(sessions / "good3")                    # session folder deleted entirely: fail closed
+    v3 = tmp_path / "v3"
+    s = ing.ingest(str(sessions), v3, base=v2)
+
+    assert not list((v3 / "frames").glob("app_*")) and not list((v3 / "labels").glob("app_*"))
+    removed = {r["session_id"]: r["reason"] for r in s["sessions"] if r["status"] == "removed"}
+    assert set(removed) == {"good1", "good2", "good3"} and s["removed_from_base"] == 3
+    assert "consent withdrawn" in removed["good1"] and "no consent.json" in removed["good3"]
+    assert {r["person"] for r in s["sessions"] if r["status"] == "removed"} >= {u1}
+    assert s["accepted"] == 0 and s["sessions_seen"] == 9                   # removed rows aren't "seen" sessions
+    assert (v2 / "frames" / f"{u1}_good1").exists()                         # the base itself is left alone
+
+
+def test_withdrawal_keeps_the_users_other_clips_and_the_team_data(sessions, tmp_path):
+    base = tmp_path / "v2"
+    (base / "labels").mkdir(parents=True)
+    (base / "frames" / "elaine_clip_1").mkdir(parents=True)
+    features().to_parquet(base / "frames" / "elaine_clip_1" / "evaluate.parquet")
+    (base / "labels" / "elaine_gaze_labels.json").write_text(json.dumps({"person": "elaine", "clips": [
+        {"file": "elaine_clip_1.mp4", "segments": []}]}))
+    ing.ingest(str(sessions), base, base=None)                             # app users added to the team inputs
+    u1 = "app_" + ("u1" * 20)[:12]
+    withdraw(sessions, "good1")                                            # only one of u1's sessions
+    out = tmp_path / "v3"
+    s = ing.ingest(str(sessions), out, base=base)
+
+    assert [r["session_id"] for r in s["sessions"] if r["status"] == "removed"] == ["good1"]
+    assert sorted(p.name for p in (out / "frames").iterdir()) == sorted(
+        ["elaine_clip_1", f"{u1}_good2", "app_" + ("u2" * 20)[:12] + "_good3"])
+    labels = json.loads((out / "labels" / f"{u1}_gaze_labels.json").read_text())
+    assert [c["file"] for c in labels["clips"]] == [f"{u1}_good2.webm"]
+    assert (out / "labels" / "elaine_gaze_labels.json").exists()
+    status = {r["session_id"]: r.get("reason") for r in s["sessions"] if r["status"] == "skipped"}
+    assert status["good1"] == "consent withdrawn" and status["good2"] == "already in the base inputs"
+
+
+def test_unparseable_app_clip_in_the_base_is_removed(sessions, tmp_path):
+    base = tmp_path / "v2"
+    (base / "frames" / "app_short").mkdir(parents=True)
+    features().to_parquet(base / "frames" / "app_short" / "evaluate.parquet")
+    s = ing.ingest(str(sessions), tmp_path / "v3", base=base)
+    assert not (tmp_path / "v3" / "frames" / "app_short").exists()
+    assert [r["clip"] for r in s["sessions"] if r["status"] == "removed"] == ["app_short"]

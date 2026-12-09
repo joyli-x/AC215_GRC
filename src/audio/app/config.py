@@ -14,6 +14,11 @@ from typing import Literal
 RateMode = Literal["speech", "articulation"]
 
 
+# Longest recording s0 accepts (seconds, whole seconds like the page's own check in
+# src/frontend/logic.js). Longer ones are refused with 422 before transcription, so an upload whose
+# length the browser could not read cannot run into the 900 s request timeouts. Visual has the same limit.
+MAX_MEDIA_S = int(os.environ.get("MAX_MEDIA_S", "600"))
+
 SCHEMA_FILE_NAME = "01_audio_features.schema.json"
 # Folder names the team might keep the contract in (our repo uses "templates").
 SCHEMA_FOLDER_NAMES = ("templates", "schemas")

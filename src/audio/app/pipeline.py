@@ -9,7 +9,7 @@ in s6 before it is written.
 from __future__ import annotations
 
 import logging
-import os
+import tempfile
 import wave
 from pathlib import Path
 
@@ -21,7 +21,6 @@ import json
 import time
 
 log = logging.getLogger(__name__)
-SESSIONS_DIR = Path(os.environ.get("SESSIONS_DIR", "/sessions"))
 
 
 class StageError(RuntimeError):
@@ -98,10 +97,21 @@ def media_duration_s(prep: dict, offset: float) -> float:
 
 # ---------- main entry point ----------
 
-def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG) -> dict:
+def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG,
+                 keep_dir: str | Path | None = None) -> dict:
+    """Works in a private temporary folder that is deleted afterwards, also when a stage fails, for
+    gs:// and local paths (Docker Compose) alike: audio_16k.wav is a copy of the user's voice, and
+    the page says the recording is deleted once analysed (on Cloud Run, /tmp also uses memory).
+    Only the returned result is kept. keep_dir (local debugging, README section 4) keeps the work
+    files there instead."""
     _session_id.set(session_id)
-    out_dir = SESSIONS_DIR / session_id
+    if keep_dir is not None:
+        return _run(session_id, media_path, Path(keep_dir), config)
+    with tempfile.TemporaryDirectory(prefix=f"audio_{session_id}_") as work:
+        return _run(session_id, media_path, Path(work), config)
 
+
+def _run(session_id: str, media_path: str, out_dir: Path, config: AudioConfig) -> dict:
     prep = _stage("s0_prep", prep_audio, media_path, out_dir)
     offset = audio_offset_s(prep)
     log.info("session %s: audio offset %.3fs", session_id, offset)

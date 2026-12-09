@@ -2,6 +2,7 @@ name: CI
 
 # Every push and every pull request. No secrets are used anywhere: all jobs run
 # with MOCK=1 (see docker-compose.ci.yml), so forks and fresh clones work too.
+# Deployment is a separate workflow (cd.yml, docs/CD.md).
 on:
   push:
   pull_request:
@@ -30,15 +31,52 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
       - name: ESLint (src/frontend)
+        working-directory: src/frontend
         run: |
-          cd src/frontend
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund     # exact versions from package-lock.json
           npx eslint . --no-error-on-unmatched-pattern
       - name: Frontend unit tests (src/frontend/tests, node:test, with coverage)
+        working-directory: src/frontend
+        run: npm run test:coverage
+
+  # ---------------------------------------- JS vs Python parity fixtures
+  # src/frontend/tests/{gaze,lighting}.test.js compare the page's live hints with frames scored by the
+  # visual service's Python code. Those frames are a committed snapshot, so regenerate them here with
+  # the current Python and fail if the snapshot is stale.
+  parity-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Python version from src/visual/Dockerfile
+        run: echo "UV_PYTHON=$(sed -n 's/^FROM python:\([0-9][0-9.]*\).*/\1/p' src/visual/Dockerfile | head -1)" >> "$GITHUB_ENV"
+      - name: System libraries OpenCV loads (as in src/visual/Dockerfile)
         run: |
-          cd src/frontend
-          npm run test:coverage
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0 libegl1 libgles2
+      - name: Regenerate the fixtures with the visual service's Python code
+        working-directory: src/visual
+        run: |
+          uv sync --frozen
+          uv run --frozen python ../frontend/tests/fixtures/make_gaze_fixture.py
+          uv run --frozen python ../frontend/tests/fixtures/make_lighting_fixture.py
+      - name: Fail if the committed fixtures differ from the regenerated ones
+        run: |
+          if ! git diff --exit-code --stat -- src/frontend/tests/fixtures/; then
+            echo "::error::src/frontend/tests/fixtures is stale. Regenerate it (see make_gaze_fixture.py / make_lighting_fixture.py), check the JS tests, and commit the JSON."
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: JS parity tests on the regenerated fixtures
+        working-directory: src/frontend
+        run: node --test tests/gaze.test.js tests/lighting.test.js
 
   # ------------------------------------------------- which services changed
   # Pushes to main / milestone4 test everything; other pushes and PRs test only
@@ -65,12 +103,12 @@ jobs:
           fi
           FILES=$(git diff --name-only "$BASE"...HEAD || true)
           # a change to shared files (CI, compose, templates, root config) runs everything
-          if echo "$FILES" | grep -qE '^(\.github/|docker-compose|templates/|ruff\.toml|pyproject\.toml)'; then
+          if grep -qE '^(\.github/|docker-compose|templates/|ruff\.toml|pyproject\.toml)' <<< "$FILES"; then
             echo "services=$ALL" >> "$GITHUB_OUTPUT"; exit 0
           fi
           OUT=()
           for s in api-service audio visual interview-rag training; do
-            if echo "$FILES" | grep -q "^src/$s/"; then OUT+=("\"$s\""); fi
+            if grep -q "^src/$s/" <<< "$FILES"; then OUT+=("\"$s\""); fi
           done
           echo "services=[$(IFS=,; echo "${OUT[*]}")]" >> "$GITHUB_OUTPUT"
 
@@ -94,32 +132,57 @@ jobs:
         ports:
           - 5432:5432
         options: --health-cmd "pg_isready -U ci -d ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # interview-rag: also install the `pipeline` group (kfp), so the Vertex pipeline compile test runs
+      UV_GROUP_FLAGS: ${{ matrix.service == 'interview-rag' && '--all-groups' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+      - name: Python version from the service's Dockerfile
+        run: |
+          PY=$(sed -n 's/^FROM python:\([0-9][0-9.]*\).*/\1/p' "src/${{ matrix.service }}/Dockerfile" | head -1)
+          [ -n "$PY" ] || { echo "::error::no 'FROM python:<version>' in src/${{ matrix.service }}/Dockerfile"; exit 1; }
+          echo "UV_PYTHON=$PY" >> "$GITHUB_ENV"
+          echo "Python $PY, as in src/${{ matrix.service }}/Dockerfile"
+      - name: System packages the tests need (as in the service's Dockerfile)
+        if: matrix.service == 'audio' || matrix.service == 'visual'
+        run: |
+          sudo apt-get update -qq
+          case "${{ matrix.service }}" in
+            audio)  sudo apt-get install -y -qq --no-install-recommends ffmpeg ;;              # the pipeline/API tests decode real media
+            visual) sudo apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0 libegl1 libgles2 ;;
+          esac
+      - name: MediaPipe model, so visual's real-landmarker test runs (same file the Dockerfile downloads)
+        if: matrix.service == 'visual'
+        working-directory: src/visual
+        run: |
+          mkdir -p models
+          curl -fsSL --retry 3 -o models/face_landmarker.task \
+            https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
       - name: Install dependencies (uv)
         working-directory: src/${{ matrix.service }}
-        run: uv sync --frozen
+        run: uv sync --frozen ${UV_GROUP_FLAGS:+"$UV_GROUP_FLAGS"}
       - name: pytest + coverage (unit tests; integration/system run in the system job)
         working-directory: src/${{ matrix.service }}
         env:
           TEST_DATABASE_URL: ${{ matrix.service == 'api-service' && 'postgresql+psycopg://ci:ci@localhost:5432/ci' || '' }}
-        # --cov target: the service's code package. Adjust here if a folder is named differently.
+        # --cov target: the service's runtime modules (docs/TESTING.md). Adjust here if a folder is renamed.
         run: |
-          # the service's own code; one-off scripts and notebooks-style tools are not counted
+          # one-off scripts and notebook-style tools are not counted
           case "${{ matrix.service }}" in
-            api-service)   COV="--cov=main --cov=practice --cov=learner_store --cov=learner_memory --cov=sessions_db" ;;
-            audio)         COV="--cov=app" ;;
-            visual)        COV="--cov=api --cov=pipeline --cov=config --cov=shadow --cov=mock" ;;
-            interview-rag) COV="--cov=main --cov=selection --cov=vector_store --cov=observability --cov=mock --cov=personalization" ;;
-            training)      COV="--cov=train --cov=gate --cov=ingest_sessions --cov=gaze_tasks --cov=make_gaze_table" ;;
+            api-service)   COV=(--cov=main --cov=practice --cov=sessions_db --cov=identity --cov=learner_store --cov=learner_memory) ;;
+            audio)         COV=(--cov=app) ;;
+            visual)        COV=(--cov=api --cov=pipeline --cov=config --cov=shadow --cov=mock --cov=scripts) ;;
+            interview-rag) COV=(--cov=main --cov=selection --cov=vector_store --cov=observability --cov=mock --cov=personalization) ;;
+            training)      COV=(--cov=train --cov=gate --cov=ingest_sessions --cov=gaze_tasks --cov=make_gaze_table) ;;
           esac
           printf '[run]\nomit =\n    .venv/*\n    tests/*\n    test*.py\n    */test_*.py\n' > .coveragerc
-          uv run --with pytest-cov pytest -m "not integration and not system" \
-            $COV --cov-config=.coveragerc --cov-report=term-missing --cov-report=xml \
-            --cov-fail-under=50
+          # -rs lists every skipped test and why, so a silently skipped suite shows up in the log
+          uv run --frozen ${UV_GROUP_FLAGS:+"$UV_GROUP_FLAGS"} --with pytest-cov pytest -m "not integration and not system" -rs \
+            "${COV[@]}" --cov-config=.coveragerc --cov-report=term-missing --cov-report=xml \
+            --cov-fail-under=70
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -143,6 +206,28 @@ jobs:
             --set '*.cache-from=type=gha' \
             --set '*.cache-to=type=gha,mode=max'
 
+  # The build job uses the CI override (BAKE_MODELS=0). This builds the production audio image as
+  # Cloud Run gets it, with the Whisper and alignment models baked in; it is never pushed.
+  audio-image:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.services), 'audio')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space (the image with models is several GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the production audio image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: src/audio
+          build-args: BAKE_MODELS=1
+          push: false
+          tags: audio:ci-production
+          cache-from: type=gha       # dependency layers from the build job; the model layer is rebuilt
+
   # ---------------------------------------------------------------- system
   system:
     needs: [lint, build]
@@ -163,8 +248,7 @@ jobs:
       - name: Start the stack in mock mode
         run: |
           touch .env   # compose files read .env; it stays empty: no keys in CI
-          # shared uploads folder: api-service runs as uid 1000, so it must be able to write here
-          mkdir -p sessions && chmod 777 sessions
+          # ./sessions needs no chmod: compose's one-shot sessions-init service hands it to uid 1000 (api-service)
           # build and load only the images the stack below runs; then drop the build cache
           docker buildx bake -f docker-compose.yml -f docker-compose.ci.yml --load \
             --set '*.cache-from=type=gha' \

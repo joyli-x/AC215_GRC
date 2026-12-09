@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app import mock
 from app.pipeline import StageError, run_pipeline
 from app.stages import s1_transcribe
+from app.stages.s0_prep import MediaTooLong
 from google.api_core.exceptions import NotFound
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -49,6 +50,9 @@ def analyze(req: AnalyzeRequest):
     try:
         return run_pipeline(req.session_id, uri)
     except StageError as e:
+        if isinstance(e.original, MediaTooLong):   # a fixed code, so api-service can tell the user the limit
+            raise HTTPException(status_code=422, detail={"error": "video_too_long",
+                                                         "limit_s": e.original.limit_s, "stage": e.stage})
         bad_input = e.stage == "s0_prep" and isinstance(e.original, (FileNotFoundError, ValueError, NotFound))
         raise HTTPException(
             status_code=422 if bad_input else 500,

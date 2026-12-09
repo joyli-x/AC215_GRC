@@ -1,6 +1,8 @@
 // Pure logic behind the page: no DOM, no network. app.js imports it; tests/logic.test.js tests it.
 // What it covers: reading an /analyze result (measures, grading, look-aways), choosing exercises,
-// turning POST /sessions/{id}/followups items into cards, and checking a goal against a new answer.
+// turning exercise items into cards, checking a goal against a new answer, reading api-service
+// replies (error details, the health pill, which way to upload a video, why an answer failed or wasn't saved,
+// what "Delete my history" did), what needs cookies, the video length limit, and the saved consent-withdrawal codes.
 
 export const LOOKAWAY_S = 6;          // only sustained look-aways become an exercise, never brief glances
 
@@ -73,8 +75,9 @@ export function longestLookaway(W) {
   return best ? { ...best, seconds: best.end - best.start } : { start: null, end: null, seconds: 0 };
 }
 
-// The page's own picks, in the same shape as POST /sessions/{id}/followups items, so one renderer
-// serves both: one measurable goal per exercise, weakest area first, at most two (plus a follow-up question).
+// The page's own picks for "Next steps": items {kind, area, instruction, goal: {metric, op, target}, baseline}
+// (the shape of a practice round's follow-up exercise too, so one renderer serves both): one measurable goal
+// per exercise, weakest area first, at most two (plus a follow-up question).
 export function localFollowups(r) {
   const g = graded(r), m = measures(r), out = [];
   if (g) {
@@ -289,9 +292,9 @@ export function reviewMoments(r) {
   let run = null;
   const flush = () => {
     if (!run) return;
-    const secs = Math.round(run.end - run.start);
+    const secs = run.end - run.start;      // a short last window can be under a second: never "about 0 s"
     out.push({ kind: run.kind, start: run.start, end: run.end,
-      label: (run.kind === "away" ? "Looked away" : "Face out of view") + " for about " + secs + " s" });
+      label: (run.kind === "away" ? "Looked away" : "Face out of view") + " for " + (secs < 1 ? "under 1 s" : "about " + Math.round(secs) + " s") });
     run = null;
   };
   W.forEach((w) => {
@@ -378,3 +381,297 @@ export function hedgeCounts(found) {
   found.forEach((h) => c.set(h.phrase, (c.get(h.phrase) || 0) + 1));
   return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([phrase, n]) => ({ phrase, n }));
 }
+
+// "Next steps" with no exercise: say so only when there was something to judge. A muted mic or a face out of
+// frame means nothing was measured, which is not the same as nothing to fix. Neither is a service that failed
+// (the result's `unavailable` names it): that is ours, not the microphone's or the framing's.
+export function noExercisesText(r) {
+  const a = r && r.audio, W = (r && r.visual && r.visual.windows) || [];
+  const heard = !!a && ((a.words || []).length > 0 || !!String(a.transcript || "").trim());
+  const seen = W.some((w) => w && w.face_visible);
+  const down = ((r && r.unavailable) || []).map((u) => u && u.service);
+  const noAudio = down.includes("audio"), noVisual = down.includes("visual");
+  const noGrading = down.includes("rag") || (r && r.grading && r.grading.reason) === "rag_unavailable";
+  // a tracked answer graded before whose full result wasn't stored (saved_grade_result): no speech or face data
+  // came back, and that is not a muted mic or an empty frame
+  if (down.includes("storage")) return "This answer was graded earlier, and its speech and eye-contact details weren't kept, so there's nothing more to suggest. Retry it, or practice a new question.";
+  if (noAudio && noVisual) return "Speech and eye-contact feedback were unavailable for this answer, so there's nothing to suggest. Please try again later.";
+  if (noAudio) {
+    return "Speech feedback was unavailable for this answer, so there's nothing to suggest about what you said. " +
+      (seen ? "Nothing stands out in your eye contact. " : "We also couldn't see your face: face the camera with light in front of you. ") +
+      "Try again later for speech feedback.";
+  }
+  if (noGrading) {                 // the content was never judged: only delivery can be "nothing stands out"
+    return "Content grading was unavailable for this answer, so only delivery was checked. " +
+      (!heard ? "We didn't hear any words: check your microphone. "
+        : noVisual ? "Nothing stands out in how you said it; eye-contact feedback was unavailable too. "
+        : seen ? "Nothing stands out in how you said it or in your eye contact. "
+        : "Nothing stands out in how you said it. We couldn't see your face, so eye contact wasn't checked: face the camera with light in front of you. ") +
+      "Try again later for content feedback.";
+  }
+  if (noVisual) {
+    return (heard ? "Nothing stands out in what you said or how you said it. " : "We didn't hear any words: check your microphone. ") +
+      "Eye-contact feedback was unavailable for this answer; try again later for it.";
+  }
+  if (!heard && !seen) return "We couldn't measure this answer: no speech was heard and no face was seen. Check your microphone and camera, then record again.";
+  if (!heard) return "We didn't hear any words, so there's nothing to suggest yet. Check your microphone, then record again.";
+  if (!seen) return "Nothing stands out in what you said or how you said it. We couldn't see your face, so eye contact wasn't checked: face the camera with light in front of you.";
+  return "Nothing stands out to fix in this answer. Retry it to check it holds up, or practice a new question.";
+}
+
+/* ---------- reading api-service replies ---------- */
+
+// The message in an error reply. FastAPI's `detail` is a string, an object ({message|error|reason}; the question
+// service puts its text in `error` and a code in `reason`) or, for a validation error, a list of {loc, msg}.
+export function errorDetail(body, status) {
+  const d = body && body.detail;
+  if (typeof d === "string" && d.trim()) return d;
+  if (Array.isArray(d)) {
+    const msgs = d.map((x) => {
+      if (typeof x === "string") return x;
+      if (!x || typeof x.msg !== "string") return "";
+      const field = Array.isArray(x.loc) ? x.loc[x.loc.length - 1] : null;
+      return typeof field === "string" && field !== "body" ? pretty(field) + ": " + x.msg : x.msg;
+    }).filter(Boolean);
+    if (msgs.length) return msgs.join("; ");
+  }
+  if (d && typeof d === "object") {
+    for (const k of ["message", "error", "reason"]) if (typeof d[k] === "string" && d[k].trim()) return d[k];
+  }
+  if (body && typeof body.error === "string" && body.error.trim()) return body.error;
+  return "The server rejected the request (" + status + ").";
+}
+// A server message as a sentence: the question service's ("Not enough matching questions") has no final period.
+export const sentence = (s) => { const t = String(s || "").trim(); return !t || /[.!?…]$/.test(t) ? t : t + "."; };
+
+// The question service's own 4xx, passed on by api-service as {detail: {message, rag: <status>}} (practice.rag);
+// a top-level `rag` is accepted too.
+export const fromRag = (body) =>
+  !!(body && (body.rag || (body.detail && typeof body.detail === "object" && !Array.isArray(body.detail) && body.detail.rag)));
+// "Start a practice round" failed: try untracked POST /questions instead? Not for api-service's own 422s
+// (blank, too long or invalid inputs: show them), but yes for the question service's 4xx (it says `rag`,
+// e.g. no unused question left for this role), for a 403 (no cookie) and for outages.
+export const fallsBackToQuestions = (status, body) => status !== 422 || fromRag(body);
+// The note above those untracked questions: the server's own reason when it gave one (a 403 says rounds need
+// cookies; the question service's says why it had no round), else that rounds are unavailable.
+export function roundFallbackNote(status, body) {
+  if (status === 403) return sentence(errorDetail(body, status)) + " " + UNTRACKED_TEXT;
+  if (fromRag(body)) return sentence(errorDetail(body, status)) + " These questions aren't part of a round, and some may repeat ones you've answered.";
+  return "Practice rounds are unavailable right now, so these answers won't count toward a round.";
+}
+const UNTRACKED_TEXT = "These questions aren't part of a round: your answers get feedback but don't count toward one.";
+
+// Cookies off: every request is a new browser to api-service, so the calls of a round (or of a calibration:
+// consent, then the clip) can't be tied together, and api-service keeps nothing for a request without its cookie.
+// The page doesn't start them (nor send the résumé and job description to be kept), and says why.
+export const ROUNDS_NEED_COOKIES_TEXT = "Practice rounds need cookies, and cookies are turned off in this browser, so your " +
+  "résumé and job description aren't saved. " + UNTRACKED_TEXT + " Turn cookies on for this site to use practice rounds.";
+export const CALIBRATION_NEEDS_COOKIES_TEXT = "The calibration needs cookies, and cookies are turned off in this browser. " +
+  "Turn them on for this site, then start it again.";
+// The Advanced Session ID: api-service refuses one from a browser without its cookie (403), and only after the whole
+// video has arrived, so with cookies off it is refused here, before anything is uploaded.
+export const SESSION_ID_NEEDS_COOKIES_TEXT = "A Session ID needs cookies, and cookies are turned off in this browser. " +
+  "Clear the Session ID under Advanced to analyze this answer without one, or turn cookies on for this site.";
+// A practice-round answer's own id (api-service main.PRACTICE_ID): /analyze refuses it as a typed Session ID (422),
+// again only after the whole upload. Results shows it, so it is easy to copy.
+export const PRACTICE_SESSION_ID = /^p[a-f0-9]{24}_[A-Za-z0-9_-]{1,32}$/;
+export const SESSION_ID_RESERVED_TEXT = "That Session ID has the form of a practice-round answer's ID (p…_…), which is " +
+  "reserved for rounds. Clear it under Advanced or choose another.";
+// Why a typed Session ID can't be sent, or "" when it can (or none was typed).
+export function sessionIdProblem(sid, cookieEnabled) {
+  if (!sid) return "";
+  if (cookieEnabled === false) return SESSION_ID_NEEDS_COOKIES_TEXT;
+  if (PRACTICE_SESSION_ID.test(sid)) return SESSION_ID_RESERVED_TEXT;
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(sid) ? ""
+    : "Session ID must start with a letter or digit and use only letters, digits, - and _ (max 64).";
+}
+
+// Why an answer isn't in the history (the result's `history`), or "" when it is or there's nothing to say.
+// "no_cookie": the request came without api-service's cookie, so nothing was kept.
+export function historyNote(h) {
+  if (!h || h.saved !== false) return "";
+  if (h.reason === "no_cookie") {
+    return "This answer wasn't saved to your history: history needs cookies, and this browser didn't send one (cookies are " +
+      "off or blocked for this site). Turn cookies on for this site to keep your answers. Download the JSON to keep this one.";
+  }
+  if (h.reason === "history_unavailable") return "This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.";
+  return "";
+}
+
+// What "Delete my history" did. DELETE /sessions answers {deleted, not_deleted?}: not_deleted answers couldn't
+// be deleted now (their stored results are still there, so they stay listed), and pressing the button again retries them.
+export function forgetText(j) {
+  const n = num(j && j.deleted) || 0, left = num(j && j.not_deleted) || 0;
+  const answers = (k) => k + " saved answer" + (k === 1 ? "" : "s");
+  if (left > 0) {
+    return (n ? "Deleted " + answers(n) + ", but " + left : answers(left)) + " couldn't be deleted right now. " +
+      "Press “Delete my history” again to delete " + (left === 1 ? "it" : "them") + ".";
+  }
+  return n ? "Deleted " + answers(n) + "." : "There was nothing to delete.";
+}
+
+// api-service limits the résumé and the job description to 18,000 characters each (Python counts code points).
+export const PROFILE_MAX_CHARS = 18000;
+export function profileTooLong(jd, cv) {
+  const over = [["job description", jd], ["résumé", cv]]
+    .map(([name, text]) => [name, [...String(text || "")].length]).filter(([, n]) => n > PROFILE_MAX_CHARS);
+  if (!over.length) return "";
+  return over.map(([name, n]) => "The " + name + " is " + n.toLocaleString("en-US") + " characters").join("; ") +
+    ". The limit is " + PROFILE_MAX_CHARS.toLocaleString("en-US") + " each: cut what isn't about the role (benefits, legal text) and try again.";
+}
+
+// The header pill from GET /health. services: "ok" | "mock" | "busy" | "starting" | "down" | "HTTP nnn". "starting"
+// is a scaled-to-zero service waking up, not an outage; "busy" means the server is analyzing an answer right now and
+// doesn't interrupt the services to ask (it is working, so it counts as ok).
+export function healthSummary(j) {
+  const down = [], starting = [];
+  Object.entries((j && j.services) || {}).forEach(([k, v]) => {
+    if (v === "ok" || v === "mock" || v === "busy") return;
+    (v === "starting" ? starting : down).push(k);
+  });
+  if (j && j.history === "down") down.push("history");
+  const parts = [];
+  if (down.length) parts.push(down.join(", ") + " down");
+  if (starting.length) parts.push(starting.join(", ") + " starting");
+  return { down: down.length > 0, starting: starting.length > 0,
+    text: parts.length ? "API · " + parts.join(" · ") : "API · ok" + (j && j.mock ? " · mock" : "") };
+}
+
+/* ---------- sending a video: POST /uploads, PUT to storage, POST /analyze ---------- */
+// Cloud Run refuses request bodies over 32 MiB, so a video goes straight to storage when the server offers it.
+// Without that, only a file this small may be sent to /analyze itself (room left for the form fields).
+export const MULTIPART_MAX_BYTES = 30 * 1024 * 1024;
+const VIDEO_TYPES = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo" };
+export function videoType(name, type) {
+  if (type) return type;
+  const ext = (String(name || "").match(/\.[^.]+$/) || [""])[0].toLowerCase();
+  return VIDEO_TYPES[ext] || "application/octet-stream";
+}
+// What to do after POST /uploads (stage "ticket") or the PUT to storage (stage "put") answered `status`
+// (0 = no answer): "direct" = go on with the direct upload, "multipart" = send the file to /analyze instead,
+// "fail" = the server refused this file (show why; trying again won't help), "retry" = a file too big for
+// /analyze itself: show why (uploadErrorText), with "Try the upload again" when that can help.
+export function uploadStep(stage, status, size, body) {
+  const ok = status >= 200 && status < 300;
+  const fallback = size <= MULTIPART_MAX_BYTES ? "multipart" : "retry";
+  if (stage === "put") return ok ? "direct" : fallback;
+  if (ok) return body && body.upload_id && body.url ? "direct" : fallback;
+  if (status === 404) return "multipart";            // no direct upload here (local compose): as before
+  if (status === 413 || status === 422) return "fail"; // too large, or not a video type the server takes
+  return fallback;                                    // no answer, 5xx, anything else
+}
+// The message when POST /uploads (stage "ticket") or the PUT to storage (stage "put") didn't lead to an upload.
+// "Check your connection" only when nothing came back (status 0); otherwise the server's own reason (a 429 says
+// to wait, a 503 that direct upload is down).
+export const TOO_LARGE_TEXT = "That video is too large for the server. Record a shorter answer, or trim or compress the video.";
+export function uploadErrorText(stage, status, body) {
+  const only = " (Videos over 30 MB can only be sent this way.)";
+  if (!status) return (stage === "put" ? "The upload didn't finish." : "Couldn't start the upload.") + " Check your connection, then try again." + only;
+  if (stage === "put") return "The upload didn't finish. " + errorDetail(body, status) + " Try the upload again." + only;
+  if (status >= 200 && status < 300) return "The server didn't offer an upload address. Try the upload again." + only;
+  if (status === 413 && !(body && body.detail)) return TOO_LARGE_TEXT;
+  return errorDetail(body, status);
+}
+
+// Without cookies every request is a new browser to api-service, so /analyze can't find a direct upload made by
+// the call before it. Then a small enough file goes to /analyze itself and a bigger one can't be sent:
+// "ticket" = POST /uploads first (as usual), "multipart" = skip it, "needs_cookies" = refuse with NEEDS_COOKIES_TEXT.
+export function uploadRoute(size, cookieEnabled) {
+  if (cookieEnabled !== false) return "ticket";
+  return size <= MULTIPART_MAX_BYTES ? "multipart" : "needs_cookies";
+}
+export const NEEDS_COOKIES_TEXT = "Videos over 30 MB need cookies, and cookies are turned off in this browser. " +
+  "Turn them on for this site, or send a shorter or compressed video.";
+// POST /analyze with an upload_id answered that the upload wasn't found (cookies blocked between the calls, or it
+// expired): api-service says so with a 422, its only answer for a lost upload.
+export const uploadNotFound = (status, body) => status === 422 && /upload wasn['’]t found/i.test(errorDetail(body, status));
+// Then a file small enough for /analyze itself is sent once more, as multipart; a bigger one gets "Try the upload
+// again" (analysisFailure), which uploads it anew.
+export const uploadLost = (status, body, size) => size <= MULTIPART_MAX_BYTES && uploadNotFound(status, body);
+// POST /analyze refuses an upload_id it has analyzed before (409 "That upload was already analyzed."). That is not
+// a Session ID or attempt_id clash, and sending the same upload again can't help: its message, no retry.
+export const uploadAlreadyAnalyzed = (status, body) => status === 409 && /upload was already analyzed/i.test(errorDetail(body, status));
+
+// The answer couldn't be analyzed ({status, body, stage, direct} from app.js runAnalysis): the message, and whether
+// "Try the upload again" can help: no answer, busy (429), a server error, a round answer's 409, or a direct upload
+// /analyze couldn't find (any size). Any other 4xx, such as the 422 for a video over 10 minutes, is the server
+// refusing this video: its message, and no retry. api-service's only 502 from /analyze (both services failed)
+// carries a string detail; any other 502 is nginx or the platform not getting an answer from api-service.
+export function analysisFailure({ status, body, stage, direct }, { practiceId = "", sid = "" } = {}) {
+  const detail = errorDetail(body, status);
+  const analyzed = stage === "analyze" && uploadAlreadyAnalyzed(status, body);
+  const bothFailed = status === 502 && !!body && typeof body.detail === "string" && !!body.detail.trim();
+  const msg = stage === "cookies" ? NEEDS_COOKIES_TEXT
+    : stage === "ticket" || stage === "put" ? uploadErrorText(stage, status, body)
+    : !status ? "Couldn't reach the server. Check that the app is running, then try again."
+    : bothFailed ? "Both speech and face analysis failed for this video (" + detail + "). Try again in a moment."
+    : status === 502 ? "The analysis server couldn't be reached (502). Try again in a moment."
+    : status === 413 ? TOO_LARGE_TEXT
+    : status === 409 && sid && !practiceId && !analyzed ? detail + " Clear the Session ID under Advanced, or choose another."
+    : detail;
+  const canRetry = stage === "cookies" || analyzed ? false
+    : stage === "ticket" ? !status || status === 429 || status >= 500 || (status >= 200 && status < 300)
+    : stage === "put" || !status || status === 429 || status >= 500
+      || (!!practiceId && status === 409) || (!!direct && uploadNotFound(status, body));
+  return { msg, canRetry };
+}
+
+// Every hop (nginx, api-service, audio, visual) gives up after 900 s. Measured on Cloud Run, speech and face analysis
+// take about half to two thirds of the video's length (docs/evidence/ms3: a 130 s answer took 65 s and 82 s), so
+// 10 minutes leaves room for grading and a cold start. A longer video is refused here before it is uploaded; when
+// the browser can't read the length, the speech and face services measure it and POST /analyze answers 422.
+export const MAX_VIDEO_S = 600;
+export function videoTooLong(seconds) {
+  const s = num(seconds);
+  if (s === null || Math.floor(s) <= MAX_VIDEO_S) return "";
+  return "This video is " + clock(s) + " long, and the limit is " + MAX_VIDEO_S / 60 + " minutes. Trim it or record a shorter answer.";
+}
+// In-page recording stops on its own at limitS (app.js MAX_REC_S, below MAX_VIDEO_S): say why.
+export const recordingStoppedText = (limitS) =>
+  "Recording stopped at the " + (limitS % 60 ? clock(limitS) : limitS / 60 + "-minute") + " limit. Your answer up to then is kept.";
+// The live eye-contact share kept for the "Live estimate" when a recording stops, from one live-gaze.js update:
+// only while recording, and none once the hints give up ("unavailable"): a share from the frames before that
+// covers part of the answer only, and the notice that they stopped stays on screen instead.
+export const recordingShare = (u, recording) => (recording && u && u.status !== "unavailable" ? num(u.share) : null);
+// Why the live hints are off, from live-gaze.js's "unavailable" reason: "load" = the model couldn't be fetched
+// (offline, blocked CDN), "frames" = it loaded (so the page is online) but every frame failed (no WebGL, lost GPU).
+export function liveHintsOffText(reason) {
+  return reason === "frames"
+    ? "The live hints stopped: this browser couldn't keep running them (its graphics support may be off). Recording works as usual."
+    : "The live hints couldn't run in this browser (they need an internet connection). Recording works as usual.";
+}
+
+/* ---------- withdrawal codes (localStorage grc_withdraw_codes, a JSON array, oldest first) ---------- */
+// A consented calibration returns a withdrawal code: the 64-hex pseudonym its consent is filed under. Pages from
+// before the cookie kept one code (localStorage grc_withdraw_code) and a new one overwrote it, so calibrations
+// filed under an older pseudonym are reachable only by their code: keep every code this browser was given.
+export function withdrawCode(x) {
+  const c = typeof x === "string" ? x.trim().toLowerCase() : "";
+  return /^[0-9a-f]{64}$/.test(c) ? c : "";
+}
+// The saved list: valid codes only, each once.
+export function parseWithdrawCodes(saved) {
+  let xs = [];
+  try { xs = JSON.parse(saved || "[]"); } catch { /* not JSON: nothing usable */ }
+  return [...new Set((Array.isArray(xs) ? xs : []).map(withdrawCode).filter(Boolean))];
+}
+// A new code goes last (the newest, shown in Settings), also when it was already there.
+export function addWithdrawCode(codes, code) {
+  const c = withdrawCode(code);
+  return c ? [...codes.filter((x) => x !== c), c] : codes.slice();
+}
+// The list with the old single code (grc_withdraw_code) in front, as the oldest, unless it's already there.
+export function withdrawCodesFrom(saved, legacy) {
+  const codes = parseWithdrawCodes(saved), old = withdrawCode(legacy);
+  return old && !codes.includes(old) ? [old, ...codes] : codes;
+}
+// The result of POST /consent/withdraw over all calls: n withdrawn so far, and the error that stopped it, if any.
+export function withdrawnText(n, error = "") {
+  const cals = n + " calibration" + (n === 1 ? "" : "s");
+  if (error) return "Couldn't withdraw: " + error + (n ? " Consent was already withdrawn and measurements deleted for " + cals + "." : "");
+  return n ? "Done: consent withdrawn and measurements deleted for " + cals + "." : "Nothing to withdraw: no calibrations with consent were found.";
+}
+
+// Which question an answer is for. A practice answer's attempt_id must change with the question (the server
+// refuses one attempt_id for two different answers) but stay the same on "Try the upload again".
+export const questionKey = (q) => (q ? [q.practice_id || "", q.question_id || "", q.question_text || ""].join("\u0001") : "");

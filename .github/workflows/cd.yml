@@ -1,0 +1,55 @@
+name: CD
+
+# Deploys the public app to Cloud Run after every push to main, or by hand (Actions -> CD -> Run workflow):
+# api-service first (infra/deploy_api_service.sh), then the frontend that forwards /api to it
+# (infra/deploy_frontend.sh). Both scripts build with Cloud Build, so the runner only needs gcloud.
+# GitHub signs in to GCP with Workload Identity Federation: no key file, no secret in the repo.
+# Until the repository variables GCP_WIF_PROVIDER and GCP_DEPLOY_SA are set every job is skipped,
+# so forks and a repo without the setup stay green. One-time setup: docs/CD.md.
+# audio, visual and interview-rag are still deployed by hand (README, "Deploy and redeploy").
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false      # never stop a deploy halfway; the next one waits
+
+permissions:
+  contents: read
+  id-token: write                # the OIDC token that Workload Identity Federation exchanges
+
+env:
+  PROJECT: ${{ vars.GCP_PROJECT || 'ac215-peter' }}
+  REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+
+jobs:
+  api-service:
+    if: vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and deploy api-service (Cloud Build -> Artifact Registry -> Cloud Run)
+        run: bash infra/deploy_api_service.sh
+
+  frontend:
+    needs: api-service
+    if: vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and deploy the frontend (nginx; /api -> the api-service just deployed)
+        run: bash infra/deploy_frontend.sh

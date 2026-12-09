@@ -1,18 +1,24 @@
-"""Opt-in learner memory and practice rounds. The legacy anonymous APIs stay stateless."""
+"""Opt-in learner memory and practice rounds, kept per browser identity (identity.py).
+
+Deleting memory keeps the browser's identity (its saved answers are a separate store, see
+sessions_db.py) and leaves a tombstone, so a grading call already in flight can't recreate the
+deleted memory; the next round or profile save the user starts begins a fresh document.
+"""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
-import secrets
 import uuid
 
 from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+import identity as browser
 from learner_memory import DIMENSIONS, baseline_attempts, context, public_memory, valid_scores, weakest
-from learner_store import Conflict, LearnerStore, now
+from learner_store import Conflict, LearnerStore, empty_document, now
 
-COOKIE = "grc_learner"
+COOKIE = browser.COOKIE
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -37,21 +43,16 @@ class AnswerInput(BaseModel):
 
 
 def store(gateway):
+    """Résumés and job descriptions live in their own bucket when LEARNERS_BUCKET is set, out of
+    reach of the audio and visual services (which only need the sessions bucket)."""
+    if getattr(gateway, "LEARNERS_BUCKET", ""):
+        return LearnerStore(gateway.SESSIONS_DIR / "_learners", gateway.storage_client().bucket(gateway.LEARNERS_BUCKET))
     return LearnerStore(gateway.SESSIONS_DIR / "_learners", gateway._bucket() if gateway.SESSIONS_BUCKET else None)
 
 
 def identity(request, *, create=False):
-    token = request.cookies.get(COOKIE)
-    if token and re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
-        return token
-    if not create:
-        raise HTTPException(401, "Create learner memory or a practice round first")
-    return secrets.token_urlsafe(32)
-
-
-def set_cookie(response, request, token):
-    response.set_cookie(COOKIE, token, max_age=365 * 86400, httponly=True,
-                        secure=request.url.scheme == "https", samesite="strict", path="/")
+    """This browser's token: the one identity every per-user store uses (identity.py)."""
+    return browser.token(request)
 
 
 def document_for(gateway, token):
@@ -61,10 +62,23 @@ def document_for(gateway, token):
     return document
 
 
-def mutate(gateway, token, change, *, create=False):
+def tombstone_revision(document):
+    """The revision of a deleted memory the caller may start over from, else None."""
+    return document["revision"] if document and document.get("deleted") else None
+
+
+def mutate(gateway, token, change, *, create=False, revive_from=None):
+    """Apply `change`. A deleted (tombstoned) document refuses changes with 409, except when the
+    caller read exactly that tombstone before (revive_from): a new round or profile the user asked
+    for after deleting starts a fresh document. Work begun before the deletion still gets 409."""
     def guarded(document):
         if document.get("deleted"):
-            raise HTTPException(409, "Memory was deleted; create a new learner identity")
+            if revive_from is None or document.get("revision") != revive_from:
+                raise HTTPException(409, "Practice memory was deleted while this request was running; start again")
+            fresh = empty_document()
+            fresh["revision"] = document["revision"]
+            document.clear()
+            document.update(fresh)
         change(document)
     try:
         return store(gateway).mutate(token, guarded, create=create)
@@ -100,12 +114,24 @@ def validate_company(profile):
         raise HTTPException(422, "Choose amazon, google or microsoft for company practice")
 
 
+def rag_message(payload) -> str:
+    """interview-rag answers errors as {"error": "..."} (Flask) or {"detail": ...}: one sentence for the page."""
+    for key in ("error", "detail", "message", "reason"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return "The question service couldn't handle this request"
+
+
 async def rag(gateway, endpoint, payload):
     try:
         return await gateway.post_json("rag", f"{gateway.RAG_URL}{endpoint}", payload)
     except gateway.ServiceError as exc:
         if exc.status_code in {400, 404, 422} and isinstance(exc.payload, dict):
-            raise HTTPException(exc.status_code, exc.payload) from exc
+            # "rag" tells the page this came from the question service (e.g. no questions left for this
+            # role), so it can fall back to /questions; api-service's own 422s carry no marker.
+            raise HTTPException(exc.status_code, {"message": rag_message(exc.payload),
+                                                  "rag": exc.status_code}) from exc
         raise HTTPException(502, "RAG service unavailable; no practice result was recorded") from exc
 
 
@@ -113,7 +139,9 @@ def progress(document, practice):
     return {"answered": len(baseline_attempts(document, practice)), "total": len(practice["question_ids"])}
 
 
-def prepare_answer(gateway, request, practice_id, question_id, attempt_id, digest):
+def prepare_answer(gateway, request, practice_id, question_id, attempt_id, digest, charge=None):
+    """Claim attempt_id for this answer in memory. `charge` (the rate limit) runs first for a new attempt:
+    a refused request writes nothing, so claims can't pile up past the budget."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", attempt_id):
         raise HTTPException(422, "attempt_id must contain 1–32 letters, digits, - or _")
     token = identity(request)
@@ -126,6 +154,8 @@ def prepare_answer(gateway, request, practice_id, question_id, attempt_id, diges
     # Namespace video/results paths by the credential digest; never accept a caller's shared storage path.
     session_id = "p" + hashlib.sha256(token.encode()).hexdigest()[:24] + "_" + attempt_id
     existing = document["attempts"].get(session_id)
+    if not existing and charge:
+        charge()
     claim = {"practice_id": practice_id, "question_id": question_id, "answer_digest": digest}
 
     def reserve(current):
@@ -184,43 +214,58 @@ def record_answer(gateway, prepared, evaluation, answer_text):
 def install(app, gateway):
     @app.get("/learner/memory", tags=["Learner memory"])
     def read_memory(request: Request):
-        return public_memory(document_for(gateway, identity(request)))
+        """This browser's practice memory, or 204 when it has none (never saved, or deleted)."""
+        try:
+            return public_memory(document_for(gateway, identity(request)))
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                return Response(status_code=204)
+            raise
 
     @app.put("/learner/memory", tags=["Learner memory"])
-    def update_memory(body: ProfileInput, request: Request, response: Response):
+    def update_memory(body: ProfileInput, request: Request):
         changes = profile_changes(body)
         if not changes:
             raise HTTPException(422, "Provide resume_text, job_description or company settings")
-        token = identity(request, create=True)
+        browser.require(request, "your résumé and job description")
+        # Each browser keeps one document, but a script can make up cookies: the instance budget caps
+        # how many it writes.
+        gateway.rate_limit(request, "memory", per_browser=30, per_instance=300)
+        token = identity(request)
+        revive_from = tombstone_revision(store(gateway).read(token))
 
         def update(document):
-            if document["revision"] and body.revision != document["revision"]:
+            fresh_start = revive_from is not None and document["revision"] == revive_from
+            if document["revision"] and not fresh_start and body.revision != document["revision"]:
                 raise HTTPException(409, "Supply the latest memory revision before editing the profile")
             document["profile"].update(changes)
             if {"resume_text", "job_description"} & changes.keys():
                 document.pop("candidate_profile", None)
             validate_company(document["profile"])
-        document = mutate(gateway, token, update, create=True)
-        set_cookie(response, request, token)
+        document = mutate(gateway, token, update, create=True, revive_from=revive_from)
         return public_memory(document)
 
     @app.delete("/learner/memory", tags=["Learner memory"])
-    def delete_memory(request: Request, response: Response):
+    def delete_memory(request: Request):
+        """Delete résumé, job description, rounds and coaching history. The browser keeps its
+        identity, so its saved answers (Progress) stay until "Delete my history"."""
         token = identity(request)
         document_for(gateway, token)
         try:
             store(gateway).delete(token)
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
-        response.delete_cookie(COOKIE, path="/")
-        return {"deleted": True, "notice": "Learner profile, practice rounds and coaching history deleted. Existing uploaded session files have separate retention."}
+        return {"deleted": True, "notice": "Résumé, job description, practice rounds and coaching history deleted. "
+                                           "Saved answers stay in your history until you delete it."}
 
     @app.post("/practice-rounds", tags=["Practice rounds"])
-    async def create_round(body: RoundInput, request: Request, response: Response):
-        token = identity(request, create=True)
-        document = store(gateway).read(token)
-        if document and document.get("deleted"):
-            raise HTTPException(409, "Create a new learner identity after deleting memory")
+    async def create_round(body: RoundInput, request: Request):
+        browser.require(request, "practice rounds")
+        token = identity(request)
+        document = await asyncio.to_thread(lambda: store(gateway).read(token))   # the client is built off the loop
+        revive_from = tombstone_revision(document)
+        if revive_from is not None:
+            document = None                       # deleted earlier: this round starts a fresh memory
         profile = dict((document or {}).get("profile", {}))
         changes = profile_changes(body)
         # Profile edits require explicit revision; an unchanged saved profile is reusable without it.
@@ -237,6 +282,7 @@ def install(app, gateway):
             if previous.get("followup"):
                 excluded.append(previous["followup"]["question"]["question_id"])
         excluded = list(dict.fromkeys(excluded))
+        gateway.rate_limit(request)
         selection = await rag(gateway, "/v1/questions/select", {**profile, "num_questions": body.num_questions,
                               "exclude_question_ids": excluded, "memory_context": context(document) if document else {}})
         questions = selection.get("questions", [])
@@ -252,7 +298,7 @@ def install(app, gateway):
                     "profile_snapshot": profile, "bank_version": selection.get("bank_version"), "followup": None}
 
         def save(current):
-            if document is None and current["revision"]:
+            if document is None and current["revision"] != (revive_from or 0):
                 raise HTTPException(409, "Learner state changed while selecting questions; retry selection")
             if document and current["profile"] != document["profile"]:
                 raise HTTPException(409, "Profile changed while selecting questions; retry selection")
@@ -267,8 +313,7 @@ def install(app, gateway):
                 current["profile"].update(changes)
             current["candidate_profile"] = selection.get("candidate_profile", {})
             current["rounds"][practice_id] = practice
-        saved = mutate(gateway, token, save, create=True)
-        set_cookie(response, request, token)
+        saved = await asyncio.to_thread(mutate, gateway, token, save, create=True, revive_from=revive_from)
         return {**selection, "practice_id": practice_id, "progress": {"answered": 0, "total": len(questions)},
                 "memory_revision": saved["revision"], "data_persisted": True}
 
@@ -284,20 +329,22 @@ def install(app, gateway):
         if not body.answer_text.strip():
             raise HTTPException(422, "answer_text cannot be blank")
         digest = hashlib.sha256(body.answer_text.encode()).hexdigest()
-        prepared = prepare_answer(gateway, request, practice_id, body.question_id, body.attempt_id, digest)
+        prepared = await asyncio.to_thread(prepare_answer, gateway, request, practice_id, body.question_id,
+                                           body.attempt_id, digest, lambda: gateway.rate_limit(request))
         if prepared["existing"]:
-            return record_answer(gateway, prepared, prepared["existing"]["evaluation"], body.answer_text)
+            return await asyncio.to_thread(record_answer, gateway, prepared, prepared["existing"]["evaluation"],
+                                           body.answer_text)
         question = prepared["question"]
         company = question.get("company_context", {}).get("company")
         evaluation = await rag(gateway, "/v1/answers/evaluate", {
             "question_id": body.question_id, "answer_text": body.answer_text, "session_id": prepared["session_id"],
             "memory_context": prepared["memory_context"], "company_specific": bool(company), "company": company})
-        return record_answer(gateway, prepared, evaluation, body.answer_text)
+        return await asyncio.to_thread(record_answer, gateway, prepared, evaluation, body.answer_text)
 
     @app.post("/practice-rounds/{practice_id}/followup", tags=["Practice rounds"])
     async def followup(practice_id: str, request: Request):
         token = identity(request)
-        document = document_for(gateway, token)
+        document = await asyncio.to_thread(document_for, gateway, token)
         practice = get_round(document, practice_id)
         if practice["followup"]:
             return practice["followup"]
@@ -313,6 +360,7 @@ def install(app, gateway):
             if item.get("followup"):
                 excluded.add(item["followup"]["question"]["question_id"])
         company = next(q for q in practice["questions"] if q["question_id"] == source["question_id"]).get("company_context", {}).get("company")
+        gateway.rate_limit(request)
         similar = await rag(gateway, "/v1/questions/similar", {
             "question_id": source["question_id"], "target_dimension": area,
             "candidate_profile": practice["candidate_profile"], "exclude_question_ids": sorted(excluded),
@@ -335,5 +383,5 @@ def install(app, gateway):
                 if result["question"]["question_id"] in assigned:
                     raise HTTPException(409, "Another round assigned this question; retry follow-up selection")
                 current_practice["followup"] = result
-        saved = mutate(gateway, token, save)
+        saved = await asyncio.to_thread(mutate, gateway, token, save)
         return saved["rounds"][practice_id]["followup"]

@@ -24,6 +24,5 @@ ENV WHISPER_MODEL=base
 ARG BAKE_MODELS=1
 RUN if [ "$BAKE_MODELS" = "1" ]; then python -c "from app.stages import s1_transcribe as s; s.load_models()"; fi
 
-# Cloud Run only lets you write under /tmp, and it supplies $PORT
-ENV SESSIONS_DIR=/tmp/sessions
+# Cloud Run supplies $PORT. Work files go to a temporary folder under /tmp, deleted after each request.
 CMD ["sh", "-c", "uvicorn app.api:app --host 0.0.0.0 --port ${PORT:-8000}"]

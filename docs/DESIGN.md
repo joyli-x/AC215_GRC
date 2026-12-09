@@ -90,11 +90,14 @@ What each screen calls:
 | Screen | API calls (all under `/api`) |
 |---|---|
 | Home | `GET /companies`, `POST /practice-rounds` (falls back to `POST /questions`), `GET /practice-rounds/{id}`, `GET /learner/memory` |
-| Record | `POST /analyze` (video, question, `client_id`; `parent_session_id` for a retry; `practice_id`, `question_id`, `attempt_id` in a round); calibrate: `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration` |
-| Results | `POST /sessions/{id}/followups` (falls back to the page's own picks), `GET /sessions/{id}` (first vs this attempt), `POST /practice-rounds/{id}/followup` |
+| Record | `POST /analyze` (video or `upload_id`, question; `parent_session_id` for a retry; `practice_id`, `question_id`, `attempt_id` in a round); on Cloud Run first `POST /uploads` and a `PUT` of the video to the signed URL; calibrate (its own session id): `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration` |
+| Results | `GET /sessions/{id}` (first vs this attempt), `POST /practice-rounds/{id}/followup`. Next steps need no call: the page picks them (`logic.js`, `localFollowups`; `#re-exercises` has `data-source="local"`) |
 | Drills | `POST /questions` (drill prompts from the bank, matched by competency) |
 | Progress | `GET /progress`, `GET /sessions`, `GET /sessions/{id}` |
-| Settings | `DELETE /sessions`, `POST /consent/withdraw`, `GET` / `DELETE /learner/memory` |
+| Settings | `GET /me` (short browser id), `DELETE /sessions`, `POST /consent/withdraw`, `GET` / `DELETE /learner/memory` |
+
+No call carries a user id: the browser's HttpOnly `grc_learner` cookie goes with every same-origin request
+([identity below](#identity-and-saved-state)).
 
 **Live hints on the Record screen (MS5).** While the camera is on, the page runs MediaPipe Face Landmarker in the
 browser (same model file as the visual service) and applies JavaScript ports of the visual service's on-camera rule
@@ -114,7 +117,7 @@ Required states on every screen:
 | No speech | "We didn't hear an answer" (`grading.reason = "no_speech"`) |
 | Errors | can't reach the server · unsupported file (422) · both analyses failed (502) · upload failed, with the recording kept and "Try the upload again" · grading unavailable |
 | Not counted | "This answer didn't count toward your practice round" (`practice.memory_updated: false`) |
-| Fallbacks | rounds unavailable → untracked questions, labelled · follow-ups endpoint down → the page's own exercises · no JD/résumé → drill prompts written by us, labelled |
+| Fallbacks | rounds unavailable → untracked questions, labelled · no JD/résumé → drill prompts written by us, labelled · direct upload unavailable (`/uploads` 404, docker compose) → the video goes to `/analyze` itself |
 | Live hints unavailable | "The live hints couldn't load here", recording works as before (MediaPipe can't load: offline, old browser, blocked CDN) |
 | Poor video | each lighting or visibility problem listed with the share of the video it affected and what to change |
 | Empty | no questions yet · no answer yet · no saved sessions yet (Progress) · nothing to fix in this answer |
@@ -148,7 +151,28 @@ flowchart LR
 - **Shared storage, not file passing.** api-service saves the video once; audio and visual read it by address (`media_uri`: local path or `gs://`).
 - **Parallel, then grade.** Audio and visual run at the same time; grading runs only when there is a question and a non-blank transcript.
 - **Failures become fields.** One service down gives `status: "partial"` with an `unavailable` list, not a 500 ([FAILURE_MODES.md](FAILURE_MODES.md)).
-- **Two kinds of saved state.** The `practice_sessions` table in Postgres holds one row per answer for the history and Progress screens, keyed by a salted hash of the anonymous browser id. Learner memory for tracked practice rounds is a JSON document per learner ([LLM_RAG_MS4.md](LLM_RAG_MS4.md)).
+- **Two kinds of saved state, one identity.** The `practice_sessions` table in Postgres holds one row per answer for the history and Progress screens. Learner memory for tracked practice rounds is a JSON document per learner ([LLM_RAG_MS4.md](LLM_RAG_MS4.md)). Both key off the same browser cookie (next section).
+
+### Identity and saved state
+
+- **One cookie, no accounts.** api-service (`identity.py`) gives each browser a random token in one HttpOnly cookie,
+  `grc_learner` (`SameSite=Strict`, one year, `Secure` on https). The page's JavaScript can't read it, so there is no
+  `X-Client-ID` header, no `client_id` field and no id in localStorage; a header naming somebody is ignored.
+  `GET /me` returns the first 8 characters of the pseudonym for Settings.
+- **What keys off it.** History rows, consent records and session ownership use `user_hash = HMAC(salt, token)`
+  (salt in Secret Manager on Cloud Run); practice memory uses a hash of the token (`learners/<hash>/memory.json` in
+  `LEARNERS_BUCKET`, or local files). The token itself is never stored or logged.
+- **Session ids have owners.** The first browser to use a session id writes `owner.json` into its folder; `/analyze`,
+  consent or calibration from another browser gets `409`. Calibration uses its own session id.
+- **History.** Postgres table `practice_sessions` (compose: the `postgres` service; Cloud Run: Cloud SQL instance
+  `grc-pg`, `DATABASE_URL` from Secret Manager; tests: SQLite). `DELETE /sessions` deletes this browser's rows and
+  each answer's stored files and returns `{"deleted": n}`; consented calibration data stays until consent is
+  withdrawn, and practice memory has its own `DELETE /learner/memory`. `GET /learner/memory` is `204` when nothing is saved.
+- **Large uploads.** Cloud Run refuses request bodies over 32 MiB, so on Cloud Run the page asks `POST /uploads` for a
+  V4 signed URL (30 min, up to 500 MB), `PUT`s the video straight into the sessions bucket under this browser's
+  pseudonym, then calls `POST /analyze` with the `upload_id`. With docker compose `/uploads` is 404 and the page sends
+  the file as multipart (nginx allows 500 MB). Either way the video is deleted once audio and visual have read it.
+- **curl** needs a cookie jar (`curl -c jar -b jar …`); without one every request is a new, empty browser.
 
 ## 3. Technical architecture
 
@@ -156,14 +180,16 @@ flowchart LR
 |---|---|---|
 | Frontend | HTML + JS served by nginx (`src/frontend`) | static files; nginx reverse proxy for `/api` so there is no CORS setup, same layout on Cloud Run |
 | Gateway | FastAPI + httpx (`src/api-service`) | API gateway / orchestrator: async fan-out (`asyncio.gather`), graceful degradation, JSON stage logs with request ids |
-| Saved sessions | Postgres 16 via SQLAlchemy Core + psycopg (`sessions_db.py`) | repository module: all SQL in one file; SQLite when `DATABASE_URL` is unset; tables created on first use. MS5 can swap in Firestore (lecture 16: Cloud SQL ~$51/month idle) without touching endpoints |
+| Saved sessions | Postgres 16 via SQLAlchemy Core + psycopg (`sessions_db.py`); Cloud SQL `grc-pg` on Cloud Run | repository module: all SQL in one file; SQLite when `DATABASE_URL` is unset; tables created on first use. Firestore could replace it (lecture 16: Cloud SQL ~$51/month idle) without touching endpoints |
+| Identity | one HttpOnly cookie, `grc_learner` (`identity.py`) | anonymous per-browser pseudonym; no accounts, no client-side id |
 | Speech | WhisperX (faster-whisper + wav2vec2 alignment), Praat/parselmouth (`src/audio`) | stateless worker: transcript, words/min, fillers, pauses, pitch |
 | Face / gaze | MediaPipe Face Landmarker + a small trained gaze classifier (`src/visual`) | stateless worker: per-2 s windows, quality flags |
 | Questions + grading | Flask, ChromaDB, Gemini on Vertex AI (`src/interview-rag`) | RAG: retrieve and rerank from a human-written bank (the LLM picks questions but never writes them); rubric grading with evidence quotes checked against the transcript |
 | Training | Vertex AI custom jobs + Pipelines, W&B (`src/training`) | gaze-classifier training with a promotion gate |
 | Packaging | one Dockerfile + `pyproject.toml` + `uv.lock` per service; `docker-compose.yml` | reproducible builds; `MOCK=1` per service for CI |
-| CI | GitHub Actions: ruff, ESLint, pytest + coverage, image build, compose system tests | see [DESIGN_CI_and_sequence.md](DESIGN_CI_and_sequence.md) |
-| Cloud (MS3, MS5) | Cloud Run, Cloud Storage, Secret Manager, Artifact Registry | scripts in `infra/` |
+| CI | GitHub Actions: ruff, ESLint, pytest + coverage (70% per service), parity fixtures, image builds, compose system tests | see [DESIGN_CI_and_sequence.md](DESIGN_CI_and_sequence.md) |
+| CD | GitHub Actions `cd.yml`: on push to `main`, deploy api-service then frontend; Workload Identity Federation, no key | [CD.md](CD.md) |
+| Cloud (MS3, MS5) | Cloud Run (project `ac215-peter`, `us-central1`), Cloud Storage, Cloud SQL, Secret Manager, Artifact Registry | scripts in `infra/` |
 
 ## 4. Data flow
 
@@ -210,10 +236,10 @@ sequenceDiagram
     participant M as audio · visual · interview-rag
     participant DB as postgres
     U->>FE: Submit answer
-    FE->>API: POST /api/analyze (video, question, client_id)
+    FE->>API: POST /api/analyze (video, question, cookie grc_learner)
     API->>M: analyze + grade (see request_path.md)
     M-->>API: results
-    API->>DB: INSERT practice_sessions row (user = HMAC(client_id))
+    API->>DB: INSERT practice_sessions row (user = HMAC(salt, cookie token))
     API-->>FE: result + history.saved
     U->>FE: Retry weakest area
     FE->>API: POST /api/analyze (..., parent_session_id)
@@ -245,7 +271,7 @@ sequenceDiagram
     API-->>FE: practice_id, questions (Set-Cookie grc_learner)
     loop each of the 4 questions
         U->>FE: Record, Analyze
-        FE->>API: POST /api/analyze (video, practice_id, question_id, attempt_id, client_id)
+        FE->>API: POST /api/analyze (video, practice_id, question_id, attempt_id)
         API->>LM: reserve attempt_id (same id on "try again" → not counted twice)
         API->>R: grade
         API->>LM: record scores
@@ -276,7 +302,7 @@ sequenceDiagram
     API-->>FE: questions
     FE->>FE: each drill takes the questions whose competencies fit it (pool in localStorage)
     U->>FE: Record drill answer (Follow-up page)
-    FE->>API: POST /api/analyze (video, bank question_id + text, client_id)
+    FE->>API: POST /api/analyze (video, bank question_id + text)
     API-->>FE: result (graded against that question)
     FE->>FE: check the drill's goal, mark it tried or met (localStorage grc_drills)
 ```
@@ -284,22 +310,28 @@ sequenceDiagram
 ## 6. API contract summary
 
 Public API = api-service at http://localhost:8000 (through the frontend: http://localhost:3000/api/...). Live OpenAPI page: http://localhost:8000/docs.
+On Cloud Run the app is https://frontend-ffhi3dlfja-uc.a.run.app and the API https://api-service-ffhi3dlfja-uc.a.run.app
+(`GET /` there returns JSON pointing to `/docs` and `/health`; no page is served by api-service).
+Every request is identified by the `grc_learner` cookie; no request carries a user id.
 
 | Method · path | Request | Response | Errors |
 |---|---|---|---|
-| GET /health | — | `ok`, `mock`, `storage`, `history` (postgres/sqlite/down), `services` {audio, visual, rag} | — |
+| GET / | — | `service`, `docs`, `health`, `page` (where the app is) | — |
+| GET /health | — | `ok`, `mock`, `storage`, `history` (postgres/sqlite/down), `services` {audio, visual, rag}: ok / starting / down / HTTP n, probes cached 120 s | — |
+| GET /me | — | `id`: first 8 characters of this browser's pseudonym | — |
 | POST /questions | JSON `job_description`, `resume_text`, `num_questions`, optional `company_specific`, `company` | `questions[]`: id, text, why it was picked | 400 not JSON · 502 RAG down |
 | GET /companies | — | company practice catalog | 502 |
-| POST /analyze | multipart `video` (.webm/.mp4/.mov/.mkv/.avi); optional `session_id`, `question_id`, `question_text`, `client_id`, `parent_session_id`; tracked: `practice_id`, `attempt_id` | `session_id`, `status` complete/partial, `unavailable[]`, `audio`, `visual`, `delivery_signals`, `evaluation`, `grading` {status, reason}, `history` | 422 bad file or id · 502 audio and visual both failed |
-| GET /sessions | header `X-Client-ID` | `sessions[]`, newest first | 422 no id · 503 DB down |
-| GET /sessions/{id} | header `X-Client-ID` | `session`, full `result`, `attempts[]`, `retries[]` | 404 not this browser's · 503 |
-| GET /progress | header `X-Client-ID` | `session_count`, `metrics` {name: better, series, first, latest, change} | 422 · 503 |
-| DELETE /sessions | header `X-Client-ID` | `deleted` | 422 · 503 |
-| POST /sessions/{id}/consent | JSON `training_consent`, `consent_version`, `client_id` | `training_consent`, `user`, `withdraw_code` | 400 · 422 |
-| POST /sessions/{id}/calibration | multipart `video` + `gaze_task` JSON | `keep_features`, `completed`, `status` | 422 invalid task |
-| POST /consent/withdraw | JSON `client_id` or `withdraw_code` | `withdrawn_sessions` | 422 |
+| POST /uploads | JSON `filename`, `content_type`, `size` | `upload_id`, signed `url`, `method` PUT, `headers`, `max_bytes`, `expires_in` | 404 no bucket (compose) · 413 over 500 MB · 422 · 503 signing failed |
+| POST /analyze | multipart `video` (.webm/.mp4/.mov/.mkv/.avi) or `upload_id`; optional `session_id`, `question_id`, `question_text`, `parent_session_id`; tracked: `practice_id`, `attempt_id` | `session_id`, `status` complete/partial, `unavailable[]`, `audio`, `visual`, `delivery_signals`, `evaluation`, `grading` {status, reason}, `history` | 409 session id owned by another browser · 422 bad file, id or upload · 429 rate limit · 502 audio and visual both failed |
+| GET /sessions | — | this browser's `sessions[]`, newest first | 503 DB down |
+| GET /sessions/{id} | — | `session`, full `result`, `attempts[]`, `retries[]` | 404 not this browser's · 503 |
+| GET /progress | — | `session_count`, `metrics` {name: better, series, first, latest, change} | 503 |
+| DELETE /sessions | — | `deleted` (rows removed; their stored results are deleted too) | 503 |
+| POST /sessions/{id}/consent | JSON `training_consent`, `consent_version` | `training_consent`, `user`, `withdraw_code` | 400 · 409 · 422 |
+| POST /sessions/{id}/calibration | multipart `video` + `gaze_task` JSON | `keep_features`, `completed`, `status` | 409 · 422 invalid task |
+| POST /consent/withdraw | JSON `{}` (this browser) or `withdraw_code` | `withdrawn_sessions` | 422 |
 | GET /sample | — | a saved real result for demos | — |
-| /learner/memory, /practice-rounds… | see [LLM_RAG_MS4.md](LLM_RAG_MS4.md#api-contracts) | | |
+| /learner/memory, /practice-rounds… | see [LLM_RAG_MS4.md](LLM_RAG_MS4.md#api-contracts); `GET /learner/memory` is 204 when nothing is saved | | |
 
 Internal (called only by api-service; JSON shapes fixed in `templates/`):
 
@@ -317,7 +349,8 @@ Frontend, backend and data science live in separate folders. Each service has it
 src/
   frontend/          FRONTEND   nginx + page (Practice, Results, Progress); /api → api-service
                                 gaze.js, lighting.js, live-gaze.js (live hints, run in the browser)
-  api-service/       BACKEND    gateway: main.py (endpoints, fan-out, merge)
+  api-service/       BACKEND    gateway: main.py (endpoints, fan-out, merge, uploads)
+                                identity.py (the grc_learner cookie)
                                 sessions_db.py (saved sessions, the only SQL)
                                 practice.py, learner_store.py, learner_memory.py (tracked rounds)
   audio/             BACKEND    app/ (service code)      | DATA SCIENCE eval/ (filler/pause experiments)
@@ -329,10 +362,11 @@ tests/               cross-service: integration/ (HTTP against compose), system/
 infra/               GCP setup and Cloud Run deploy scripts
 docs/                this file, TESTING.md, FAILURE_MODES.md, mock-ups, evidence
 docker-compose.yml   the whole app; docker-compose.ci.yml = mock services for CI
-.github/workflows/   ci.yml
+.github/workflows/   ci.yml (checks on every push and PR), cd.yml (deploy to Cloud Run from main)
 ```
 
 ## 8. CI and tests
 
 - CI jobs and why: [DESIGN_CI_and_sequence.md](DESIGN_CI_and_sequence.md#continuous-integration-githubworkflowsciyml).
+- Deployment from `main`: [CD.md](CD.md).
 - Tools, test types with examples, how to run them, coverage per service: [TESTING.md](TESTING.md).

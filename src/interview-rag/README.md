@@ -46,8 +46,12 @@ uv run python evaluate.py --mode offline --output outputs/offline-evaluation.jso
 uv run gunicorn --bind 127.0.0.1:8090 main:app
 ```
 
-No credentials are needed for tests, the local question bank, `/health`, or
-`/v1/companies`. Tests mock model calls. Offline evaluation reuses seed vectors from
+No credentials are needed for tests, the local question bank, `/health`,
+`/v1/companies` or `/v1/questions/similar` (it uses the bank's stored vectors). Without them
+`/v1/questions/select` and `/v1/answers/evaluate` return 500 (no Gemini), so in the app
+question selection, practice rounds and grading fail. Tests mock model calls; CI also installs the
+`pipeline` group (`uv sync --frozen --all-groups`) so the Vertex pipeline compile test runs.
+Port 8090 is the one Docker Compose publishes and api-service's default `RAG_URL`. Offline evaluation reuses seed vectors from
 the bank and deterministic ordering: **it does not measure semantic or LLM quality**.
 
 For real selection/grading, authenticate to the team's project first:

@@ -11,19 +11,21 @@ Where the rows live:
 Tables are created on first use (CREATE TABLE IF NOT EXISTS), so a fresh clone needs no
 migration step.
 
-Users have no accounts: the page's random browser id (grc_client_id) identifies them. Only
-its salted HMAC (main.user_hash, the same pseudonym consent.json uses) is stored.
+Users have no accounts: the browser's identity cookie (identity.py, the same one practice memory
+uses) identifies them. Only its salted HMAC (main.user_hash, the same pseudonym consent.json uses)
+is stored.
 
 Endpoints (installed by install()):
   GET    /sessions               this browser's saved answers, newest first
   GET    /sessions/{session_id}  one saved answer: summary row, full result, retry chain
   GET    /progress               per-metric series across sessions, first vs latest
-  DELETE /sessions               forget this browser's history
-The browser id goes in the X-Client-ID header (or ?client_id= for quick curl checks).
+  DELETE /sessions               forget this browser's history, and the answers' stored results
+The browser is known by its cookie: curl needs a cookie jar (curl -c jar -b jar ...).
 """
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import sys
 import threading
@@ -87,7 +89,12 @@ def engine():
     global _engine
     with _lock:
         if _engine is None:
-            eng = create_engine(database_url(), pool_pre_ping=True)
+            url = database_url()
+            # Cloud SQL's smallest tier allows ~25 connections; keep each instance's pool small.
+            pool = {} if url.startswith("sqlite") else {
+                "pool_size": int(os.environ.get("DB_POOL_SIZE", "3")),
+                "max_overflow": int(os.environ.get("DB_MAX_OVERFLOW", "2")), "pool_recycle": 1800}
+            eng = create_engine(url, pool_pre_ping=True, **pool)
             metadata.create_all(eng)          # if this fails we retry on the next call
             _engine = eng
         return _engine
@@ -100,6 +107,12 @@ def reset():
         if _engine is not None:
             _engine.dispose()
         _engine = None
+
+
+def ping():
+    """Raises unless a query on the history database works right now (for /health)."""
+    with engine().connect() as conn:
+        conn.execute(select(1))
 
 
 def backend_name() -> str:
@@ -156,7 +169,10 @@ def _row(r) -> dict:
 # ---- reads and writes ----
 
 def record(result: dict, user: str, parent_session_id: str | None = None) -> dict:
-    """Save one analyzed answer. A parent that isn't this user's own is dropped, not trusted."""
+    """Save one analyzed answer. A parent that isn't this user's own is dropped, not trusted,
+    and so is a parent equal to the answer itself (a retry can't be its own first attempt)."""
+    if parent_session_id == result["session_id"]:
+        parent_session_id = None
     with engine().begin() as conn:
         if parent_session_id:
             owner = conn.execute(select(practice_sessions.c.user_hash)
@@ -172,10 +188,11 @@ def record(result: dict, user: str, parent_session_id: str | None = None) -> dic
     return {k: v for k, v in row.items() if k != "user_hash"}
 
 
-def list_for(user: str, limit: int = 200) -> list[dict]:
+def list_for(user: str, limit: int | None = 200) -> list[dict]:
     with engine().connect() as conn:
-        rows = conn.execute(select(practice_sessions).where(practice_sessions.c.user_hash == user)
-                            .order_by(practice_sessions.c.created_at.desc()).limit(limit))
+        query = (select(practice_sessions).where(practice_sessions.c.user_hash == user)
+                 .order_by(practice_sessions.c.created_at.desc()))
+        rows = conn.execute(query.limit(limit) if limit else query)
         return [_row(r) for r in rows]
 
 
@@ -215,7 +232,7 @@ def retries_of(session_id: str, user: str) -> list[dict]:
 
 def progress(user: str) -> dict:
     """One series per metric, oldest first, with first → latest for the summary line."""
-    rows = list(reversed(list_for(user)))
+    rows = list(reversed(list_for(user, limit=None)))
     out = {}
     for name, better in METRICS.items():
         series = [{"session_id": r["session_id"], "created_at": r["created_at"], "value": r[name]}
@@ -227,21 +244,37 @@ def progress(user: str) -> dict:
     return {"session_count": len(rows), "metrics": out}
 
 
-def forget(user: str) -> int:
+def session_ids(user: str) -> list[str]:
+    with engine().connect() as conn:
+        return [r[0] for r in conn.execute(select(practice_sessions.c.session_id)
+                                           .where(practice_sessions.c.user_hash == user))]
+
+
+def forget(user: str, ids: list[str] | None = None) -> list[str]:
+    """Delete this user's rows (only those in `ids` if given); returns the session ids deleted."""
+    where = practice_sessions.c.user_hash == user
+    if ids is not None:
+        if not ids:
+            return []
+        where = where & practice_sessions.c.session_id.in_(ids)
     with engine().begin() as conn:
-        return conn.execute(delete(practice_sessions).where(practice_sessions.c.user_hash == user)).rowcount
+        gone = [r[0] for r in conn.execute(select(practice_sessions.c.session_id).where(where))]
+        conn.execute(delete(practice_sessions).where(where))
+    return gone
 
 
 # ---- HTTP ----
 
 def install(app, gateway):
-    """Add the history endpoints. `gateway` is main (for user_hash and the stored result.json)."""
+    """Add the history endpoints. `gateway` is main (for the browser's pseudonym and the stored files)."""
 
     def user_of(request: Request) -> str:
-        client_id = request.headers.get("X-Client-ID") or request.query_params.get("client_id") or ""
-        if not client_id or len(client_id) > 128:
-            raise HTTPException(422, "Send the browser id in the X-Client-ID header (or ?client_id=).")
-        return gateway.user_hash(client_id)
+        return gateway.current_user(request)
+
+    def owns_files(session_id: str, user: str) -> bool:
+        """The folder is still this browser's. After a partial delete (files gone, row kept) another
+        browser may have claimed the same typed id: its files are not this row's to show or delete."""
+        return gateway.session_owner(session_id) in (None, "?", user)
 
     def unavailable(exc: Exception):
         print(json.dumps({"severity": "ERROR", "service": "api-service", "stage": "sessions_db",
@@ -269,8 +302,8 @@ def install(app, gateway):
             chain, retries = attempt_chain(session_id, user), retries_of(session_id, user)
         except SQLAlchemyError as exc:
             raise unavailable(exc) from exc
-        return {"session": row, "result": gateway.store_read_json(session_id, "result.json"),
-                "attempts": chain, "retries": retries}
+        result = gateway.store_read_json(session_id, "result.json") if owns_files(session_id, user) else None
+        return {"session": row, "result": result, "attempts": chain, "retries": retries}
 
     @app.get("/progress")
     def sessions_progress(request: Request):
@@ -283,9 +316,32 @@ def install(app, gateway):
 
     @app.delete("/sessions")
     def sessions_forget(request: Request):
-        """Delete this browser's saved history (rows only; consent has its own withdrawal)."""
+        """Delete this browser's saved history: the rows and each answer's stored result
+        (consented calibration measurements have their own withdrawal)."""
         user = user_of(request)
         try:
-            return {"deleted": forget(user)}
+            ids = session_ids(user)
         except SQLAlchemyError as exc:
             raise unavailable(exc) from exc
+
+        def drop(session_id) -> bool:
+            try:
+                if owns_files(session_id, user):      # else only the row goes
+                    gateway.delete_session_files(session_id)
+                return True
+            except Exception as exc:  # keep the row, so deleting again can still reach these files
+                print(json.dumps({"severity": "WARNING", "service": "api-service", "stage": "forget_files",
+                                  "session_id": session_id, "error": type(exc).__name__}), flush=True)
+                return False
+        # Files first, then rows: a row is the only way back to its files. Each answer is a few GCS
+        # calls; in parallel, a long history still deletes in seconds.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            done = [sid for sid, ok in zip(ids, pool.map(drop, ids)) if ok]
+        try:
+            gone = forget(user, done)
+        except SQLAlchemyError as exc:
+            raise unavailable(exc) from exc
+        reply = {"deleted": len(gone)}
+        if len(done) < len(ids):
+            reply["not_deleted"] = len(ids) - len(done)
+        return reply

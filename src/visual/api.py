@@ -12,7 +12,9 @@ always the rule's answer.
 
 Every request runs the pipeline in its own temporary folder, deleted afterwards (uploads are all
 named raw.webm, so the pipeline's file-name cache must never be shared between sessions), and logs
-one JSON line per stage for Cloud Logging.
+one JSON line per stage for Cloud Logging. A video longer than MAX_MEDIA_S, or with more than MAX_FPS
+frames per second of it (scripts/frames.py), is refused with 422
+{"error": "video_too_long", "limit_s": 600, "stage": "v1"}.
 
 Shadow mode: with GAZE_SHADOW_MODEL set (see shadow.py), the promoted gaze model also scores
 every frame. Its result is logged (stage "shadow") and, for gs:// uploads, saved next to the video
@@ -35,6 +37,7 @@ from pydantic import BaseModel, Field, model_validator
 import mock
 import pipeline
 import shadow
+from scripts.frames import VideoTooLong
 
 SERVICE = "visual"
 _shadow: dict = {"model": None, "error": None, "loaded": False, "tried_at": 0.0}
@@ -194,6 +197,11 @@ def analyze(req: AnalyzeRequest):
     except HTTPException as e:
         log(req.session_id, "request", "error", round((time.perf_counter() - t0) * 1000), e.detail)
         raise
+    except VideoTooLong as e:
+        # refused, not failed: a fixed code (same as audio's), so api-service can tell the user the limit
+        log(req.session_id, "request", "error", round((time.perf_counter() - t0) * 1000), f"VideoTooLong: {e}")
+        raise HTTPException(status_code=422, detail={"error": "video_too_long", "limit_s": e.limit_s,
+                                                     "stage": e.stage})
     except Exception as e:
         log(req.session_id, "request", "error", round((time.perf_counter() - t0) * 1000), f"{type(e).__name__}: {e}")
         raise HTTPException(status_code=500, detail="visual analysis failed; see logs for this session_id")

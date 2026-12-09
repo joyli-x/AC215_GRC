@@ -1,9 +1,30 @@
 import os
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
+import main
 import sessions_db
+
+
+@pytest.fixture(autouse=True)
+def fresh_gateway_state():
+    """Rate-limit counters and the cached /health probe are per process: start each test clean."""
+    main._hits.clear()
+    main._health.update(at=-1e9, states=None, task=None)
+    main._busy["n"] = 0
+    main._consent_index["built_for"] = None
+    yield
+
+
+def page_client(**kwargs) -> TestClient:
+    """A browser that has opened the page: the page's first call (GET /me with X-GRC-Page: 1) gets the
+    identity cookie, so what this browser saves afterwards is kept. A bare TestClient is a browser with
+    cookies off."""
+    client = TestClient(main.app, **kwargs)
+    client.get("/me", headers={"X-GRC-Page": "1"})
+    return client
 
 
 @pytest.fixture(autouse=True)
