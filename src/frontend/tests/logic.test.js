@@ -10,7 +10,7 @@ import {
   uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey,
   uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
-  SESSION_ID_RESERVED_TEXT, followupRoundGone,
+  SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
   withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "../logic.js";
 
@@ -400,9 +400,22 @@ test("cookies off: rounds and calibration say they need cookies; an answer sent 
   assert.match(noCookie, /Turn cookies on for this site/);
   assert.equal(historyNote({ saved: false, reason: "history_unavailable" }),
     "This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.");
-  assert.match(historyNote({ saved: false, reason: "session_id_taken" }), /used by another browser.*clear the Session ID/);
+  // the page has already cleared the Session ID (onResult), so the note doesn't ask the user to
+  const taken = historyNote({ saved: false, reason: "session_id_taken" });
+  assert.match(taken, /used by another browser\. Download the JSON to keep it\./);
+  assert.match(taken, /The page cleared that Session ID under Advanced, so your next answer gets a new one\.$/);
+  assert.doesNotMatch(taken, /clear the Session ID/);
   assert.equal(historyNote({ saved: true, parent_session_id: null }), "");
   assert.equal(historyNote(undefined), "");
+});
+
+test("an answer saved to history whose full result couldn't be stored says only its scores will be there", () => {
+  assert.equal(RESULT_NOT_STORED_TEXT, "This answer is in your history, but its full feedback couldn't be stored, so only " +
+    "its scores will be there. Download the JSON to keep it.");
+  assert.equal(historyNote({ saved: true, parent_session_id: null, result_stored: false }, true), RESULT_NOT_STORED_TEXT);
+  assert.equal(historyNote({ saved: true, parent_session_id: null, result_stored: true }, true), "");
+  assert.equal(historyNote({ saved: false, reason: "history_unavailable", result_stored: false }, true),
+    "This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.");
 });
 
 test("a saved grade shown without its full result says it was graded earlier, and nothing about cookies or outages", () => {
@@ -530,6 +543,24 @@ test("/analyze refused for want of the cookie: 'Try again' once GET /me has set 
   assert.equal(analysisFailure({ status: 403, body: upload, stage: "ticket" }, { cookieEnabled: true, identified: true }).canRetry, false);
   // any other 403 is the server refusing this answer
   assert.equal(analysisFailure({ status: 403, body: { detail: "Not your session." }, stage: "analyze" }, { cookieEnabled: true, identified: true }).canRetry, false);
+});
+
+test("/analyze given up by the proxy (504), or the connection lost after the whole video was sent: it may still finish, so no re-upload", () => {
+  const giveUp = { msg: ANALYSIS_MAY_FINISH_TEXT, canRetry: false };
+  assert.match(ANALYSIS_MAY_FINISH_TEXT, /may still finish/);
+  assert.match(ANALYSIS_MAY_FINISH_TEXT, /check Progress/i);
+  // nginx's own 504 page arrives as a null body; any upload route
+  for (const direct of [true, false]) {
+    assert.deepEqual(analysisFailure({ status: 504, body: null, stage: "analyze", direct }), giveUp);
+    assert.deepEqual(analysisFailure({ status: 0, body: null, stage: "analyze", direct, sent: true }), giveUp);
+  }
+  assert.deepEqual(analysisFailure({ status: 504, body: null, stage: "analyze" }, { practiceId: "p1", sid: "" }), giveUp);
+  // nothing came back before the video was sent whole: the server never got it, so try again as before
+  assert.deepEqual(analysisFailure({ status: 0, body: null, stage: "analyze", sent: false }),
+    { msg: "Couldn't reach the server. Check that the app is running, then try again.", canRetry: true });
+  // a 504 before /analyze (POST /uploads, the PUT) is no analysis: as before
+  assert.equal(analysisFailure({ status: 504, body: null, stage: "ticket" }).canRetry, true);
+  assert.equal(analysisFailure({ status: 504, body: null, stage: "put" }).canRetry, true);
 });
 
 test("upload errors: the server's reason whenever it answered, 'check your connection' only when nothing came back", () => {

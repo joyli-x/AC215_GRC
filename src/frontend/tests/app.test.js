@@ -1,10 +1,10 @@
 // app.js wiring, in a fake browser (tests/fake-dom.js): start-up order, the menu lock during an analysis, what is
-// refused before an upload, think time and recording, rounds, and Settings' memory. Run: cd src/frontend && npm test
+// refused before an upload, think time and recording, rounds, Settings' memory and the calibration. Run: cd src/frontend && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, deferred, settle } from "./fake-dom.js";
 import { SESSION_ID_NEEDS_COOKIES_TEXT, SESSION_ID_RESERVED_TEXT, MULTIPART_MAX_BYTES, UPLOAD_LOST_AGAIN_TEXT,
-  FOLLOWUP_BANK_CHANGED_TEXT } from "../logic.js";
+  FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT } from "../logic.js";
 
 const NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so this can't be kept. Turn cookies on for this site." } };
 const UPLOAD_NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." } };
@@ -1097,5 +1097,246 @@ test("the camera turned on again after it stopped: 'The camera stopped' goes awa
     await env.$("cam-on").click();
     assert.equal(env.$("err").hidden, false);
     assert.equal(env.$("err-text").textContent, failed);
+  } finally { env.cleanup(); }
+});
+
+/* ---------- the calibration (app.js calibrate) ---------- */
+const CAL_STEP_MS = [10000, 15000, 5000, 5000, 5000, 5000, 10000];   // app.js CAL_STEPS, with an 800 ms gap after each but the last
+// Runs the first `n` steps of the task (and the gap after each) without waiting for them.
+async function calSteps(env, n = CAL_STEP_MS.length) {
+  for (let i = 0; i < n; i++) {
+    env.fire(CAL_STEP_MS[i]); await settle();
+    if (i < CAL_STEP_MS.length - 1) { env.fire(800); await settle(); }
+  }
+}
+const CAL_CONSENT = { status: 200, body: { training_consent: false } };
+const CAL_CAMERA_STOPPED = "The camera stopped, so the calibration wasn't saved. Start it again.";
+const CAL_CANCELLED = "Calibration cancelled, nothing uploaded.";
+// The user closes the popup (its ✕ or Esc): the browser fires "close".
+const closePopup = async (env) => { env.$("cal-dialog").close(); await env.$("cal-dialog").dispatch("close"); };
+
+test("calibration: a task that runs to its end is uploaded as completed, with every step's start and end", async () => {
+  let task = null;
+  const env = await loadApp({ ...CAMERA, route: (req) => {
+    if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+    if (/\/calibration$/.test(req.path)) { task = JSON.parse(req.body.get("gaze_task")); return { status: 200, body: { keep_features: false, status: "complete" } }; }
+  } });
+  try {
+    await settle();
+    await env.$("cal-open").click();
+    const run = env.$("cal-start").click();
+    await settle(20);
+    assert.equal(env.recorders.length, 1);
+    await calSteps(env);
+    await run;
+    assert.equal(task.completed, true);
+    assert.equal(task.steps.length, CAL_STEP_MS.length);
+    assert.ok(task.steps.every((st) => typeof st.start_s === "number" && typeof st.end_s === "number"));
+    assert.match(env.$("cal-status").textContent, /^Calibration saved/);
+    assert.equal(env.$("st-cal-status").textContent, env.$("cal-status").textContent);
+  } finally { env.cleanup(); }
+});
+
+test("calibration: the camera ends partway (during a step or between two): nothing is uploaded, and the popup says to start again", async () => {
+  for (const when of ["during step 2", "between steps 1 and 2"]) {
+    let uploads = 0;
+    const env = await loadApp({ ...CAMERA, route: (req) => {
+      if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+      if (/\/calibration$/.test(req.path)) { uploads++; return { status: 200, body: { keep_features: false, status: "complete" } }; }
+    } });
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      const run = env.$("cal-start").click();
+      await settle(20);
+      env.fire(CAL_STEP_MS[0]); await settle();                     // step 1 done: now in the gap
+      if (when === "during step 2") { env.fire(800); await settle(); }
+      env.endCamera(); env.recorders[0].stop();                     // unplugged: the browser stops the recorder too
+      await run;
+      assert.equal(uploads, 0, when);
+      assert.equal(env.$("cal-status").textContent, CAL_CAMERA_STOPPED, when);
+      assert.equal(env.$("st-cal-status").textContent, CAL_CAMERA_STOPPED, when);
+      assert.equal(env.$("cal-dialog").open, true, when);           // back to the popup, which says so
+      assert.equal(env.tracks.filter((t) => t.live).length, 0, when);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration: closing the popup while consent is sent gives it up: no second camera or recorder over the user's recording", async () => {
+  const consent = deferred();
+  const env = await loadApp({ ...CAMERA, storage: { ...CAMERA.storage, grc_think: "0" }, route: (req) => {
+    if (/\/consent$/.test(req.path)) return consent.promise;
+  } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    await env.$("cal-open").click();
+    const run = env.$("cal-start").click();
+    await settle();
+    assert.equal(env.$("cal-status").textContent, "Saving your consent…");
+    await closePopup(env);
+    await env.$("cam-on").click();                                  // back to recording an answer
+    await env.$("rec-start").click();
+    env.advance(4000); await settle(250);
+    const mine = env.recorders.at(-1);
+    assert.equal(mine.state, "recording");
+    const cams = env.tracks.length;
+    consent.resolve(CAL_CONSENT);
+    await settle(20);
+    assert.equal(env.tracks.length, cams, "no camera asked for");
+    assert.equal(env.recorders.length, 1);
+    assert.equal(mine.state, "recording");
+    assert.equal(env.$("cal-dialog").open, false);
+    assert.equal(env.$("st-cal-status").textContent, CAL_CANCELLED);
+    await env.$("cal-cancel").click();                              // (only for a calibration that did start)
+    await run;
+  } finally { env.cleanup(); }
+});
+
+test("calibration: closing the popup while the camera prompt is open stops the camera it then gets", async () => {
+  const env = await loadApp({ ...CAMERA, route: (req) => { if (/\/consent$/.test(req.path)) return CAL_CONSENT; } });
+  const real = navigator.mediaDevices.getUserMedia, prompt = deferred();
+  navigator.mediaDevices.getUserMedia = (c) => prompt.promise.then(() => real(c));
+  try {
+    await settle();
+    await env.$("cal-open").click();
+    const run = env.$("cal-start").click();
+    await settle();
+    assert.equal(env.$("cal-status").textContent, "Waiting for the camera…");
+    await closePopup(env);
+    prompt.resolve();                                               // allowed after the popup was closed
+    await settle(20);
+    assert.equal(env.tracks.length, 1);
+    assert.equal(env.tracks[0].live, false);
+    assert.equal(env.recorders.length, 0);
+    assert.equal(env.$("cal-status").textContent, CAL_CANCELLED);
+    await env.$("cal-cancel").click();
+    await run;
+  } finally { env.cleanup(); }
+});
+
+test("calibration: Settings shows its outcome too, also one that comes after the popup was closed during the upload", async () => {
+  const upload = deferred();
+  const env = await loadApp({ ...CAMERA, route: (req) => {
+    if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+    if (/\/calibration$/.test(req.path)) return upload.promise;
+  } });
+  try {
+    await settle();
+    await env.nav("settings").click();
+    await env.$("st-recal").click();
+    const run = env.$("cal-start").click();
+    await settle(20);
+    await calSteps(env);
+    await settle(20);
+    assert.equal(env.$("st-cal-status").textContent, "Uploading calibration…");
+    await closePopup(env);
+    upload.resolve({ status: 500, body: { detail: "Storage is down." } });
+    await run;
+    assert.equal(env.$("st-cal-status").textContent, "Upload failed: Storage is down.");
+  } finally { env.cleanup(); }
+});
+
+test("calibration: a consent refused after Start shows in Settings too, without waiting for the popup to close", async () => {
+  const env = await loadApp({ ...CAMERA, route: (req) => {
+    if (/\/consent$/.test(req.path)) return { status: 429, body: { detail: "Too many requests from this browser right now." } };
+  } });
+  try {
+    await settle();
+    await env.$("cal-open").click();
+    await env.$("cal-start").click();
+    assert.equal(env.$("cal-status").textContent, "Too many requests from this browser right now.");
+    assert.equal(env.$("st-cal-status").textContent, "Too many requests from this browser right now.");
+  } finally { env.cleanup(); }
+});
+
+/* ---------- more late replies and retries ---------- */
+test("Settings: a memory read answered after 'Delete practice memory' doesn't bring the deleted résumé back", async () => {
+  const saved = { revision: 3, profile: { job_description: "JD text", resume_text: "CV text" }, coaching_memory: null };
+  const late = deferred();
+  let reads = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "GET") return ++reads === 1 ? { status: 200, body: saved } : late.promise;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 204 };
+  } });
+  try {
+    await settle();
+    assert.equal(env.$("jd").value, "JD text");                     // the start-up read filled Home
+    await env.nav("settings").click();                              // a second read, answered late
+    await settle();
+    await env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+    late.resolve({ status: 200, body: saved });                     // read before the delete, answered after it
+    await settle(20);
+    assert.match(env.$("mem-status").textContent, /^Nothing saved/);
+    assert.equal(env.$("mem-delete").hidden, true);
+    assert.equal(env.$("jd").value, "");
+    assert.equal(env.$("cv").value, "");
+    assert.equal(env.$("q-saved").hidden, true);
+  } finally { env.cleanup(); }
+});
+
+test("/analyze refused for want of the cookie while GET /me answers but the cookie never sticks: 'Try again' once per video, then reload", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/me") return { status: 200, body: { id: "abc123" }, noCookie: true };   // answered, but nothing kept
+    if (req.path === "/analyze") return req.cookie ? { status: 200, body: RESULT } : SID_NO_COOKIE;
+  } });
+  const analyzes = () => env.calls.filter((c) => c.path === "/analyze").length;
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    env.$("sid").value = "mysid1";
+    await env.chooseFile();
+    await settle();
+    await env.$("go").click();
+    await settle(20);
+    assert.equal(env.$("err-text").textContent, IDENTITY_RETRY_TEXT);
+    assert.equal(env.$("err-actions").hidden, false);
+    await env.$("err-retry").click();                               // refused again: no endless "Try again"
+    await settle(20);
+    assert.match(env.$("err-text").textContent, /^The server couldn't set up this browser, so an answer under a Session ID can't be kept\. Reload the page/);
+    assert.equal(env.$("err-actions").hidden, true);
+    await env.$("go").click();                                      // Analyze again, the same video: still no retry offered
+    await settle(20);
+    assert.equal(env.$("err-actions").hidden, true);
+    assert.equal(analyzes(), 3);
+  } finally { env.cleanup(); }
+});
+
+test("/analyze given up by the proxy (504), or no answer after the whole video was sent: it may still finish, so no 'Try the upload again'", async () => {
+  for (const [how, reply, route] of [["multipart, no answer", { status: 0 }, {}], ["direct, 504", { status: 504 }, { "/uploads": TICKET }]]) {
+    const env = await loadApp({ route: (req) => {
+      if (route[req.path]) return route[req.path];
+      if (req.path === "https://storage.example/put") return { status: 200 };
+      if (req.path === "/analyze") return reply;
+    } });
+    try {
+      await settle();
+      await analyzeVideo(env);
+      assert.equal(env.$("err-text").textContent, ANALYSIS_MAY_FINISH_TEXT, how);
+      assert.equal(env.$("err-actions").hidden, true, how);
+      assert.equal(env.$("view-record").hidden, false, how);
+      assert.equal(env.$("go").disabled, false, how);                 // sending it again stays possible, after checking
+    } finally { env.cleanup(); }
+  }
+});
+
+test("the camera allowed after a refusal: 'access was blocked' goes, and the usual text is back whenever the camera is off", async () => {
+  const env = await loadApp(CAMERA);
+  const real = navigator.mediaDevices.getUserMedia;
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    const p = env.$("cam-empty").querySelector("p"), usual = p.textContent;
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("NotAllowedError"));
+    await env.$("cam-on").click();
+    assert.match(p.textContent, /access was blocked/);
+    navigator.mediaDevices.getUserMedia = real;                     // allowed from the address bar
+    await env.$("cam-on").click();
+    assert.equal(env.$("cam-empty").hidden, true);
+    await env.$("record-back").click();                             // leaving turns the camera off
+    assert.equal(env.$("cam-empty").hidden, false);
+    assert.equal(p.textContent, usual);
   } finally { env.cleanup(); }
 });

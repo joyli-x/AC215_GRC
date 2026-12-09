@@ -517,3 +517,59 @@ def test_a_memory_store_retry_deadline_still_returns_the_result(setup, monkeypat
                     files={"video": ("answer.webm", b"recording")})
     assert r.status_code == 200, r.text
     assert r.json()["practice"]["memory_updated"] is False and r.json()["history"]["saved"] is True
+
+
+def test_a_write_landing_between_reload_and_download_is_read_again(tmp_path):
+    """GCS: the reloaded blob reads the generation reload() saw. Another write in between makes that read
+    fail (404 or 412): the update must read again, not treat the memory as missing."""
+    from google.api_core.exceptions import NotFound, PreconditionFailed
+    import json
+
+    class Bucket:
+        def __init__(self):
+            self.objects, self.interfere = {}, 0          # name -> (generation, bytes)
+
+        def blob(self, name):
+            return Blob(self, name)
+
+    class Blob:
+        def __init__(self, bucket, name):
+            self.bucket, self.name, self.generation = bucket, name, None
+
+        def reload(self):
+            if self.name not in self.bucket.objects:
+                raise NotFound("missing")
+            self.generation = self.bucket.objects[self.name][0]
+
+        def download_as_bytes(self, if_generation_match=None):
+            if self.bucket.interfere:                     # another request's write lands right now
+                self.bucket.interfere -= 1
+                generation, body = self.bucket.objects[self.name]
+                document = json.loads(body)
+                document["revision"] += 1
+                self.bucket.objects[self.name] = (generation + 1, json.dumps(document).encode())
+            if self.name not in self.bucket.objects:
+                raise NotFound("missing")
+            generation, body = self.bucket.objects[self.name]
+            if self.generation is not None and self.generation != generation:
+                raise NotFound("that generation is gone")
+            if if_generation_match is not None and if_generation_match != generation:
+                raise PreconditionFailed("changed")
+            return body
+
+        def upload_from_string(self, body, content_type=None, if_generation_match=None):
+            live = self.bucket.objects.get(self.name, (0, None))[0]
+            if if_generation_match is not None and if_generation_match != live:
+                raise PreconditionFailed("changed")
+            self.bucket.objects[self.name] = (live + 1, body.encode())
+
+    bucket = Bucket()
+    store = LearnerStore(tmp_path, bucket=bucket)
+    token = "a" * 43
+    store.mutate(token, lambda d: d.update(note="first"), create=True)
+    bucket.interfere = 1
+    document = store.mutate(token, lambda d: d.update(note="second"))
+    assert document["note"] == "second" and document["revision"] == 3
+    bucket.interfere = 1
+    store.delete(token)                                    # no KeyError, no 500
+    assert store.read(token)["deleted"] is True

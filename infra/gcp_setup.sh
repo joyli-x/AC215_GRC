@@ -59,7 +59,6 @@ bucket_role "$ML_BUCKET" "$(sa interview-rag)" roles/storage.objectViewer
 for s in training pipeline; do
   project_role "$(sa $s)" roles/aiplatform.user
   project_role "$(sa $s)" roles/artifactregistry.reader
-  project_role "$(sa $s)" roles/secretmanager.secretAccessor
   bucket_role "$ML_BUCKET" "$(sa $s)" roles/storage.objectAdmin
   bucket_role "$SESSIONS_BUCKET" "$(sa $s)" roles/storage.objectViewer
 done
@@ -82,8 +81,10 @@ cat > "$LIFECYCLE_FILE" <<'JSON'
 JSON
 gcloud storage buckets update "gs://$SESSIONS_BUCKET" --lifecycle-file "$LIFECYCLE_FILE" >/dev/null
 rm -f "$LIFECYCLE_FILE"
-# The page says deleted answers, résumés and videos are gone: no 7-day soft-delete copies of user data.
-gcloud storage buckets update "gs://$SESSIONS_BUCKET" "gs://$LEARNERS_BUCKET" --clear-soft-delete >/dev/null
+# The page says deleted answers, résumés and videos are gone, and withdrawn training features are deleted
+# (docs/gaze_training_data.md): no 7-day soft-delete copies of user data in any of the three buckets.
+gcloud storage buckets update "gs://$SESSIONS_BUCKET" "gs://$LEARNERS_BUCKET" "gs://$ML_BUCKET" \
+  --clear-soft-delete >/dev/null
 
 echo "== Cloud SQL: $SQL_INSTANCE (Postgres 16, db-f1-micro, ~\$9/month) for saved sessions and progress"
 if ! gcloud sql instances describe "$SQL_INSTANCE" >/dev/null 2>&1; then
@@ -146,6 +147,13 @@ project_role "$(sa api-service)" roles/cloudsql.client
 echo "== Secret: W&B API key (value added by the owner once: see infra/README.md)"
 gcloud secrets describe wandb-api-key >/dev/null 2>&1 ||
   gcloud secrets create wandb-api-key --replication-policy automatic
+# training and pipeline read this secret only: not database-url, not the pseudonymous-id salt.
+for s in training pipeline; do
+  gcloud secrets add-iam-policy-binding wandb-api-key --member "$(sa $s)" \
+    --role roles/secretmanager.secretAccessor >/dev/null
+  gcloud projects remove-iam-policy-binding "$PROJECT" --member "$(sa $s)" \
+    --role roles/secretmanager.secretAccessor --condition=None >/dev/null 2>&1 || true   # older setups
+done
 
 echo "== Secret: salt for the pseudonymous user id in consent.json (docs/gaze_training_data.md)"
 if ! gcloud secrets describe gaze-user-hash-salt >/dev/null 2>&1; then

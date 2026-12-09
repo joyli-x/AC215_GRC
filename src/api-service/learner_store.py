@@ -81,14 +81,15 @@ class LearnerStore:
             for _ in range(8):
                 blob = self._blob(key)
                 try:
-                    # GET metadata first; the matching generation pins the following read.
-                    blob.reload()
-                    generation = blob.generation
-                    current = json.loads(blob.download_as_bytes(if_generation_match=generation))
+                    blob.reload()                 # GET metadata first; its generation pins the read below
                 except NotFound:
                     generation, current = 0, None
-                except PreconditionFailed:
-                    continue
+                else:
+                    generation = blob.generation
+                    try:
+                        current = json.loads(blob.download_as_bytes(if_generation_match=generation))
+                    except (NotFound, PreconditionFailed):   # another write landed in between: read again
+                        continue
                 document = changed(current)
                 body = json.dumps(document, ensure_ascii=False)   # 1-4 bytes a character, not 6-12
                 try:

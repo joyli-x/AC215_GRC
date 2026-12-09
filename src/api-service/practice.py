@@ -255,6 +255,8 @@ def install(app, gateway):
             store(gateway).delete(token)
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
+        except KeyError:                  # deleted by another request since document_for read it
+            raise HTTPException(404, "Learner memory does not exist")
         return {"deleted": True, "notice": "Résumé, job description, practice rounds and coaching history deleted. "
                                            "Saved answers stay in your history until you delete it."}
 

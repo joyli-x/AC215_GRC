@@ -370,8 +370,15 @@ def install(app, gateway):
         except SQLAlchemyError as exc:
             raise unavailable(exc) from exc
         # A row an answer replaced meanwhile stays (forget), and so must its folder's owner: the delete above
-        # may have removed owner.json after that answer checked it.
-        for sid in {sid for sid, _ in done} - set(gone):
+        # may have removed owner.json after that answer checked it. Only rows still listed: one another
+        # delete (another tab) removed meanwhile has no answer left to own.
+        kept = {sid for sid, _ in done} - set(gone)
+        if kept:
+            try:
+                kept &= {sid for sid, _ in listed_rows(user)}
+            except SQLAlchemyError:
+                pass                    # unsure: keep the owner of each (a stray owner.json is harmless)
+        for sid in kept:
             try:
                 gateway.still_ours(sid, user)
             except Exception:

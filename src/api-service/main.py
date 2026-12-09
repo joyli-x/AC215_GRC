@@ -483,10 +483,14 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
     target = f"sessions/{session_id}/raw-{uuid.uuid4().hex[:8]}{ext}"
     bucket = _bucket()
     # Copy exactly the generation whose size was checked: a PUT that replaced it since gets 412.
+    # if_generation_match=0 (the target name is new) lets the client retry a copy a transient error broke;
+    # a retry whose first try had landed then fails that precondition, and the copy is there: ours.
     try:
-        bucket.copy_blob(blob, bucket, target, if_source_generation_match=blob.generation)
+        bucket.copy_blob(blob, bucket, target, if_generation_match=0, if_source_generation_match=blob.generation)
     except PreconditionFailed:
-        raise HTTPException(409, "That upload changed while it was being read. Upload the video again.")
+        copied = bucket.get_blob(target)
+        if copied is None or copied.md5_hash != blob.md5_hash:
+            raise HTTPException(409, "That upload changed while it was being read. Upload the video again.")
     except NotFound:                       # taken (and deleted) by another request meanwhile
         raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
     # The copy is ours (the marker says so). Gone already: our own retried delete went through. A newer
@@ -928,6 +932,8 @@ async def _analyze(
         if prepared["existing"]:              # (analyze() drops a direct upload either way)
             cached = await asyncio.to_thread(store_read_json, session_id, "result.json")
             if cached:
+                if "history" not in cached:       # result.json is written before its row: ask the row
+                    cached["history"] = await history_of(session_id, user)
                 return cached
             # Graded before, but its full result wasn't stored: answer with the saved grade.
             return await asyncio.to_thread(saved_grade_result, prepared, question_id, question)
@@ -943,7 +949,7 @@ async def _analyze(
         result.setdefault("grading", {"status": "done", "reason": None})
         made_folder = not typed_id and await asyncio.to_thread(store_create_json, session_id, "owner.json",
                                                                 {"user_hash": user, "made_by": uuid.uuid4().hex})
-        await asyncio.to_thread(keep_answer, result, user, parent_session_id, made_folder, fresh)
+        await keep_answer(result, user, parent_session_id, made_folder, fresh)
         log_stage(session_id, "total", total)
         return result
 
@@ -1055,7 +1061,7 @@ async def _analyze(
                                   "error": "Memory storage unavailable; retry with the same attempt_id"}
     elif prepared:
         result["practice"] = {"practice_id": practice_id, "memory_updated": False}
-    await asyncio.to_thread(keep_answer, result, user, parent_session_id, made_folder, fresh)
+    await keep_answer(result, user, parent_session_id, made_folder, fresh)
     log_stage(session_id, "total", total)
     return result
 
@@ -1072,30 +1078,37 @@ def too_long(outcome) -> bool:
     return isinstance(detail, dict) and detail.get("error") == "video_too_long"
 
 
-def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bool, fresh: bool):
-    """Save the answer to history, and its full result next to it, or neither. "Delete my history"
-    finds an answer's files through its row, so a result.json without a row could never be deleted;
-    the same goes for anything saved for a request without a cookie (an identity nobody holds)."""
+async def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bool, fresh: bool):
+    """Save the answer's full result, then its history row, or neither. "Delete my history" lists rows, deletes
+    each one's files, then those rows: with result.json written first, any row a delete can list already has its
+    files in place, so none are left behind. A result.json without a row could never be deleted, so when the row
+    isn't written its files go too; the same goes for a request without a cookie (an identity nobody holds).
+    On the event loop: the database wait uses threads of its own (remember), never those uploads and storage use."""
     sid = result["session_id"]
     if fresh:
         result["history"] = {"saved": False, "reason": "no_cookie"}
-    elif not made_folder and not still_ours(sid, user):
+    elif not made_folder and not await asyncio.to_thread(still_ours, sid, user):
         # A typed id whose folder this browser's own "Delete my history" emptied while the answer ran, and
         # another browser then claimed: nothing of this answer goes into that folder or into history.
         result["history"] = {"saved": False, "reason": "session_id_taken"}
         return
     else:
-        remember(result, user, parent_session_id)
-    if result["history"]["saved"]:
+        stored = True
         try:
-            save_result(sid, result)
-        except Exception as exc:          # the row stays, so "Delete my history" still reaches the folder
-            result["history"]["result_stored"] = False
+            await asyncio.to_thread(save_result, sid, result)
+        except Exception as exc:          # the row still goes in, so "Delete my history" reaches the folder
+            stored = False
             log_stage(sid, "result", time.monotonic(), "error", type(exc).__name__)
-    elif made_folder:                      # made for this answer: owner.json and what visual wrote
-        delete_session_files(sid)
-    else:                                  # a typed id's folder, kept without a row: no delete would reach this
-        store_delete_quietly(sid, "visual_shadow.json")
+        await remember(result, user, parent_session_id)
+        if result["history"]["saved"]:
+            if not stored:
+                result["history"]["result_stored"] = False
+            return
+    if made_folder:                       # made for this answer: owner.json, result.json, what visual wrote
+        await asyncio.to_thread(delete_session_files, sid)
+    else:                                 # a typed id's folder, kept without a row: no delete would reach these
+        for name in ("result.json", "visual_shadow.json"):
+            await asyncio.to_thread(store_delete_quietly, sid, name)
 
 
 def still_ours(session_id: str, user: str) -> bool:
@@ -1135,13 +1148,25 @@ def saved_grade_result(prepared: dict, question_id: str, question: str | None) -
             "history": {"saved": False, "reason": "graded_earlier"}}
 
 
-def remember(result: dict, user: str, parent_session_id: str = ""):
+async def history_of(session_id: str, user: str) -> dict:
+    """The `history` an earlier answer got, read back from its row."""
+    try:
+        row = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+            _db_threads, sessions_db.get, session_id, user), DB_WAIT_S)
+    except Exception:
+        row = None
+    return ({"saved": True, "parent_session_id": row.get("parent_session_id")} if row
+            else {"saved": False, "reason": "history_unavailable"})
+
+
+async def remember(result: dict, user: str, parent_session_id: str = ""):
     """Add the answer to this browser's history. A database outage never fails the analysis:
     the result says history.saved = false and the page can tell the user."""
     started = time.monotonic()
     try:
-        row = _db_threads.submit(sessions_db.record, result, user,
-                                 parent_session_id.strip() or None).result(timeout=DB_WAIT_S)
+        record = asyncio.get_running_loop().run_in_executor(_db_threads, sessions_db.record, result, user,
+                                                            parent_session_id.strip() or None)
+        row = await asyncio.wait_for(record, DB_WAIT_S)
         result["history"] = {"saved": True, "parent_session_id": row["parent_session_id"]}
         log_stage(result["session_id"], "history", started)
     except Exception as exc:  # SQLAlchemy, driver or disk errors, or no answer within DB_WAIT_S, alike

@@ -75,7 +75,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   in case the cookie changed; lost again, a final message says sending it again won't help (reload, or send 30 MB
   or less; `UPLOAD_LOST_AGAIN_TEXT`). With cookies off (`navigator.cookieEnabled === false`) `/analyze` can't find a direct
   upload, so a file of 30 MiB or less skips `/uploads` and goes as multipart, and a larger one is refused with a
-  message that big videos need cookies (`uploadRoute`). **Length**: every hop times out after 900 s; measured on
+  message that big videos need cookies (`uploadRoute`). **Length**: speech and face analysis each give up after
+  900 s, and nginx waits up to 1900 s for `/analyze` (`nginx.conf`), so grading after them still fits; measured on
   Cloud Run, analysis takes about half to two thirds of the video's length (docs/evidence/ms3), so the limit is
   10 minutes. A chosen file's duration is read first with a detached `<video>`; over 10 minutes it is refused with
   its length and the limit before uploading (`MAX_VIDEO_S`, `videoTooLong`). When the browser can't read it (gives
@@ -83,6 +84,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `/analyze` answers 422 with a message that is shown as is, without "Try the upload again" (`analysisFailure`).
   A 502 says both speech and face analysis failed only when it carries api-service's own string `detail`; any other
   502 (nginx's HTML page when api-service is unreachable) says the analysis server couldn't be reached.
+  A 504 from `/analyze` (nginx stopped waiting), or no answer once the whole request was sent, says the analysis
+  may still finish and be saved, and to check Progress before sending the answer again, without "Try the upload
+  again" (`ANALYSIS_MAY_FINISH_TEXT`): api-service keeps going, so an immediate re-upload would analyze it twice.
   In-page recording stops itself at 3 minutes and says so
   (`recordingStoppedText`). The answer is saved to this browser's history
   (the cookie, see below). A retry also sends `parent_session_id`; a round answer sends `practice_id` and an
@@ -98,7 +102,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
   recording runs is refused. If the camera stops on its own (unplugged, or its permission taken back: its tracks
   end), the page turns it off, ends think time, gives back Start recording and Analyze and says "The camera stopped.
-  Turn it on again."; the same if the recorder can't start. That message (only that one) goes when the camera is on again. The camera turns off when the analysis starts, and Results' "Review your video" plays
+  Turn it on again."; the same if the recorder can't start. That message (only that one) goes when the camera is on again,
+  and the text under the preview goes back to its usual wording (not "access was blocked" from an earlier refusal). The camera turns off when the analysis starts, and Results' "Review your video" plays
   the file that was analyzed. "Hide video" covers the live
   preview while the camera keeps recording (remembered in localStorage `grc_hide_video`). If the upload fails, the
   recording is kept and a "Try the upload again" button appears. Recording needs https or localhost; on plain
@@ -126,7 +131,13 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `addWithdrawCode`); the one code older pages kept in `grc_withdraw_code` is copied into it on load and left in
   place (`withdrawCodesFrom`). Settings shows the newest. Cancel stops the task at once. With cookies off the popup
   says the calibration needs cookies and Start refuses before the task (consent and the clip would reach the server
-  as two different browsers); a 403 from either call is shown with the server's message.
+  as two different browsers); a 403 from either call is shown with the server's message. While consent is sent and
+  the camera is asked for, the status says so ("Saving your consent…", "Waiting for the camera…"); closing the popup
+  then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
+  started meanwhile. If the camera stops during the task (unplugged, or its permission taken back), nothing is
+  uploaded and the popup says to start again: only a task that ran every step is sent, with `completed: true`.
+  Every status is written to the popup and to Settings' calibration line, so an outcome that comes after the popup
+  was closed (an upload that fails) still shows in Settings.
 - **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and
   eye contact (in parallel on the server), grading (skipped when there is no question). The server answers once,
   so the server steps are estimates that never reach 100% before the answer arrives. Cancel stops the upload;
@@ -179,7 +190,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   States: "Eye-contact feedback unavailable for this answer" (visual down), "We couldn't see your face"
   (no visible windows, never "0%"), "We didn't hear an answer", grading unavailable, not saved to history (history
   storage down, or `history.reason: "no_cookie"`: the request had no cookie, so nothing was kept; `historyNote`
-  says cookies are off only when they are, else that the server couldn't set up this browser).
+  says cookies are off only when they are, else that the server couldn't set up this browser). `"session_id_taken"`
+  says the page has cleared the Session ID, so the next answer gets a new one. Saved with `history.result_stored:
+  false` (its full result couldn't be stored), it says only the scores will be in the history and to download the JSON.
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
   (past answers; Open → `GET /sessions/{id}`, shown only if Progress is still on screen and no answer was started
   meanwhile). Empty and "history unavailable" states.
@@ -196,7 +209,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   cards link to the matching drill, and the syllabus marks drills suggested by your latest answer.
 - **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`, re-read whenever Settings opens;
   deleting it keeps the history; "Nothing saved" and no Delete button only when the read answered 204: when it
-  fails, Settings says it couldn't check and keeps Delete, and a Delete answered 404 says there was nothing), `DELETE /sessions` (saved answers and their stored results; the reply's
+  fails, Settings says it couldn't check and keeps Delete, and a Delete answered 404 says there was nothing; only the
+  newest read counts, and a read answered after a Delete is ignored, so it can't bring the deleted résumé back), `DELETE /sessions` (saved answers and their stored results; the reply's
   `not_deleted` counts answers that couldn't be deleted now, and the page says how many and to press the button
   again, never "nothing to delete", `forgetText`), `POST
   /consent/withdraw` (the button sends `{}` for this browser's cookie, then `{withdraw_code}` once per code in
@@ -223,7 +237,8 @@ refused request once (`call()`: rounds, `POST /uploads`, consent, calibration; a
 doing anything). An `/analyze` refused that way, or answered with `history.reason: "no_cookie"`, also triggers the
 `GET /me`, but is never sent again by itself: a refused one, once that `GET /me` has answered, says the server
 couldn't set up this browser for this answer, with "Try the upload again" (`IDENTITY_RETRY_TEXT`), which keeps the
-recording. Any other no-cookie refusal shown with cookies on (or that one when the `GET /me` failed too) says the
+recording; once per video: refused again after a `GET /me` that answered (the cookie isn't being kept), it says to
+reload, without the retry. Any other no-cookie refusal shown with cookies on (or that one when the `GET /me` failed too) says the
 server couldn't set up this browser and to reload (`identityText`), not that cookies are off.
 api-service keeps nothing for a request without its cookie: `/analyze` still answers, with `history: {saved: false, reason: "no_cookie"}` (Results says so), and practice rounds,
 `PUT /learner/memory`, `POST /uploads`, consent and calibration answer 403 with a message the page shows. With cookies off

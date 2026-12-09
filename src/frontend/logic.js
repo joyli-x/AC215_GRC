@@ -509,8 +509,12 @@ export function identityText(status, body, cookieEnabled) {
 // Why an answer isn't in the history (the result's `history`), or "" when it is or there's nothing to say.
 // "no_cookie": the request came without api-service's cookie, so nothing was kept. "graded_earlier": a round answer
 // graded before whose full result wasn't stored (api-service saved_grade_result): only its grade came back.
+// Saved with `result_stored: false`: its row is in the history, but its result.json couldn't be written.
 export const GRADED_EARLIER_TEXT = "This answer was graded earlier; only its saved grade is shown (the full feedback wasn't kept).";
+export const RESULT_NOT_STORED_TEXT = "This answer is in your history, but its full feedback couldn't be stored, so only " +
+  "its scores will be there. Download the JSON to keep it.";
 export function historyNote(h, cookieEnabled) {
+  if (h && h.saved !== false && h.result_stored === false) return RESULT_NOT_STORED_TEXT;
   if (!h || h.saved !== false) return "";
   if (h.reason === "graded_earlier") return GRADED_EARLIER_TEXT;
   if (h.reason === "no_cookie" && cookieEnabled !== false) {
@@ -524,9 +528,10 @@ export function historyNote(h, cookieEnabled) {
   }
   if (h.reason === "history_unavailable") return "This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.";
   // Its Session ID's folder was emptied by "Delete my history" while it ran, and another browser took the ID.
+  // app.js onResult has already cleared the Session ID field.
   if (h.reason === "session_id_taken") {
     return "This answer wasn't saved to your history: its Session ID is now used by another browser. " +
-      "Download the JSON to keep it, and clear the Session ID under Advanced.";
+      "Download the JSON to keep it. The page cleared that Session ID under Advanced, so your next answer gets a new one.";
   }
   return "";
 }
@@ -629,7 +634,7 @@ export const UPLOAD_LOST_AGAIN_TEXT = "The server lost this upload again, so sen
 // a Session ID or attempt_id clash, and sending the same upload again can't help: its message, no retry.
 export const uploadAlreadyAnalyzed = (status, body) => status === 409 && /upload was already analyzed/i.test(errorDetail(body, status));
 
-// The answer couldn't be analyzed ({status, body, stage, direct} from app.js runAnalysis): the message, and whether
+// The answer couldn't be analyzed ({status, body, stage, direct, sent} from app.js runAnalysis): the message, and whether
 // "Try the upload again" can help: no answer, busy (429), a server error, a round answer's 409, or a direct upload
 // /analyze couldn't find (any size; `lostAgain`: it was lost on the try before too, so not again). Any other 4xx,
 // such as the 422 for a video over 10 minutes or a 403 for no cookie, is the server refusing this video: its
@@ -637,14 +642,20 @@ export const uploadAlreadyAnalyzed = (status, body) => status === 409 && /upload
 // it answered (`identified`), so the same answer can go again with the cookie (IDENTITY_RETRY_TEXT).
 // api-service's only 502 from /analyze (both services failed) carries a string detail; any other 502 is nginx or the
 // platform not getting an answer from api-service.
+// A 504 from /analyze (nginx stopped waiting), or no answer once the request was sent whole (`sent`): api-service
+// keeps going and saves the answer, so sending it again at once would analyze it twice. ANALYSIS_MAY_FINISH_TEXT, no retry.
 export const IDENTITY_RETRY_TEXT = "The server couldn't set up this browser for this answer. Try again.";
-export function analysisFailure({ status, body, stage, direct }, { practiceId = "", sid = "", cookieEnabled, lostAgain = false, identified = false } = {}) {
+export const ANALYSIS_MAY_FINISH_TEXT = "The page stopped waiting for the analysis, but it may still finish and be saved " +
+  "to your history. Check Progress in a few minutes before you send this answer again.";
+export function analysisFailure({ status, body, stage, direct, sent }, { practiceId = "", sid = "", cookieEnabled, lostAgain = false, identified = false } = {}) {
   const detail = identityText(status, body, cookieEnabled);
   const analyzed = stage === "analyze" && uploadAlreadyAnalyzed(status, body);
   const lost = stage === "analyze" && !!direct && uploadNotFound(status, body), again = lost && lostAgain;
   const bothFailed = status === 502 && !!body && typeof body.detail === "string" && !!body.detail.trim();
   const reidentified = stage === "analyze" && !!identified && cookieEnabled !== false && noIdentity(status, body);
+  const mayFinish = stage === "analyze" && (status === 504 || (!status && !!sent));
   const msg = stage === "cookies" ? NEEDS_COOKIES_TEXT
+    : mayFinish ? ANALYSIS_MAY_FINISH_TEXT
     : again ? UPLOAD_LOST_AGAIN_TEXT
     : reidentified ? IDENTITY_RETRY_TEXT
     : noIdentity(status, body) ? detail
@@ -655,7 +666,7 @@ export function analysisFailure({ status, body, stage, direct }, { practiceId = 
     : status === 413 ? TOO_LARGE_TEXT
     : status === 409 && sid && !practiceId && !analyzed ? detail + " Clear the Session ID under Advanced, or choose another."
     : detail;
-  const canRetry = stage === "cookies" || analyzed || again ? false
+  const canRetry = stage === "cookies" || analyzed || again || mayFinish ? false
     : reidentified ? true
     : stage === "ticket" ? !status || status === 429 || status >= 500 || (status >= 200 && status < 300)
     : stage === "put" || !status || status === 429 || status >= 500
@@ -663,7 +674,8 @@ export function analysisFailure({ status, body, stage, direct }, { practiceId = 
   return { msg, canRetry };
 }
 
-// Every hop (nginx, api-service, audio, visual) gives up after 900 s. Measured on Cloud Run, speech and face analysis
+// Speech and face analysis each give up after 900 s (api-service's call to them, and their own Cloud Run limit); nginx
+// waits 1900 s for /analyze, room for grading after them. Measured on Cloud Run, speech and face analysis
 // take about half to two thirds of the video's length (docs/evidence/ms3: a 130 s answer took 65 s and 82 s), so
 // 10 minutes leaves room for grading and a cold start. A longer video is refused here before it is uploaded; when
 // the browser can't read the length, the speech and face services measure it and POST /analyze answers 422.

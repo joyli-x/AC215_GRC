@@ -660,17 +660,27 @@ def test_take_staged_upload_moves_the_callers_own_upload(monkeypatch):
     class Bucket:
         def __init__(self):
             self.store = {"uploads/u1/f.webm": b"video"}
-            self.taken_meanwhile = False
+            self.taken_meanwhile = self.first_try_lost = False
 
         def blob(self, name):
             return Blob(self.store, name)
 
-        def copy_blob(self, blob, bucket, new_name, if_source_generation_match=None):
+        def get_blob(self, name):
+            return Blob(self.store, name) if name in self.store else None
+
+        def copy_blob(self, blob, bucket, new_name, if_generation_match=None, if_source_generation_match=None):
+            if if_generation_match == 0 and new_name in self.store:
+                raise main.PreconditionFailed("the target exists")
             if if_source_generation_match != self.generation:
                 raise main.PreconditionFailed("replaced since it was checked")
             self.store[new_name] = self.store[blob.name]
             if self.taken_meanwhile:         # the same upload_id, sent twice: the other request won
                 self.store.pop(blob.name)
+            if self.first_try_lost:          # the copy landed but its reply was lost: the client retries
+                self.first_try_lost = False  # (google-cloud-storage retries a copy only with if_generation_match)
+                if if_generation_match is None:
+                    raise ConnectionError("reply lost, not retried")
+                self.copy_blob(blob, bucket, new_name, if_generation_match, if_source_generation_match)
 
     gcs = Bucket()
     gcs.generation = 7
@@ -701,6 +711,11 @@ def test_take_staged_upload_moves_the_callers_own_upload(monkeypatch):
     gcs.store = {"uploads/u1/h.webm": b"video"}
     gcs.taken_meanwhile = True
     uri, _, _ = main.take_staged_upload("u1", "h.webm", "s4")
+    assert gcs.store == {uri[len("gs://b/"):]: b"video"}
+    # a copy retried after its first try landed meets its own copy: that is ours, not a conflict
+    gcs.store = {"uploads/u1/k.webm": b"video"}
+    gcs.taken_meanwhile, gcs.first_try_lost = False, True
+    uri, _, _ = main.take_staged_upload("u1", "k.webm", "s6")
     assert gcs.store == {uri[len("gs://b/"):]: b"video"}
 
 

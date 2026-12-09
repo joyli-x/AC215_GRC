@@ -260,6 +260,9 @@ gcloud storage rm -r "gs://ac215-grc-ml/training/gaze/inputs/*/frames/app_${H}_*
 gcloud storage rm "gs://ac215-grc-ml/training/gaze/inputs/*/labels/app_${H}_gaze_labels.json"
 ```
 
+The ML bucket has soft delete turned off (`infra/gcp_setup.sh`), like the sessions and learners
+buckets, so these files can't be restored afterwards.
+
 This deliberately breaks exact reproduction of earlier runs that used their data: honoring
 withdrawal comes first. Models already trained stay in the registry until the next pipeline run
 replaces them; for a real product, also retrain or retire them.

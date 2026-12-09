@@ -57,7 +57,8 @@ export class FakeEl {
   close() { this.open = false; }
   requestFullscreen() { return Promise.resolve(); }
   closest() { return new FakeEl(); }
-  querySelector() { return new FakeEl(); }
+  // the same child each time for a selector, as a browser finds the same element (#cam-empty's <p> keeps its text)
+  querySelector(sel) { return ((this._found ||= {})[sel] ||= new FakeEl()); }
   querySelectorAll() { return []; }
 }
 

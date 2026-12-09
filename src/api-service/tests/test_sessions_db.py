@@ -1,5 +1,6 @@
 """Saved sessions and progress: rows written by /analyze, read back per browser (its identity
 cookie, the same one practice memory uses), retries chained, deleted with their stored results."""
+import asyncio
 import json
 import time
 
@@ -356,7 +357,7 @@ def test_an_answer_under_a_typed_id_puts_back_an_owner_json_a_delete_removed(cli
     body = analyze(client, session_id="t1").json()
     (tmp_path / "t1" / "owner.json").unlink()                 # a "Delete my history" in another tab, meanwhile
     user = main.user_hash(client.cookies[identity.COOKIE])
-    main.keep_answer(body, user, "", False, False)
+    asyncio.run(main.keep_answer(body, user, "", False, False))
     assert json.loads((tmp_path / "t1" / "owner.json").read_text())["user_hash"] == user
 
 
@@ -384,7 +385,7 @@ def test_an_answer_under_a_typed_id_another_browser_claimed_meanwhile_keeps_noth
     body["session_id"] = "t2"
     (tmp_path / "t2").mkdir()
     (tmp_path / "t2" / "owner.json").write_text(json.dumps({"user_hash": "someone-else"}))
-    main.keep_answer(body, "me", "", False, False)
+    asyncio.run(main.keep_answer(body, "me", "", False, False))
     assert body["history"] == {"saved": False, "reason": "session_id_taken"}
     assert not (tmp_path / "t2" / "result.json").exists() and sessions_db.list_for("me") == []
     assert json.loads((tmp_path / "t2" / "owner.json").read_text())["user_hash"] == "someone-else"
@@ -423,3 +424,68 @@ def test_delete_racing_an_answer_under_the_same_id_keeps_that_answer_reachable(c
     assert client.delete("/sessions").json() == {"deleted": 0}
     assert main.session_owner("abc") == user
     assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == ["abc"]
+
+
+def test_a_delete_racing_an_answer_never_leaves_its_result_behind(client, tmp_path, monkeypatch):
+    """result.json is written before the row: a "Delete my history" that lists the row finds the file too,
+    and one that runs before the row exists leaves the answer (row and file) whole."""
+    body = analyze(client, session_id="seed").json()
+    user = main.user_hash(client.cookies[identity.COOKIE])
+    body["session_id"] = "race"
+    real = sessions_db.record
+    deleted = {}
+
+    def record_then_delete(result, user_hash, parent=None):
+        assert (tmp_path / "race" / "result.json").exists()     # the file is already there
+        row = real(result, user_hash, parent)
+        deleted.update(client.delete("/sessions").json())      # another tab's delete, right after the row
+        return row
+    monkeypatch.setattr(sessions_db, "record", record_then_delete)
+    (tmp_path / "race").mkdir()
+    (tmp_path / "race" / "owner.json").write_text(json.dumps({"user_hash": user}))
+    asyncio.run(main.keep_answer(body, user, "", True, False))
+    assert deleted == {"deleted": 2}
+    assert not (tmp_path / "race").exists() and sessions_db.list_for(user) == []
+
+
+def test_a_stalled_history_database_leaves_the_default_threads_free(client, monkeypatch):
+    """Waiting on the database happens on the event loop: uploads, storage and service calls still get
+    asyncio's default threads while several answers wait for a row."""
+    import threading
+    stuck = threading.Event()
+    monkeypatch.setattr(main, "DB_WAIT_S", 0.5)
+    monkeypatch.setattr(sessions_db, "record", lambda *a: stuck.wait(2))
+    user = "u"
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        from concurrent.futures import ThreadPoolExecutor
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=2))
+        answers = [dict(result(f"w{i}")) for i in range(4)]
+        waiting = [asyncio.create_task(main.keep_answer(a, user, "", True, False)) for a in answers]
+        await asyncio.sleep(0.05)
+        start = time.monotonic()
+        await asyncio.to_thread(lambda: None)
+        free_after = time.monotonic() - start
+        await asyncio.gather(*waiting)
+        return free_after, answers
+    try:
+        free_after, answers = asyncio.run(scenario())
+    finally:
+        stuck.set()
+    assert free_after < 0.2
+    assert all(a["history"] == {"saved": False, "reason": "history_unavailable"} for a in answers)
+
+
+def test_two_overlapping_deletes_dont_put_owner_json_back(client, tmp_path, monkeypatch):
+    """Another tab's "Delete my history" removed the row meanwhile: that folder has no answer left to own."""
+    analyze(client, session_id="gone")
+    user = main.user_hash(client.cookies[identity.COOKIE])
+    real = main.delete_session_files
+
+    def other_tab_too(sid):
+        real(sid)
+        sessions_db.forget(user)                     # the other delete's rows go first
+    monkeypatch.setattr(main, "delete_session_files", other_tab_too)
+    assert client.delete("/sessions").json() == {"deleted": 0}
+    assert not (tmp_path / "gone" / "owner.json").exists()

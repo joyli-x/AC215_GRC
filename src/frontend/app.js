@@ -498,9 +498,14 @@ function recordRoundAnswer(r) {
 
 // Returning learners: their saved résumé/JD (GET /learner/memory; 204 = none) and active round.
 // A failed read is not "nothing saved": Settings says it couldn't check, and keeps Delete (memoryUnknown).
+// Only the newest read counts, and none sent before a Delete answered (memorySeq): a late one would bring it back.
+let memorySeq = 0;
 async function loadMemory() {
-  try { memory = (await request("/learner/memory")) || null; memoryUnknown = false; }
-  catch { memory = null; memoryUnknown = true; }
+  const seq = ++memorySeq;
+  let m = null, unknown = false;
+  try { m = (await request("/learner/memory")) || null; } catch { unknown = true; }
+  if (seq !== memorySeq) return memory;
+  memory = m; memoryUnknown = unknown;
   const p = (memory && memory.profile) || {};
   if (p.job_description && p.resume_text && !$("jd").value && !$("cv").value) {
     $("jd").value = p.job_description; $("cv").value = p.resume_text; $("q-saved").hidden = false;
@@ -543,6 +548,7 @@ $("mem-delete").addEventListener("click", async () => {
     text = "There was no practice memory to delete.";
   }
   // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does.
+  memorySeq++;                                            // a read still out started before this answer: ignore it
   memory = null; memoryUnknown = false; if (dropRoundSelection()) chosen = true;
   renderMemory();
   if (!$("q-saved").hidden) { $("jd").value = ""; $("cv").value = ""; }   // Home's copy came from the memory
@@ -709,6 +715,7 @@ $("tab-upload").addEventListener("click", () => selectTab("upload"));
 // stream granted after the user left is stopped at once instead of staying live.
 let camPending = null, camGen = 0;
 const camMessage = (text) => { $("cam-empty").querySelector("p").textContent = text; };
+const CAM_EMPTY_TEXT = $("cam-empty").querySelector("p").textContent;   // index.html's; back once the camera works
 // The camera can stop on its own (unplugged, or its permission taken back from the address bar): its tracks end. A
 // stream with no live track is no camera; the recorder can't start on it.
 const CAMERA_STOPPED_TEXT = "The camera stopped. Turn it on again.";
@@ -743,6 +750,7 @@ async function cameraOn() {
     s.getTracks().forEach((t) => t.addEventListener("ended", () => { if (stream === s && !isRecording()) cameraStopped(); }));
     $("preview").srcObject = stream;
     $("preview").hidden = false; $("playback").hidden = true; $("cam-empty").hidden = true;
+    camMessage(CAM_EMPTY_TEXT);            // not "access was blocked" any more, for when the camera is off again
     $("rec-start").disabled = false;
     applyHide();
     liveGazeOn();
@@ -1065,19 +1073,21 @@ function startTips() {
   tipTimer = setInterval(next, 7000);
 }
 
-// One XMLHttpRequest (for its upload progress) as a promise: {status, body}, status 0 when nothing came back.
-// The job keeps it so Cancel can abort it.
+// One XMLHttpRequest (for its upload progress) as a promise: {status, body, sent}, status 0 when nothing came back;
+// `sent`: the whole request went out (so a lost /analyze may still be running on the server). The job keeps it so
+// Cancel can abort it.
 function send(me, method, url, data, { headers = {}, onProgress = null, onSent = null } = {}) {
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();
+    let sent = false;
     me.xhr = x;
     x.open(method, url);
     x.responseType = "json";
     Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
     if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
-    if (onSent) x.upload.onload = onSent;
-    x.onload = () => resolve({ status: x.status, body: x.response });
-    x.onerror = x.onabort = () => resolve({ status: 0, body: null });
+    x.upload.onload = () => { sent = true; if (onSent) onSent(); };
+    x.onload = () => resolve({ status: x.status, body: x.response, sent });
+    x.onerror = x.onabort = () => resolve({ status: 0, body: null, sent });
     x.send(data);
   });
 }
@@ -1089,7 +1099,7 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
 // browser to the server), so a small file skips POST /uploads and a big one is refused (stage "cookies"). With cookies
 // on, a POST /uploads refused for want of the cookie (403) is asked once more after a GET /me (call()). An upload
 // /analyze can't find is sent once more as multipart when it fits (else "Try the upload again" sends it anew, once:
-// analysisFailed). Resolves {status, body, stage, direct}; stage says which call answered. Cancel (me.ctl) also ends
+// analysisFailed). Resolves {status, body, stage, direct, sent}; stage says which call answered. Cancel (me.ctl) also ends
 // the waits for GET /me at once: the start-up one here, and the one call() asks after a refused POST /uploads.
 async function runAnalysis(me, f, fields, ui) {
   const route = uploadRoute(f.size, navigator.cookieEnabled);
@@ -1130,6 +1140,7 @@ async function runAnalysis(me, f, fields, ui) {
 
 let checkingLength = false;
 let lostFile = null;              // the video whose direct upload /analyze couldn't find on the last try
+let identityFile = null;          // the video /analyze refused for want of the cookie on the last try, after a GET /me
 async function analyze() {
   // Not during think time or a recording: the recorder would start (or keep going) behind the processing page.
   if (!file || job || checkingLength || prep || isRecording()) return;
@@ -1199,7 +1210,7 @@ async function analyze() {
     const noCookie = noIdentity(out.status, out.body) || (out.body && out.body.history && out.body.history.reason === "no_cookie");
     const asked = out.stage === "analyze" && noCookie && !cookiesOff() ? identify() : null;
     if (out.stage === "analyze" && out.status === 200 && out.body) {
-      lostFile = null;
+      lostFile = null; identityFile = null;
       // a short beat with every step checked off, so the finish is visible
       drawSteps(analysisProgress({ finished: true, hasQuestion }));
       return setTimeout(() => { release(); onResult(out.body, sid, f); }, REDUCED_MOTION ? 0 : 450);
@@ -1218,8 +1229,11 @@ async function analysisFailed(me, out, q, sid, f, asked = null) {
   }
   // Refused for want of the cookie: once that GET /me has answered, the same answer can go again with the cookie
   // ("Try again", keeping the recording); reloading is the advice only when it failed too. Cancel doesn't wait for
-  // it, and offers the retry (which waits for it: runAnalysis waits for meReady).
-  const identified = asked ? (await untilAborted(asked, me.ctl.signal)) !== false : false;
+  // it, and offers the retry (which waits for it: runAnalysis waits for meReady). Once per video: refused again after
+  // a GET /me that answered, the cookie isn't sticking (an answered /me doesn't say one was kept), so reload instead.
+  const answered = asked ? (await untilAborted(asked, me.ctl.signal)) !== false : false;
+  const identified = answered && identityFile !== f;
+  identityFile = answered ? f : null;
   // "try again" sends a fresh attempt_id; not for an upload analyzed before, which is no attempt_id clash
   if (stage === "analyze" && practiceId && status === 409 && !uploadAlreadyAnalyzed(status, body)) attemptFor = null;
   // A direct upload /analyze couldn't find: "Try the upload again" once, after asking GET /me again in case the cookie
@@ -1364,37 +1378,58 @@ document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("clic
   setTimeout(() => { b.textContent = "Copy"; }, 2000);
 }));
 
+// The calibration's status goes to the popup and to Settings, which shows it once the popup is closed.
+function setCalStatus(text) { $("cal-status").textContent = text; $("st-cal-status").textContent = text; }
+const CAL_CANCELLED_TEXT = "Calibration cancelled, nothing uploaded.";
+const CAL_CAMERA_STOPPED_TEXT = "The camera stopped, so the calibration wasn't saved. Start it again.";
+let calWait = null;               // {closed} while calibrate waits for consent and the camera, before the task starts
+
 async function runCalibration() {
-  const status = $("cal-status"), start = $("cal-start");
-  status.textContent = "";
+  const start = $("cal-start");
+  setCalStatus("");
   // consent and the clip would come from two different browsers to the server: refuse before the minute is spent
-  if (cookiesOff()) { status.textContent = CALIBRATION_NEEDS_COOKIES_TEXT; return; }
-  if (isRecording()) { status.textContent = "Stop your recording first."; return; }
-  if (window.isSecureContext === false) { status.textContent = "The calibration needs a secure page (https://) or localhost."; return; }
-  if (!navigator.mediaDevices || !window.MediaRecorder) { status.textContent = "This browser can't record video, so it can't run the calibration."; return; }
+  if (cookiesOff()) { setCalStatus(CALIBRATION_NEEDS_COOKIES_TEXT); return; }
+  if (isRecording()) { setCalStatus("Stop your recording first."); return; }
+  if (window.isSecureContext === false) { setCalStatus("The calibration needs a secure page (https://) or localhost."); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) { setCalStatus("This browser can't record video, so it can't run the calibration."); return; }
   start.disabled = true;                            // one calibration at a time (a double click sent two)
-  try { await calibrate(status); } finally { start.disabled = false; }
+  try { await calibrate(); } finally { start.disabled = false; }
 }
-async function calibrate(status) {
+async function calibrate() {
   cameraOff();
   // Its own new session id, never the Record page's Session ID: answers never share a calibration's id.
   const sid = "cal" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "_" + randomId().slice(0, 12);
-  // 1. consent (sent before the task; false is a valid answer)
-  try {
-    const j = await request("/sessions/" + sid + "/consent", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ training_consent: $("consent").checked, consent_version: CONSENT_VERSION }) });
-    if (j && j.training_consent && j.withdraw_code) showCode(j.withdraw_code);
-  } catch (e) { status.textContent = e.message; return; }
-  // 2. camera
+  // Until the task starts, closing the popup gives the calibration up, and so does a recording, think time or an
+  // analysis started meanwhile: its overlay and second camera would cover them.
+  const w = calWait = { closed: false };
+  const gaveUp = () => w.closed || isRecording() || !!prep || !!job;
   let camStream;
-  try { camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
-  catch { status.textContent = "Camera access is needed for the calibration."; return; }
+  try {
+    // 1. consent (sent before the task; false is a valid answer)
+    setCalStatus("Saving your consent…");
+    try {
+      const j = await request("/sessions/" + sid + "/consent", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ training_consent: $("consent").checked, consent_version: CONSENT_VERSION }) });
+      if (j && j.training_consent && j.withdraw_code) showCode(j.withdraw_code);
+    } catch (e) { setCalStatus(e.message); return; }
+    if (gaveUp()) { setCalStatus(CAL_CANCELLED_TEXT); return; }
+    // 2. camera
+    setCalStatus("Waiting for the camera…");
+    try { camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+    catch { setCalStatus("Camera access is needed for the calibration."); return; }
+    if (gaveUp()) { camStream.getTracks().forEach((tr) => tr.stop()); setCalStatus(CAL_CANCELLED_TEXT); return; }
+  } finally { if (calWait === w) calWait = null; }
+  setCalStatus("");
   const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
   const rec = new MediaRecorder(camStream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
   const parts = []; rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-  const c = cal = { sid, steps: [], t0: null, cancelled: false, wake: null };
+  // over: the task ends early (the camera stopped); finished: every step ran to its end
+  const c = cal = { sid, steps: [], t0: null, cancelled: false, over: false, finished: false, wake: null };
   // a wait that Cancel cuts short, so the overlay and the camera stop at once
   const wait = (ms) => new Promise((res) => { const timer = setTimeout(res, ms); c.wake = () => { clearTimeout(timer); res(); }; });
+  const endEarly = () => { c.over = true; if (c.wake) c.wake(); };
+  // The camera can stop mid-task (unplugged, or its permission taken back): the browser then stops the recorder too.
+  camStream.getTracks().forEach((tr) => tr.addEventListener("ended", endEarly));
   $("cal-dialog").close();                          // a modal dialog would sit above the task overlay
   const overlay = $("cal"); overlay.hidden = false; calBlank();
   try { await overlay.requestFullscreen(); } catch { /* fullscreen is optional */ }
@@ -1403,36 +1438,41 @@ async function calibrate(status) {
   rec.onstart = async () => {
     c.t0 = performance.now();                         // all step times are relative to the recording start
     const t = () => Math.round((performance.now() - c.t0) / 10) / 100;
-    for (let i = 0; i < CAL_STEPS.length && !c.cancelled; i++) {
+    for (let i = 0; i < CAL_STEPS.length && !c.cancelled && !c.over; i++) {
       const step = CAL_STEPS[i];
       $("cal-step").textContent = "step " + (i + 1) + " of " + CAL_STEPS.length;
       calShow(step); c.steps.push({ target: step.target, start_s: t() });
       await wait(step.s * 1000);
       c.steps[c.steps.length - 1].end_s = t();
       calBlank();
-      if (!c.cancelled && i < CAL_STEPS.length - 1) await wait(CAL_GAP_MS);
+      if (!c.cancelled && !c.over && i < CAL_STEPS.length - 1) await wait(CAL_GAP_MS);
     }
-    rec.stop();
+    c.finished = !c.cancelled && !c.over && c.steps.length === CAL_STEPS.length;
+    if (rec.state !== "inactive") rec.stop();
   };
-  rec.start();
-  await stopped;
+  let started = true;
+  try { rec.start(); } catch { started = false; }    // its camera already stopped
+  if (started) await stopped;
+  endEarly();                                       // stopped on its own: the task's steps end too
   camStream.getTracks().forEach((tr) => tr.stop());
   if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch { /* ignore */ } }
   overlay.hidden = true;
   openCalibration();                                // back to the popup for the result and the code
-  if (c.cancelled) { status.textContent = "Calibration cancelled, nothing uploaded."; return; }
+  if (c.cancelled) { setCalStatus(CAL_CANCELLED_TEXT); return; }
+  // cut short: a task with missing or unfinished steps isn't sent (the server would refuse it, or keep it as complete)
+  if (!c.finished) { setCalStatus(CAL_CAMERA_STOPPED_TEXT); return; }
   // 3. upload the clip + the step times
-  const task = { schema_version: 1, session_id: sid, completed: true, app_version: APP_VERSION,
+  const task = { schema_version: 1, session_id: sid, completed: c.finished, app_version: APP_VERSION,
     screen: { width_px: window.screen.width, height_px: window.screen.height }, steps: c.steps };
   const fd = new FormData();
   fd.append("video", new Blob(parts, { type: "video/webm" }), "calibration.webm");
   fd.append("gaze_task", JSON.stringify(task));
-  status.textContent = "Uploading calibration…";
+  setCalStatus("Uploading calibration…");
   try {
     const j = await request("/sessions/" + sid + "/calibration", { method: "POST", body: fd });
-    status.textContent = "Calibration saved" + (j.keep_features ? " · measurements kept for training (thank you)" : " · nothing kept for training") +
-      (j.status === "partial" ? " · face analysis was unavailable, so no measurements were made" : "");
-  } catch (e) { status.textContent = (e.status === 403 ? "" : "Upload failed: ") + e.message; }   // 403: needs cookies
+    setCalStatus("Calibration saved" + (j.keep_features ? " · measurements kept for training (thank you)" : " · nothing kept for training") +
+      (j.status === "partial" ? " · face analysis was unavailable, so no measurements were made" : ""));
+  } catch (e) { setCalStatus((e.status === 403 ? "" : "Upload failed: ") + e.message); }   // 403: needs cookies
 }
 $("cal-start").addEventListener("click", runCalibration);
 function openCalibration() {
@@ -1445,12 +1485,11 @@ const calNote = () => (cookiesOff() ? CALIBRATION_NEEDS_COOKIES_TEXT : "");
 $("cal-open").addEventListener("click", () => {
   if (isRecording()) return;
   cancelPrep();
-  $("cal-status").textContent = calNote(); openCalibration();
+  setCalStatus(calNote()); openCalibration();
 });
-$("st-recal").addEventListener("click", () => { $("cal-status").textContent = calNote(); openCalibration(); });
-$("cal-dialog").addEventListener("close", () => {
-  $("st-cal-status").textContent = $("cal-status").textContent;
-});
+$("st-recal").addEventListener("click", () => { setCalStatus(calNote()); openCalibration(); });
+// Closed (✕ or Esc) while consent or the camera is awaited: calibrate gives up when they answer.
+$("cal-dialog").addEventListener("close", () => { if (calWait) calWait.closed = true; });
 $("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = true; if (cal.wake) cal.wake(); } });
 
 /* ================= Results ================= */
