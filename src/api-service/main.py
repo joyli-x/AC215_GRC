@@ -133,8 +133,9 @@ class LimitBodies:
         chunks, seen = [], 0
         while True:
             message = await receive()
-            if message["type"] != "http.request":            # the client left: nothing to answer
-                return
+            if message["type"] != "http.request":            # the client left: answer anyway, so it logs as a 4xx
+                return await JSONResponse({"detail": "The request was closed before its body arrived."},
+                                          status_code=400)(scope, receive, send)
             chunks.append(message.get("body", b""))
             seen += len(chunks[-1])
             if seen > MAX_JSON_BODY:
@@ -243,14 +244,18 @@ def bucket_write(name: str, data: bytes):
 
 
 def bucket_read(name: str) -> bytes | None:
-    blob = _bucket().blob(name)
-    return blob.download_as_bytes() if blob.exists() else None
+    try:
+        return _bucket().blob(name).download_as_bytes()
+    except NotFound:
+        return None
 
 
 def bucket_delete(name: str):
-    blob = _bucket().blob(name)
-    if blob.exists():
-        blob.delete()
+    """Deleting what is already gone (another request, or this delete's own retried call) is fine."""
+    try:
+        _bucket().blob(name).delete()
+    except NotFound:
+        pass
 
 
 def bucket_list(prefix: str, match_glob: str | None = None) -> list[str]:
@@ -377,8 +382,13 @@ def delete_session_files(session_id: str):
         if name in keep or (keep and name == "owner.json"):
             continue
         store_delete(session_id, name)
-    if not SESSIONS_BUCKET and not keep:
-        shutil.rmtree(SESSIONS_DIR / session_id, ignore_errors=True)
+    if not SESSIONS_BUCKET and not keep:      # empty folders only: an answer may have written one meanwhile
+        folder = SESSIONS_DIR / session_id
+        for d in sorted((p for p in folder.rglob("*") if p.is_dir()), reverse=True) + [folder]:
+            try:
+                d.rmdir()
+            except OSError:
+                pass
 
 
 def delete_media(uri: str):
@@ -590,14 +600,19 @@ _health = {"at": -1e9, "states": None, "task": None}
 _busy = {"n": 0}
 
 
+HEALTH_WAIT_S = 4.0                 # /health answers within this; a slow probe or check goes on behind it
+
+
 async def downstream_states() -> tuple:
     states = _health["states"]
     ttl = HEALTH_TTL_S if states and all(x == "ok" for x in states) else HEALTH_RETRY_S
     fresh = time.monotonic() - _health["at"] < ttl
-    if _health["states"] is not None and (fresh or _busy["n"] > 0):
-        return _health["states"]
-    if _busy["n"] > 0:                    # nothing known yet, and a probe would wake concurrency-1 services
-        return ("busy",) * 3
+    if states is not None and fresh:
+        return states
+    if _busy["n"] > 0:
+        # No probe while analyzing: it would wake concurrency-1 services. A stale "ok" stays; anything else
+        # may be long over (this instance's own calls are going through), so it reads "busy".
+        return tuple(x if x == "ok" else "busy" for x in states) if states else ("busy",) * 3
     task = _health["task"]
     if task is None:
         async def probe():
@@ -607,7 +622,10 @@ async def downstream_states() -> tuple:
             finally:
                 _health["task"] = None
         task = _health["task"] = asyncio.ensure_future(probe())
-    await asyncio.shield(task)
+    try:
+        await asyncio.wait_for(asyncio.shield(task), HEALTH_WAIT_S)
+    except asyncio.TimeoutError:          # a cold service can take 40 s to answer: say so now, not then
+        return states or ("starting",) * 3
     return _health["states"] or ("down",) * 3
 
 
@@ -650,32 +668,38 @@ def index():
 async def health():
     """Liveness of this service, its history database, and (cached) reachability of the services behind it."""
     names = ("audio", "visual", "rag")
-    states = ("mock",) * 3 if MOCK else await downstream_states()
+    if MOCK:
+        states, history = ("mock",) * 3, await cached_history_status(HEALTH_WAIT_S)
+    else:
+        states, history = await asyncio.gather(downstream_states(), cached_history_status(HEALTH_WAIT_S))
     return {"ok": True, "mock": MOCK, "storage": f"gs://{SESSIONS_BUCKET}" if SESSIONS_BUCKET else str(SESSIONS_DIR),
-            "history": await cached_history_status(), "services": dict(zip(names, states))}
+            "history": history, "services": dict(zip(names, states))}
 
 
 HISTORY_CHECK_S = 30.0
 DB_WAIT_S = 8.0                    # longest a request waits on the history database before going on without it
-_history_check = {"at": None, "state": None, "task": None}
+_history_check = {"at": None, "state": None, "task": None, "started": None}
 # History database calls from /health and /analyze run here, not on asyncio's default threads: a database
 # that stops answering can then hold only these, never the threads uploads and storage use.
 _db_threads = ThreadPoolExecutor(max_workers=4, thread_name_prefix="history-db")
 
 
-async def cached_history_status() -> str:
-    """history_status at most every HISTORY_CHECK_S and one check at a time (every open tab polls /health);
-    a check that takes longer than DB_WAIT_S reads as "down" while it goes on."""
+async def cached_history_status(wait: float = DB_WAIT_S) -> str:
+    """history_status at most every HISTORY_CHECK_S and one check at a time (every open tab polls /health).
+    A check still running after `wait` reads as the last state (or "checking"), and as "down" once it has
+    run DB_WAIT_S."""
     now = time.monotonic()
     if _history_check["at"] is not None and now - _history_check["at"] < HISTORY_CHECK_S:
         return _history_check["state"]
     task = _history_check["task"]
     if task is None or task.done():
         task = asyncio.get_running_loop().run_in_executor(_db_threads, history_status)
-        _history_check["task"] = task
+        _history_check.update(task=task, started=now)
     try:
-        state = await asyncio.wait_for(asyncio.shield(task), DB_WAIT_S)
+        state = await asyncio.wait_for(asyncio.shield(task), wait)
     except asyncio.TimeoutError:
+        if time.monotonic() - _history_check["started"] < DB_WAIT_S:
+            return _history_check["state"] or "checking"
         state = "down"
     _history_check.update(at=time.monotonic(), state=state)
     return state
@@ -1052,22 +1076,39 @@ def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bo
     """Save the answer to history, and its full result next to it, or neither. "Delete my history"
     finds an answer's files through its row, so a result.json without a row could never be deleted;
     the same goes for anything saved for a request without a cookie (an identity nobody holds)."""
+    sid = result["session_id"]
     if fresh:
         result["history"] = {"saved": False, "reason": "no_cookie"}
+    elif not made_folder and not still_ours(sid, user):
+        # A typed id whose folder this browser's own "Delete my history" emptied while the answer ran, and
+        # another browser then claimed: nothing of this answer goes into that folder or into history.
+        result["history"] = {"saved": False, "reason": "session_id_taken"}
+        return
     else:
         remember(result, user, parent_session_id)
     if result["history"]["saved"]:
         try:
-            # A typed id's folder may have lost owner.json to a "Delete my history" running meanwhile:
-            # put it back, so the folder stays this browser's (a no-op when it is there).
-            if not made_folder:
-                store_create_json(result["session_id"], "owner.json", {"user_hash": user})
-            save_result(result["session_id"], result)
+            save_result(sid, result)
         except Exception as exc:          # the row stays, so "Delete my history" still reaches the folder
             result["history"]["result_stored"] = False
-            log_stage(result["session_id"], "result", time.monotonic(), "error", type(exc).__name__)
-    elif made_folder:                      # made for this answer: only owner.json is there now
-        delete_session_files(result["session_id"])
+            log_stage(sid, "result", time.monotonic(), "error", type(exc).__name__)
+    elif made_folder:                      # made for this answer: owner.json and what visual wrote
+        delete_session_files(sid)
+    else:                                  # a typed id's folder, kept without a row: no delete would reach this
+        store_delete_quietly(sid, "visual_shadow.json")
+
+
+def still_ours(session_id: str, user: str) -> bool:
+    """A typed id's folder is still this browser's: its owner.json, put back if a "Delete my history"
+    running meanwhile removed it (a no-op when it is there)."""
+    return store_create_json(session_id, "owner.json", {"user_hash": user}) or session_owner(session_id) == user
+
+
+def store_delete_quietly(session_id: str, name: str):
+    try:
+        store_delete(session_id, name)
+    except Exception as exc:  # cleanup only; the log shows it
+        log_stage(session_id, "cleanup", time.monotonic(), "error", type(exc).__name__)
 
 
 def service_problem(error: ServiceError) -> str:
@@ -1136,7 +1177,7 @@ def validate_gaze_task(task) -> dict:
         bad("steps must be a non-empty list")
     last_end = -1.0
     for i, st in enumerate(steps):
-        if not isinstance(st, dict) or st.get("target") not in GAZE_TARGETS:
+        if not isinstance(st, dict) or not isinstance(st.get("target"), str) or st["target"] not in GAZE_TARGETS:
             bad(f"step {i}: target must be one of {sorted(GAZE_TARGETS)}")
         try:
             start, end = float(st["start_s"]), float(st["end_s"])

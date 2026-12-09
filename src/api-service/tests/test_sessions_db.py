@@ -362,8 +362,64 @@ def test_an_answer_under_a_typed_id_puts_back_an_owner_json_a_delete_removed(cli
 
 def test_a_database_that_stops_answering_doesnt_hold_health_or_the_answer(client, monkeypatch):
     monkeypatch.setattr(main, "DB_WAIT_S", 0.05)
+    monkeypatch.setattr(main, "HEALTH_WAIT_S", 0.1)
     monkeypatch.setattr(main, "history_status", lambda: time.sleep(0.5) or "postgres")
     assert client.get("/health").json()["history"] == "down"
     monkeypatch.setattr(sessions_db, "record", lambda *a: time.sleep(0.5))
     r = analyze(client, session_id="slow")
     assert r.status_code == 200 and r.json()["history"] == {"saved": False, "reason": "history_unavailable"}
+
+
+def test_a_first_history_check_still_running_reads_checking(client, monkeypatch):
+    """A cold instance's first connection can take a few seconds: that isn't "down" yet."""
+    monkeypatch.setattr(main, "HEALTH_WAIT_S", 0.05)
+    monkeypatch.setattr(main, "history_status", lambda: time.sleep(0.5) or "postgres")
+    assert client.get("/health").json()["history"] == "checking"
+
+
+def test_an_answer_under_a_typed_id_another_browser_claimed_meanwhile_keeps_nothing(client, tmp_path):
+    """This browser's own "Delete my history" emptied the folder while the answer ran, and another browser
+    then claimed the id: nothing of the answer may go into that folder or into history."""
+    body = analyze(client, session_id="t1").json()
+    body["session_id"] = "t2"
+    (tmp_path / "t2").mkdir()
+    (tmp_path / "t2" / "owner.json").write_text(json.dumps({"user_hash": "someone-else"}))
+    main.keep_answer(body, "me", "", False, False)
+    assert body["history"] == {"saved": False, "reason": "session_id_taken"}
+    assert not (tmp_path / "t2" / "result.json").exists() and sessions_db.list_for("me") == []
+    assert json.loads((tmp_path / "t2" / "owner.json").read_text())["user_hash"] == "someone-else"
+
+
+def test_a_typed_id_answer_kept_without_a_row_leaves_no_shadow_output(client, tmp_path, monkeypatch):
+    """No row means "Delete my history" can never reach the folder: what visual wrote there goes now."""
+    def broken(*a, **k):
+        raise OperationalError("insert", {}, Exception("connection refused"))
+    monkeypatch.setattr(sessions_db, "record", broken)
+    plain = main.post_json
+
+    async def with_shadow(service, url, payload):
+        if service == "visual":
+            (tmp_path / "t3" / "visual_shadow.json").write_text("{}")
+        return await plain(service, url, payload)
+    monkeypatch.setattr(main, "post_json", with_shadow)
+    assert analyze(client, session_id="t3").json()["history"]["reason"] == "history_unavailable"
+    assert not (tmp_path / "t3" / "visual_shadow.json").exists() and (tmp_path / "t3" / "owner.json").exists()
+
+
+def test_delete_racing_an_answer_under_the_same_id_keeps_that_answer_reachable(client, tmp_path, monkeypatch):
+    """Another tab's answer under the same typed id lands after this delete removed the folder's files: its
+    row stays, and the folder is still this browser's (so the next delete, and the next answer, work)."""
+    analyze(client, session_id="abc")
+    user = main.user_hash(client.cookies[identity.COOKIE])
+    real = main.delete_session_files
+
+    def racing(sid):
+        real(sid)                                   # files gone, owner.json last ...
+        time.sleep(0.01)
+        sessions_db.record(result(sid), user)       # ... then the other tab's answer lands
+        (tmp_path / sid).mkdir(exist_ok=True)
+        (tmp_path / sid / "result.json").write_text("{}")
+    monkeypatch.setattr(main, "delete_session_files", racing)
+    assert client.delete("/sessions").json() == {"deleted": 0}
+    assert main.session_owner("abc") == user
+    assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == ["abc"]

@@ -115,30 +115,31 @@ sql_user() {  # $1 = POST (create) or PUT (change password); password on stdin
       --data-binary @- "$url" >/dev/null
 }
 has_user=$(gcloud sql users list --instance "$SQL_INSTANCE" --format 'value(name)' | grep -cx grc || true)
-# A secret with no enabled version counts as missing: a run stopped between creating the secret and adding
-# its version left the password nowhere, and every deploy would fail on database-url:latest.
+# The secret is the one source of the password, and every run makes the grc user match it:
+# - only a secret that is really missing (NOT_FOUND) counts as missing; any other error (an expired token, a
+#   quota) stops here, before anything changes;
+# - a secret with no enabled version (a run stopped after creating it) gets a new password, stored first;
+# - then the user is created, or set to the stored password, so a run stopped at any point is fixed by the next.
 url_version=""
-if gcloud secrets describe database-url >/dev/null 2>&1; then
+if ! describe=$(gcloud secrets describe database-url 2>&1); then
+  grep -q NOT_FOUND <<<"$describe" || { echo "$describe" >&2; exit 1; }
+  gcloud secrets create database-url --replication-policy automatic >/dev/null
+else
   url_version=$(gcloud secrets versions list database-url --filter 'state=ENABLED' --limit 1 --format 'value(name)')
 fi
 if [ -z "$url_version" ]; then
   PW=$(openssl rand -hex 24)
-  if [ "$has_user" = 0 ]; then printf '%s' "$PW" | sql_user POST; else printf '%s' "$PW" | sql_user PUT; fi
-  gcloud secrets describe database-url >/dev/null 2>&1 ||
-    gcloud secrets create database-url --replication-policy automatic >/dev/null
   printf 'postgresql+psycopg://grc:%s@/grc?host=/cloudsql/%s:%s:%s' "$PW" "$PROJECT" "$REGION" "$SQL_INSTANCE" |
     gcloud secrets versions add database-url --data-file=- >/dev/null
   unset PW
-elif [ "$has_user" = 0 ]; then
-  # The secret survived but the user didn't (instance recreated): recreate the user with the password the
-  # secret already holds, so api-service keeps working. Read it first, so a failed read stops here.
-  URL=$(gcloud secrets versions access latest --secret database-url)
-  if [[ ! "$URL" =~ ^[^:]+://grc:([^@]+)@ ]]; then
-    echo "!! secret database-url holds no grc password: delete the secret and re-run this script" >&2; exit 1
-  fi
-  printf '%s' "${BASH_REMATCH[1]}" | sql_user POST
-  unset URL
 fi
+URL=$(gcloud secrets versions access latest --secret database-url)
+if [[ ! "$URL" =~ ^[^:]+://grc:([^@]+)@ ]]; then
+  echo "!! secret database-url holds no grc password: delete the secret and re-run this script" >&2; exit 1
+fi
+if [ "$has_user" = 0 ]; then printf '%s' "${BASH_REMATCH[1]}" | sql_user POST
+else printf '%s' "${BASH_REMATCH[1]}" | sql_user PUT; fi
+unset URL
 gcloud secrets add-iam-policy-binding database-url --member "$(sa api-service)" --role roles/secretmanager.secretAccessor >/dev/null
 project_role "$(sa api-service)" roles/cloudsql.client
 

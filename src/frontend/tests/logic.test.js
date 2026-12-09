@@ -10,7 +10,7 @@ import {
   uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey,
   uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
-  SESSION_ID_RESERVED_TEXT,
+  SESSION_ID_RESERVED_TEXT, followupRoundGone,
   withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "../logic.js";
 
@@ -400,9 +400,26 @@ test("cookies off: rounds and calibration say they need cookies; an answer sent 
   assert.match(noCookie, /Turn cookies on for this site/);
   assert.equal(historyNote({ saved: false, reason: "history_unavailable" }),
     "This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.");
+  assert.match(historyNote({ saved: false, reason: "session_id_taken" }), /used by another browser.*clear the Session ID/);
   assert.equal(historyNote({ saved: true, parent_session_id: null }), "");
-  assert.equal(historyNote({ saved: false, reason: "graded_earlier" }), "");
   assert.equal(historyNote(undefined), "");
+});
+
+test("a saved grade shown without its full result says it was graded earlier, and nothing about cookies or outages", () => {
+  const note = historyNote({ saved: false, reason: "graded_earlier" }, true);
+  assert.equal(note, "This answer was graded earlier; only its saved grade is shown (the full feedback wasn't kept).");
+  assert.equal(historyNote({ saved: false, reason: "graded_earlier" }, false), note);
+});
+
+test("'Get my follow-up question': only api-service's own 401/404 means the round is gone, not the question service's 404", () => {
+  assert.equal(followupRoundGone(404, { detail: "Learner memory does not exist" }), true);
+  assert.equal(followupRoundGone(401, { detail: "Not your round." }), true);
+  assert.equal(followupRoundGone(404, null), true);
+  // practice.rag passes the question service's 4xx on with `rag`: the round still exists
+  assert.equal(followupRoundGone(404, { detail: { message: "Unknown question_id", rag: 404 } }), false);
+  assert.equal(followupRoundGone(422, { detail: { message: "No unused related question is available", rag: 422 } }), false);
+  assert.equal(followupRoundGone(409, { detail: { reason: "Complete all original questions first", progress: {} } }), false);
+  assert.equal(followupRoundGone(502, { detail: "RAG service unavailable" }), false);
 });
 
 test("no cookie came although cookies are on: never 'cookies are off', but the server couldn't set up this browser", () => {

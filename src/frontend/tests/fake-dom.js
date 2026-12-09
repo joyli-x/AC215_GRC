@@ -31,7 +31,8 @@ export class FakeEl {
   }
   get src() { return this._src || ""; }
   get childNodes() { return this.children; }
-  get nextElementSibling() { return null; }
+  // siblings are known only inside a parent the page appended to (el.after() puts a message next to a button)
+  get nextElementSibling() { const p = this._parent; return (p && p.children[p.children.indexOf(this) + 1]) || null; }
   get parentElement() { return (this._parent ||= new FakeEl()); }
   addEventListener(type, f) { (this.listeners[type] ||= []).push(f); }
   // runs the listeners like a user action would; resolves when async listeners finish
@@ -42,10 +43,15 @@ export class FakeEl {
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   removeAttribute(k) { delete this.attrs[k]; if (k === "src") this._src = ""; }
-  append(...xs) { this.children.push(...xs); }
-  prepend(...xs) { this.children.unshift(...xs); }
-  replaceChildren(...xs) { this.children = xs; }
-  after() {} remove() {} focus() {} scrollIntoView() {} pause() {} load() {}
+  append(...xs) { adopt(this, xs); this.children.push(...xs); }
+  prepend(...xs) { adopt(this, xs); this.children.unshift(...xs); }
+  replaceChildren(...xs) { adopt(this, xs); this.children = xs; }
+  after(...xs) {
+    const p = this._parent; if (!p) return;
+    adopt(p, xs); p.children.splice(p.children.indexOf(this) + 1, 0, ...xs);
+  }
+  remove() { const p = this._parent, i = p ? p.children.indexOf(this) : -1; if (i >= 0) p.children.splice(i, 1); }
+  focus() {} scrollIntoView() {} pause() {} load() {}
   play() { return Promise.resolve(); }
   showModal() { this.open = true; }
   close() { this.open = false; }
@@ -54,6 +60,8 @@ export class FakeEl {
   querySelector() { return new FakeEl(); }
   querySelectorAll() { return []; }
 }
+
+const adopt = (parent, xs) => { for (const x of xs) if (x instanceof FakeEl) x._parent = parent; };
 
 export const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 // Lets pending promise callbacks and 0-ms timers run.

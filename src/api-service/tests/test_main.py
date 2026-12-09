@@ -1,4 +1,5 @@
 """The front desk saves the upload, calls each service with the same path, and merges the answers."""
+import asyncio
 import json
 from pathlib import Path
 import re
@@ -1053,3 +1054,64 @@ def test_a_cookieless_request_gets_no_upload_url(calls, bucket, monkeypatch):
     monkeypatch.setattr(main, "signed_put_url", lambda key, ct: signed.append(key) or "https://signed/x")
     r = TestClient(main.app).post("/uploads", json={"filename": "a.webm", "content_type": "video/webm", "size": 40 << 20})
     assert r.status_code == 403 and r.json()["detail"].startswith("Cookies are off") and signed == []
+
+
+def test_a_gaze_task_target_that_isnt_a_string_is_422_not_500(gaze):
+    consent("s1")
+    task = {**TASK, "steps": [{**TASK["steps"][0], "target": ["camera"]}]}
+    r = calibration("s1", task=task)
+    assert r.status_code == 422 and "target must be one of" in r.text
+
+
+def test_health_answers_at_once_while_a_cold_service_is_still_probed(monkeypatch):
+    """The page gives up on /health after 10 s; a cold service can take 40 s to answer the probe."""
+    monkeypatch.setattr(main, "HEALTH_WAIT_S", 0.05)
+
+    async def slow(url):
+        await asyncio.sleep(1)
+        return "ok"
+    monkeypatch.setattr(main, "service_status", slow)
+    assert page_client().get("/health").json()["services"] == {"audio": "starting", "visual": "starting", "rag": "starting"}
+
+
+def test_while_analyzing_an_old_problem_reads_busy_not_down():
+    """This instance's own calls are going through: a stale non-ok probe result shouldn't scare users off."""
+    main._health.update(at=-1e9, states=("ok", "HTTP 429", "starting"))
+    main._busy["n"] = 1
+    assert page_client().get("/health").json()["services"] == {"audio": "ok", "visual": "busy", "rag": "busy"}
+
+
+def test_deleting_or_reading_an_object_that_is_already_gone_is_fine(monkeypatch):
+    """Two deletes of one history, or a delete whose first response was lost and retried, meet a 404."""
+    from google.api_core.exceptions import NotFound
+
+    class Gone:
+        def delete(self):
+            raise NotFound("gone")
+
+        def download_as_bytes(self):
+            raise NotFound("gone")
+
+    class Bucket:
+        def blob(self, name):
+            return Gone()
+    monkeypatch.setattr(main, "_bucket", lambda: Bucket())
+    main.bucket_delete("sessions/x/result.json")
+    assert main.bucket_read("sessions/x/result.json") is None
+
+
+@pytest.mark.anyio
+async def test_a_client_that_leaves_mid_body_gets_a_4xx_not_a_500():
+    messages = [{"type": "http.request", "body": b'{"resume_text": ', "more_body": True}, {"type": "http.disconnect"}]
+    sent = []
+
+    async def receive():
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    async def route(scope, receive, send):
+        raise AssertionError("the route must not run without its body")
+    await main.LimitBodies(route)({"type": "http", "path": "/learner/memory", "method": "PUT", "headers": []}, receive, send)
+    assert sent[0]["type"] == "http.response.start" and sent[0]["status"] == 400

@@ -461,6 +461,12 @@ export function roundFallbackNote(status, body, cookieEnabled) {
   return "Practice rounds are unavailable right now, so these answers won't count toward a round.";
 }
 const UNTRACKED_TEXT = "These questions aren't part of a round: your answers get feedback but don't count toward one.";
+// "Get my follow-up question" answered 401/404 by api-service itself: the round is gone (memory deleted, maybe in
+// another tab). The question service's 404 comes with `rag` and is not that: the round is still there, but the
+// question its follow-up starts from has left the question bank, so every click gets it (FOLLOWUP_BANK_CHANGED_TEXT).
+export const followupRoundGone = (status, body) => (status === 401 || status === 404) && !fromRag(body);
+export const FOLLOWUP_BANK_CHANGED_TEXT = "This round's questions changed in the question bank, so we can't pick its " +
+  "follow-up. Start a new round to get one.";
 
 // Cookies off: every request is a new browser to api-service, so the calls of a round (or of a calibration:
 // consent, then the clip) can't be tied together, and api-service keeps nothing for a request without its cookie.
@@ -501,9 +507,12 @@ export function identityText(status, body, cookieEnabled) {
 }
 
 // Why an answer isn't in the history (the result's `history`), or "" when it is or there's nothing to say.
-// "no_cookie": the request came without api-service's cookie, so nothing was kept.
+// "no_cookie": the request came without api-service's cookie, so nothing was kept. "graded_earlier": a round answer
+// graded before whose full result wasn't stored (api-service saved_grade_result): only its grade came back.
+export const GRADED_EARLIER_TEXT = "This answer was graded earlier; only its saved grade is shown (the full feedback wasn't kept).";
 export function historyNote(h, cookieEnabled) {
   if (!h || h.saved !== false) return "";
+  if (h.reason === "graded_earlier") return GRADED_EARLIER_TEXT;
   if (h.reason === "no_cookie" && cookieEnabled !== false) {
     return "This answer wasn't saved to your history: the server couldn't set up this browser, so no cookie came with it. " +
       "Download the JSON to keep this one, and reload the page so your next answers are kept. If this keeps happening, " +
@@ -514,6 +523,11 @@ export function historyNote(h, cookieEnabled) {
       "off or blocked for this site). Turn cookies on for this site to keep your answers. Download the JSON to keep this one.";
   }
   if (h.reason === "history_unavailable") return "This answer wasn't saved to your history (history storage is unavailable). Download the JSON to keep it.";
+  // Its Session ID's folder was emptied by "Delete my history" while it ran, and another browser took the ID.
+  if (h.reason === "session_id_taken") {
+    return "This answer wasn't saved to your history: its Session ID is now used by another browser. " +
+      "Download the JSON to keep it, and clear the Session ID under Advanced.";
+  }
   return "";
 }
 

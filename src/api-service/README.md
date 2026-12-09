@@ -120,7 +120,7 @@ use; there are no migrations to run.
 
 | Request | What it does |
 |---|---|
-| `POST /analyze` | after the analysis, saves a row for this browser: question, rubric scores + mean, weakest dimension, words/min, fillers/min, pauses, long pauses, eye contact, face visible, time. The response gains `history: {"saved": true, "parent_session_id": ...}`, or `{"saved": false, "reason": "history_unavailable" \| "no_cookie"}`. A database outage never fails the analysis. The full result (`result.json`) is stored only with a saved row: "Delete my history" finds an answer's files through its row. If storing `result.json` fails, the answer still comes back and its row stays, with `history.result_stored: false` |
+| `POST /analyze` | after the analysis, saves a row for this browser: question, rubric scores + mean, weakest dimension, words/min, fillers/min, pauses, long pauses, eye contact, face visible, time. The response gains `history: {"saved": true, "parent_session_id": ...}`, or `{"saved": false, "reason": "history_unavailable" \| "no_cookie" \| "session_id_taken"}` (the last: a typed Session ID whose folder this browser's own "Delete my history" emptied while the answer ran, and another browser then claimed). A database outage never fails the analysis. The full result (`result.json`) is stored only with a saved row: "Delete my history" finds an answer's files through its row. If storing `result.json` fails, the answer still comes back and its row stays, with `history.result_stored: false` |
 | `POST /analyze` with `parent_session_id` | marks the answer as a retry of that session (ignored unless it belongs to the same browser) |
 | `GET /sessions` | this browser's saved answers, newest first: `{"sessions": [row, ...]}` |
 | `GET /sessions/{id}` | `{"session": row, "result": <full /analyze result>, "attempts": [first, ..., this], "retries": [...]}`; 404 for another browser's session. `result` is `null` if the folder now belongs to another browser (files deleted earlier, row kept, id claimed again) |
@@ -128,7 +128,9 @@ use; there are no migrations to run.
 | `DELETE /sessions` | deletes this browser's rows **and** each answer's stored files (`result.json`, audio/visual outputs), locally or in the bucket: `{"deleted": n}`, plus `"not_deleted": m` when some files couldn't be deleted now (their rows stay, so pressing again retries). A folder another browser now owns is left alone. Consented calibration data stays (it has its own withdrawal, below), and so does `owner.json` while it does. Practice memory is separate: `DELETE /learner/memory` |
 
 A browser only ever sees its own rows. Database down → 503 `"Session history is unavailable right now."`;
-`/health` reports `history: "postgres" | "sqlite" | "down"`, checked at most every 30 s. The check and each
+`/health` reports `history: "postgres" | "sqlite" | "down"` (or `"checking"` while a first check is still running),
+checked at most every 30 s; `/health` itself answers within 4 s (a downstream service still being probed reads
+`"starting"`, and while this instance is analyzing a stale non-ok state reads `"busy"`). The check and each
 answer's history write run on four threads of their own and are waited for at most 8 s (then "down", or
 `history_unavailable`); connections time out after 5 s, statements after 10 s, and after a failed first
 connection callers fail at once for 10 s. So a database that stops answering can't hold the threads uploads

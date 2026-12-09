@@ -369,6 +369,13 @@ def install(app, gateway):
             gone = forget(user, rows=done)
         except SQLAlchemyError as exc:
             raise unavailable(exc) from exc
+        # A row an answer replaced meanwhile stays (forget), and so must its folder's owner: the delete above
+        # may have removed owner.json after that answer checked it.
+        for sid in {sid for sid, _ in done} - set(gone):
+            try:
+                gateway.still_ours(sid, user)
+            except Exception:
+                pass
         reply = {"deleted": len(gone)}
         if len(done) < len(ids):
             reply["not_deleted"] = len(ids) - len(done)

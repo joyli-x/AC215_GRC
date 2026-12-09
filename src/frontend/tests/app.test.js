@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, deferred, settle } from "./fake-dom.js";
-import { SESSION_ID_NEEDS_COOKIES_TEXT, SESSION_ID_RESERVED_TEXT, MULTIPART_MAX_BYTES, UPLOAD_LOST_AGAIN_TEXT } from "../logic.js";
+import { SESSION_ID_NEEDS_COOKIES_TEXT, SESSION_ID_RESERVED_TEXT, MULTIPART_MAX_BYTES, UPLOAD_LOST_AGAIN_TEXT,
+  FOLLOWUP_BANK_CHANGED_TEXT } from "../logic.js";
 
 const NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so this can't be kept. Turn cookies on for this site." } };
 const UPLOAD_NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." } };
@@ -431,6 +432,125 @@ test("'Get my follow-up question' for a round that's gone (404) drops the round 
     assert.match(env.$("round-gone").textContent, /no longer available.*no follow-up/);
     assert.equal(env.storage.has("grc_round"), false);
     assert.equal(env.$("view-practice").hidden, false);
+  } finally { env.cleanup(); }
+});
+
+// A finished round of one question, restored from localStorage, and its follow-up.
+const DONE_ROUND = { grc_round: JSON.stringify({ practice_id: "p1", answered: { q1: { session_id: "s1", mean: 4 } } }) };
+const ROUND_P1 = { status: 200, body: { questions: [{ question_id: "q1", question_text: "Q1" }], progress: {} } };
+const FOLLOWUP = { status: 200, body: { question: { question_id: "f1", question_text: "F1 question" }, instruction: "Add one number.",
+  exercise: { area: "specificity", goal: { metric: "scores.specificity", op: ">=", target: 4 }, baseline: 3 } } };
+const getFollowup = (env) => env.$("round-followup").children.find((c) => c.id === "round-get-followup");
+
+test("'Get my follow-up question' answered 404 by the question service keeps the round and says its questions changed", async () => {
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1;
+    // the round's question left the question bank: api-service passes the question service's 404 on (practice.rag)
+    if (req.path === "/practice-rounds/p1/followup") return { status: 404, body: { detail: { message: "Unknown question_id", rag: 404 } } };
+  } });
+  try {
+    await settle();
+    const btn = getFollowup(env);
+    await btn.click();
+    assert.equal(env.$("round-panel").hidden, false);
+    assert.doesNotMatch(env.$("round-gone").textContent, /no longer available/);
+    assert.ok(env.storage.has("grc_round"), "the round is still this browser's");
+    assert.equal(btn.disabled, false);
+    assert.equal(btn.nextElementSibling.textContent, FOLLOWUP_BANK_CHANGED_TEXT);
+  } finally { env.cleanup(); }
+});
+
+test("a follow-up that arrives after a sample result opened doesn't put the practice-round box on the sample", async () => {
+  const followup = deferred();
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1;
+    if (req.path === "/practice-rounds/p1/followup") return followup.promise;
+    if (req.path === "/sample") return { status: 200, body: { ...RESULT, session_id: "sample", sample: true } };
+  } });
+  try {
+    await settle();
+    const asked = getFollowup(env).click();
+    await env.$("sample").click();
+    assert.equal(env.$("view-results").hidden, false);
+    assert.equal(env.$("re-round").hidden, true);
+    followup.resolve(FOLLOWUP);
+    await asked;
+    assert.equal(env.$("re-round").hidden, true, "the sample isn't part of the round");
+    assert.ok(env.$("round-followup").children.some((c) => c.id === "round-answer-followup"), "Home has the follow-up");
+  } finally { env.cleanup(); }
+});
+
+test("a follow-up that arrives while one of the round's own answers is open updates that answer's round box", async () => {
+  const followup = deferred();
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1;
+    if (req.path === "/practice-rounds/p1/followup") return followup.promise;
+    if (req.path === "/progress") return { status: 200, body: { metrics: {} } };
+    if (req.path === "/sessions") return { status: 200, body: { sessions: [{ session_id: "s1", created_at: "2026-12-01T10:00:00Z", question_text: "Q1" }] } };
+    if (req.path === "/sessions/s1") {
+      return { status: 200, body: { session: { created_at: "2026-12-01T10:00:00Z" },
+        result: { ...RESULT, question: { question_id: "q1", question_text: "Q1" }, practice: { practice_id: "p1", memory_updated: true } } } };
+    }
+  } });
+  try {
+    await settle();
+    const asked = getFollowup(env).click();
+    await env.nav("progress").click();
+    await settle();
+    await env.$("hist-rows").children[0].children.at(-1).children[0].click();
+    assert.equal(env.$("re-round").hidden, false);
+    assert.match(env.$("re-round-text").textContent, /^All questions answered/);
+    followup.resolve(FOLLOWUP);
+    await asked;
+    assert.equal(env.$("re-round").hidden, false);
+    assert.equal(env.$("re-round-text").textContent, "Your follow-up is ready: “F1 question”");
+  } finally { env.cleanup(); }
+});
+
+test("'See a sample result' that fails says so on Home, under the button pressed, and never on the Record page", async () => {
+  let up = false;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/sample") return up ? { status: 200, body: { ...RESULT, session_id: "sample", sample: true } } : Promise.reject(new Error("down"));
+  } });
+  try {
+    await settle();
+    await env.$("sample").click();
+    assert.equal(env.$("view-practice").hidden, false);
+    assert.equal(env.$("sample-err").hidden, false);
+    assert.match(env.$("sample-err").textContent, /^Couldn't load the sample result: Couldn't reach the server/);
+    assert.equal(env.$("err-text").textContent, "", "the answer kit's error box stays empty");
+    await env.$("hero-sample").click();                          // the hero's button: the message moves up there
+    assert.equal(env.$("sample-err").hidden, true);
+    assert.equal(env.$("hero-sample-err").hidden, false);
+    await env.$("q-skip").click();
+    assert.equal(env.$("view-record").hidden, false);
+    assert.equal(env.$("err-text").textContent, "");
+    await env.nav("practice").click();
+    up = true;
+    await env.$("hero-sample").click();                          // the next click clears it
+    assert.equal(env.$("hero-sample-err").hidden, true);
+    assert.equal(env.$("view-results").hidden, false);
+  } finally { env.cleanup(); }
+});
+
+test("a saved grade shown without its full result: one 'graded earlier' notice, and no 'unavailable, try again later'", async () => {
+  const saved = { ...RESULT, status: "partial", audio: null, visual: null, delivery_signals: {},
+    unavailable: [{ service: "storage", detail: "The full result wasn't stored; showing the saved grade." }],
+    history: { saved: false, reason: "graded_earlier" } };               // api-service saved_grade_result
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return { status: 200, body: saved }; } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    assert.equal(env.$("view-results").hidden, false);
+    const notes = env.$("re-notices").children;
+    assert.deepEqual(notes.map((n) => n.textContent),
+      ["This answer was graded earlier; only its saved grade is shown (the full feedback wasn't kept)."]);
+    assert.equal(notes[0].className, "notice info");
+    assert.equal(env.$("re-speech-na").hidden, false);
+    assert.match(env.$("re-speech-na").textContent, /graded earlier/);
+    const face = env.$("re-face-na").children.map((c) => c.textContent).join(" ");
+    assert.match(face, /graded earlier/);
+    for (const text of [env.$("re-speech-na").textContent, face]) assert.doesNotMatch(text, /unavailable|try again/i);
   } finally { env.cleanup(); }
 });
 
@@ -953,5 +1073,29 @@ test("the camera is unplugged during think time, or found dead at Start recordin
     await env.$("cam-on").click();                                // a dead stream isn't "on": a new one is asked for
     assert.equal(env.tracks.length, 4);
     assert.equal(env.$("rec-start").disabled, false);
+  } finally { env.cleanup(); }
+});
+
+test("the camera turned on again after it stopped: 'The camera stopped' goes away, but any other error stays", async () => {
+  const env = await loadApp({ ...CAMERA, route: (req) => { if (req.path === "/analyze") return { status: 503, body: { detail: "Busy, try again." } }; } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    env.endCamera();
+    assert.equal(env.$("err-text").textContent, CAMERA_STOPPED);
+    await env.$("cam-on").click();
+    assert.equal(env.tracks.filter((t) => t.live).length, 1);
+    assert.equal(env.$("err").hidden, true);
+    assert.equal(env.$("err-text").textContent, "");
+    await env.chooseFile();                                       // an upload that fails: its error isn't the camera's
+    await settle();
+    await env.$("go").click();
+    await settle(20);
+    const failed = env.$("err-text").textContent;
+    assert.ok(failed && failed !== CAMERA_STOPPED);
+    await env.$("cam-on").click();
+    assert.equal(env.$("err").hidden, false);
+    assert.equal(env.$("err-text").textContent, failed);
   } finally { env.cleanup(); }
 });

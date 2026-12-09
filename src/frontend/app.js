@@ -7,7 +7,7 @@ import {
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
   fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
-  noIdentity, identityText,
+  noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
   uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
@@ -430,15 +430,19 @@ async function loadRoundFollowup(btn) {
   try {
     round.followup = await request("/practice-rounds/" + encodeURIComponent(round.practice_id) + "/followup", { method: "POST" });
     renderRound();
-    showRoundStatus();
+    // Results' round box, for the result Results shows: shown only if that is one of this round's answers (never
+    // on a sample or another answer opened meanwhile)
+    if (lastResult) showRoundStatus(lastResult);
   } catch (e) {
     // the round is gone (memory deleted, maybe in another tab): every click would get the same 404. Dropped (back to
     // Home) only if Home is still on screen with nothing under way; otherwise the next click finds out again.
-    if ((e.status === 401 || e.status === 404) && stillOn(from)) return roundLost(ROUND_GONE_FOLLOWUP_TEXT);
+    // Not for the question service's 404 (logic.js followupRoundGone): that round is still there.
+    if (followupRoundGone(e.status, e.body) && stillOn(from)) return roundLost(ROUND_GONE_FOLLOWUP_TEXT);
     btn.disabled = false; btn.textContent = "Get my follow-up question";
     // the 409 that carries the round's progress: some answers have no valid scores yet
     const ungraded = e.status === 409 && e.body && e.body.detail && typeof e.body.detail === "object" && !Array.isArray(e.body.detail);
-    btn.after(el("div", "error small", ungraded ? "Some answers in this round weren't graded yet. Answer them again, then try this." : e.message));
+    btn.after(el("div", "error small", ungraded ? "Some answers in this round weren't graded yet. Answer them again, then try this."
+      : e.status === 404 && fromRag(e.body) ? FOLLOWUP_BANK_CHANGED_TEXT : e.message));
   }
 }
 // The follow-up runs on the follow-up page: a new question, with the round's goal for the weakest area.
@@ -733,6 +737,7 @@ async function cameraOn() {
     }
     if (gen !== camGen || stream) { s.getTracks().forEach((t) => t.stop()); return !!stream; }
     stream = s;
+    if ($("err-text").textContent === CAMERA_STOPPED_TEXT) showError("");   // the camera is back: only that error goes
     // Ended by the browser, not by cameraOff (stop() fires no "ended"). During a recording the recorder stops on its
     // own and finishRec keeps what was recorded.
     s.getTracks().forEach((t) => t.addEventListener("ended", () => { if (stream === s && !isRecording()) cameraStopped(); }));
@@ -1271,7 +1276,7 @@ function onResult(r, sentSid = "", f = file) {
   openResult(r, null, from);
 }
 
-// Home's hero: start, or look at a sample first.
+// Home's hero: start, or look at a sample first (loadSample, below).
 $("hero-start").addEventListener("click", () => {
   const smooth = { behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" };
   // A question already waiting, or a round in progress: go there instead of starting over.
@@ -1282,7 +1287,6 @@ $("hero-start").addEventListener("click", () => {
   $("opt-jd").scrollIntoView(smooth);
   $("jd").focus({ preventScroll: true });
 });
-$("hero-sample").addEventListener("click", () => $("sample").click());
 
 // Light / dark. index.html sets the theme before first paint; this keeps the toggle and the system
 // setting in step. A saved choice wins over the system setting.
@@ -1304,17 +1308,22 @@ if (darkQuery && darkQuery.addEventListener) {
 }
 
 // The sample (both "See a sample result" buttons wait while it loads; it can wait behind the start-up GET /me). It
-// opens only if Home is still on screen and nothing has started meanwhile (stillOn).
-$("sample").addEventListener("click", async () => {
+// opens only if Home is still on screen and nothing has started meanwhile (stillOn). A failure is said on Home, under
+// the button pressed (`errId`), until the next press: never in the answer kit's #err, which is on the Record page.
+async function loadSample(errId) {
   if ($("sample").disabled) return;
   const from = current, busy = (on) => { $("sample").disabled = on; $("hero-sample").disabled = on; };
+  $("sample-err").hidden = true; $("hero-sample-err").hidden = true;
   busy(true);
   try {
     const r = await request("/sample");
     if (stillOn(from)) { resultGoal = null; resultExercise = null; openResult(r, null); }
-  } catch (e) { if (stillOn(from)) showError("Couldn't load the sample result: " + e.message); }
-  finally { busy(false); }
-});
+  } catch (e) {
+    if (stillOn(from)) { $(errId).textContent = "Couldn't load the sample result: " + e.message; $(errId).hidden = false; }
+  } finally { busy(false); }
+}
+$("sample").addEventListener("click", () => loadSample("sample-err"));
+$("hero-sample").addEventListener("click", () => loadSample("hero-sample-err"));
 
 /* ================= eye-contact calibration (docs/gaze_training_data.md) ================= */
 const CONSENT_VERSION = "2026-11-v1", APP_VERSION = "0.6.0";
@@ -1460,7 +1469,10 @@ function openResult(r, saved, from = "practice") {
 
 function renderResults(r) {
   const v = r.visual || null, a = r.audio || null, mm = (a && a.metrics) || {};
-  const missing = (r.unavailable || []).map((u) => u.service);
+  // A saved grade without its full result (api-service saved_grade_result: `storage` in `unavailable`, no speech or
+  // face data): one notice says so (historyNote), and the cards don't say "unavailable, try again later".
+  const earlier = (r.unavailable || []).some((u) => u.service === "storage") || (r.history || {}).reason === "graded_earlier";
+  const missing = (r.unavailable || []).map((u) => u.service).filter((s) => s !== "storage");
   const m = measures(r);
   $("re-sid").textContent = "session " + r.session_id;
   $("re-date").hidden = !r._created_at; $("re-date").textContent = when(r._created_at);
@@ -1501,7 +1513,8 @@ function renderResults(r) {
   const noAudio = !a;
   $("re-speech").hidden = noAudio;
   $("re-speech-na").hidden = !noAudio;
-  $("re-speech-na").textContent = "Speech feedback unavailable for this answer.";
+  $("re-speech-na").textContent = earlier ? "Speech feedback wasn't kept for this answer: it was graded earlier, and only its grade was saved."
+    : "Speech feedback unavailable for this answer.";
   if (!noAudio) {
     $("t-dur").textContent = fmt(m.duration_s, 0);
     $("t-wpm").textContent = fmt(mm.speaking_rate_wpm, 0);
@@ -1522,7 +1535,9 @@ function renderResults(r) {
   const visible = W.filter((w) => w.face_visible);
   const na = $("re-face-na");
   na.replaceChildren();
-  if (!v) {
+  if (!v && earlier) {
+    na.append(el("strong", "", "Eye-contact feedback wasn't kept for this answer"), el("span", "small", "It was graded earlier, and only its grade was saved."));
+  } else if (!v) {
     na.append(el("strong", "", "Eye-contact feedback unavailable for this answer"), el("span", "small", "Face analysis didn't run for this video. Try again later for eye-contact feedback."));
   } else if (!visible.length) {
     na.append(el("strong", "", "We couldn't see your face"), el("span", "small", "So there's no eye-contact feedback for this answer. Face the camera with light in front of you (not behind), and keep your whole face in the frame."));

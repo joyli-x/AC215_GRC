@@ -25,6 +25,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 - **Home**: a hero at the top: "Start practicing" scrolls to what's next (an unfinished question, the active round,
   or the job card, opened with the JD field focused) and "See a sample result" opens a sample Results page (both
   sample buttons wait while it loads; a reply that comes after the user moved on or started an answer is dropped).
+  If the sample can't be loaded, Home says so under the button pressed until the next press (never in the Record
+  page's error box).
   Below it, three ways to start, each a card that opens in place: match a question to a job, type a question,
   or skip (no question). All three lead to Record.
 - **Practice rounds** (docs/LLM_RAG_MS4.md): "Start a practice round" sends the JD + résumé to `POST /practice-rounds`
@@ -47,8 +49,11 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   says rounds need cookies, and the résumé and JD go only to the untracked `POST /questions`, which keeps nothing).
   If a round answer comes back 401/404 and `GET /practice-rounds/{id}` confirms the round is
   gone, the page drops the round and returns Home, keeping the recording; "Get my follow-up question" answered
-  401/404 drops it too and says the round is gone (another tab may have deleted the memory), if Home is still on screen
-  with nothing recording, counting down or analyzing; otherwise the next click finds out again. Dropping a round (that, or "Delete practice
+  401/404 by api-service itself drops it too and says the round is gone (another tab may have deleted the memory), if Home is still on screen
+  with nothing recording, counting down or analyzing; otherwise the next click finds out again. The question service's
+  404 (passed on with `detail.rag`: the round's question left the question bank) keeps the round and says its
+  questions changed, so start a new round for a follow-up (`followupRoundGone`). A follow-up that arrives after the
+  user opened another result (the sample, a past answer) changes Results' round box only for that round's answers. Dropping a round (that, or "Delete practice
   memory") also drops a question picked from it: the Record page then shows "No question", as Skip does, and the
   next answer is sent without one. `GET /companies` fills the company list.
 - **Record**: the chosen question, then record in the browser (MediaRecorder, webcam + mic, capped at
@@ -93,7 +98,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
   recording runs is refused. If the camera stops on its own (unplugged, or its permission taken back: its tracks
   end), the page turns it off, ends think time, gives back Start recording and Analyze and says "The camera stopped.
-  Turn it on again."; the same if the recorder can't start. The camera turns off when the analysis starts, and Results' "Review your video" plays
+  Turn it on again."; the same if the recorder can't start. That message (only that one) goes when the camera is on again. The camera turns off when the analysis starts, and Results' "Review your video" plays
   the file that was analyzed. "Hide video" covers the live
   preview while the camera keeps recording (remembered in localStorage `grc_hide_video`). If the upload fails, the
   recording is kept and a "Try the upload again" button appears. Recording needs https or localhost; on plain
@@ -140,7 +145,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   service failed (named in the result's `unavailable`) it says that feedback was unavailable and to try again
   later, instead of blaming the microphone or the framing (`noExercisesText`). When content grading failed (`rag`)
   it never says "nothing to fix": only delivery was checked, try again later for content feedback. A saved grade
-  shown without its full result (`storage`) says the answer was graded earlier.
+  shown without its full result (`storage` in `unavailable`, `history.reason: "graded_earlier"`) says the answer was
+  graded earlier: one notice ("only its saved grade is shown", `historyNote`), and the Speech and Eye contact cards
+  say their feedback wasn't kept, never "unavailable, try again later".
   Starting an exercise opens the **Follow-up** page: the goal across the top, question and recorder on the left,
   tips and "last time" on the right. "Answer a different question" keeps the exercise and lets you write a
   question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's

@@ -34,9 +34,10 @@ printf '%s' "$WANDB_API_KEY" | gcloud secrets versions add wandb-api-key --data-
 ```
 
 The script is idempotent: re-run it after adding a teammate or a bucket. Re-running also repairs a run
-that stopped halfway: a `database-url` secret with no enabled version gets a new password (set on the
-`grc` user) and a version. The database password and the owner's access token never appear on a
-command line.
+that stopped halfway: a `database-url` secret with no enabled version gets a new password, stored in the
+secret first, and every run then sets the `grc` user's password to the one the secret holds. Only a
+secret that doesn't exist counts as missing; any other error reading it stops the script before anything
+changes. The database password and the owner's access token never appear on a command line.
 
 ## Deploy api-service and the frontend
 
