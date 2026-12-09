@@ -152,7 +152,7 @@ def test_every_answer_is_saved_to_this_browsers_history(client):
 def test_first_request_sets_one_httponly_identity_cookie(client):
     client = TestClient(main.app)                                  # a browser opening the page
     r = client.get("/me", headers={"X-GRC-Page": "1"})
-    assert r.status_code == 200 and client.get("/sessions").json() == {"sessions": []}
+    assert r.status_code == 200 and client.get("/sessions").json() == {"sessions": [], "total": 0}
     cookie = r.headers["set-cookie"]
     assert cookie.startswith(main.identity.COOKIE + "=") and "HttpOnly" in cookie and "SameSite=strict" in cookie
     assert "Secure" not in cookie                                  # plain http (docker compose)
@@ -173,7 +173,7 @@ def test_the_old_client_id_header_identifies_nobody(client):
     analyze(client, session_id="h1", client_id="legacy-id")
     assert [s["session_id"] for s in client.get("/sessions", headers={"X-Client-ID": "x"}).json()["sessions"]] == ["h1"]
     stranger = page_client()
-    assert stranger.get("/sessions", headers={"X-Client-ID": "legacy-id"}).json() == {"sessions": []}
+    assert stranger.get("/sessions", headers={"X-Client-ID": "legacy-id"}).json() == {"sessions": [], "total": 0}
 
 
 def test_session_detail_returns_full_result_and_retries(client):
@@ -547,3 +547,49 @@ def test_two_answers_of_one_browser_under_one_id_at_once_both_count(monkeypatch)
         IntegrityError("insert", {}, Exception("duplicate key value")))))
     with pytest.raises(IntegrityError):
         sessions_db.record(result("theirs"), "me")
+
+
+def test_history_lists_every_answer_a_page_at_a_time(client):
+    """Progress counts every answer: the list says how many there are and reaches the oldest."""
+    from sqlalchemy import select
+    analyze(client, session_id="first")
+    with sessions_db.engine().connect() as conn:
+        user = conn.execute(select(sessions_db.practice_sessions.c.user_hash)).scalar_one()
+    for i in range(204):
+        sessions_db.record(result(f"s{i:03}"), user)
+    page1 = client.get("/sessions").json()
+    page2 = client.get("/sessions", params={"offset": 200}).json()
+    assert page1["total"] == page2["total"] == 205
+    assert len(page1["sessions"]) == 200 and len(page2["sessions"]) == 5
+    assert len({s["session_id"] for s in page1["sessions"] + page2["sessions"]}) == 205
+    assert client.get("/sessions", params={"offset": -1}).status_code == 422
+
+
+def test_a_storage_error_while_cleaning_up_keeps_the_finished_answer(client, monkeypatch):
+    """No history row: the folder this answer made (or the typed id it claimed) is given back, best effort.
+    Storage failing then must not turn minutes of finished analysis into a 500."""
+    down, real = [], main.store_files
+
+    def broken(*a, **k):
+        down.append(1)                                              # from here storage fails too
+        raise OperationalError("insert", {}, Exception("connection refused"))
+    monkeypatch.setattr(sessions_db, "record", broken)
+
+    def no_listing(session_id):
+        if down:
+            raise RuntimeError("storage down")
+        return real(session_id)
+    monkeypatch.setattr(main, "store_files", no_listing)
+    for form in ({"session_id": "demo"}, {}):                         # a typed id it claimed; a generated one
+        down.clear()
+        r = analyze(client, **form)
+        assert down and r.status_code == 200 and r.json()["history"]["saved"] is False
+
+
+def test_a_storage_error_checking_a_typed_ids_owner_keeps_the_finished_answer(client, monkeypatch):
+    def down(*a, **k):
+        raise RuntimeError("storage down")
+    monkeypatch.setattr(main, "still_ours", down)
+    r = analyze(client, session_id="demo2")
+    assert r.status_code == 200 and r.json()["history"] == {"saved": False, "reason": "history_unavailable"}
+    assert client.get("/sessions").json()["total"] == 0

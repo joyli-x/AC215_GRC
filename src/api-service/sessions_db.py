@@ -33,9 +33,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Query, Request
 from sqlalchemy import (JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
-                        create_engine, delete, insert, select, tuple_)
+                        create_engine, delete, func, insert, select, tuple_)
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
 metadata = MetaData()
@@ -222,12 +222,23 @@ def _record(result: dict, user: str, parent_session_id: str | None) -> dict:
     return {k: v for k, v in row.items() if k != "user_hash"}
 
 
-def list_for(user: str, limit: int | None = 200) -> list[dict]:
+PAGE_SIZE = 200
+
+
+def list_for(user: str, limit: int | None = PAGE_SIZE, offset: int = 0) -> list[dict]:
     with engine().connect() as conn:
         query = (select(practice_sessions).where(practice_sessions.c.user_hash == user)
-                 .order_by(practice_sessions.c.created_at.desc()))
+                 .order_by(practice_sessions.c.created_at.desc(), practice_sessions.c.session_id.desc()))
+        if offset:
+            query = query.offset(offset)
         rows = conn.execute(query.limit(limit) if limit else query)
         return [_row(r) for r in rows]
+
+
+def count_for(user: str) -> int:
+    with engine().connect() as conn:
+        return conn.execute(select(func.count()).select_from(practice_sessions)
+                            .where(practice_sessions.c.user_hash == user)).scalar_one()
 
 
 def get(session_id: str, user: str) -> dict | None:
@@ -323,11 +334,12 @@ def install(app, gateway):
         return HTTPException(503, "Session history is unavailable right now.")
 
     @app.get("/sessions")
-    def sessions_list(request: Request):
-        """This browser's saved answers, newest first."""
+    def sessions_list(request: Request, offset: int = Query(0, ge=0)):
+        """This browser's saved answers, newest first: PAGE_SIZE of them from `offset`, and how many there are
+        in all (Progress counts every answer, so the page can say so and ask for the older ones)."""
         user = user_of(request)
         try:
-            return {"sessions": list_for(user)}
+            return {"sessions": list_for(user, offset=offset), "total": count_for(user)}
         except SQLAlchemyError as exc:
             raise unavailable(exc) from exc
 

@@ -64,7 +64,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   (opened while the Delete was out) goes back to Home, which says the round is gone; while it is out, Start
   recording on a round question waits, and Delete itself is refused during think time or a recording. "Start a new
   round", and a new round, drop a question picked from the old one too (no continue strip, no "question i of N"),
-  unless it is being recorded or analyzed: that answer still counts for the old round, which the server keeps.
+  unless an answer to it is under way (think time, a recording, a take or chosen video waiting for Analyze, or its
+  analysis): that answer still counts for the old round, which the server keeps, and its result clears the pick, so
+  the next answer starts the new round.
   `GET /companies` fills the company list.
 - **Record**: the chosen question, then record in the browser (MediaRecorder, webcam + mic, capped at
   1.2 Mbit/s video + 96 kbit/s audio, stops at 3 min, so an answer stays under 30 MB) or upload a file. Sending
@@ -79,7 +81,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   would refuse the whole video the same way, only after receiving all of it.
   `POST /uploads` answers 403 when the request had no cookie (it couldn't be found again): the page asks `GET /me`
   and asks for the ticket once more; still refused, a file of 30 MiB or less goes as multipart and a larger one
-  says the server couldn't set up this browser (reload), without "Try the upload again".
+  says the server couldn't set up this browser (reload), without "Try the upload again". When that `GET /me`
+  answered (so the cookie isn't being kept), an answer that needs the cookie (a typed Session ID, a round answer)
+  isn't sent as multipart either, since `/analyze` would refuse it only after the whole upload: it gets the same
+  reload message, without a retry.
   If `/analyze` answers 422 "upload wasn't found" and the file is 30 MiB or less, it is sent once more as
   multipart (`uploadLost`); a larger one gets "Try the upload again" (`analysisFailure`) once, after a `GET /me`
   in case the cookie changed; lost again, a final message says sending it again won't help (reload, or send 30 MB
@@ -186,7 +191,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `recommended_follow_up`). It is still a retry; its result checks the goal against the new answer and shows a
   first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`). Neither way changes the question of a
   recording in progress or during think time (the countdown shows the question; it says to cancel it first), and a suggestion that arrives after the user left this retry, or started recording, think
-  time or an analysis, is dropped.
+  time or an analysis, is dropped. One that arrives after a take was recorded or a video chosen since the press
+  doesn't change that take's question either (it is sent with the question it was recorded under): it is kept, and
+  the next press uses it without asking again.
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking
@@ -216,7 +223,11 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   false` (its full result couldn't be stored), it says only the scores will be in the history and to download the JSON.
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
   (past answers; Open → `GET /sessions/{id}`, shown only if Progress is still on screen and no answer was started
-  meanwhile). Empty and "history unavailable" states.
+  meanwhile). `GET /sessions` lists at most 200 answers, newest first, and its `total` counts all of this browser's:
+  the header says the total ("205 saved answers in this browser."), and while fewer are listed a "Show older
+  answers" button adds the next ones (`GET /sessions?offset=<rows listed>`), skipping any already listed (an answer
+  saved meanwhile moves the rows down one). Without `total` (an older api-service) the header counts the rows listed
+  and there is no button. Empty and "history unavailable" states.
 - **Drills** (nav): single-skill drills in three tracks (STAR structure, Delivery, Presence). Each has a weak vs
   strong example, a prompt (↻ for another), and one goal on a measure the pipeline already returns (a rubric
   dimension, fillers, length, pace, eye contact). Prompts come from the question bank: "Get questions for your
@@ -261,7 +272,8 @@ doing anything). An `/analyze` refused that way, or answered with `history.reaso
 `GET /me`, but is never sent again by itself: a refused one, once that `GET /me` has answered, says the server
 couldn't set up this browser for this answer, with "Try the upload again" (`IDENTITY_RETRY_TEXT`), which keeps the
 recording; once per video: refused again after a `GET /me` that answered (the cookie isn't being kept), it says to
-reload, without the retry. Any other no-cookie refusal shown with cookies on (or that one when the `GET /me` failed too) says the
+reload, without the retry, and so does one whose `POST /uploads` was already refused again after an answered `GET /me`
+(`stuck` in `runAnalysis`). Any other no-cookie refusal shown with cookies on (or that one when the `GET /me` failed too) says the
 server couldn't set up this browser and to reload (`identityText`), not that cookies are off.
 api-service keeps nothing for a request without its cookie: `/analyze` still answers, with `history: {saved: false, reason: "no_cookie"}` (Results says so), and practice rounds,
 `PUT /learner/memory`, `POST /uploads`, consent and calibration answer 403 with a message the page shows. With cookies off

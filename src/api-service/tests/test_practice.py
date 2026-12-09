@@ -147,7 +147,7 @@ def test_one_identity_for_practice_memory_and_history(setup):
     assert client.get("/learner/memory").json()["coaching_memory"]["attempt_count"] == 1
     assert client.delete("/learner/memory").status_code == 200
     assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == [body["session_id"]]
-    assert page_client().get("/sessions").json() == {"sessions": []}
+    assert page_client().get("/sessions").json() == {"sessions": [], "total": 0}
 
 
 def test_graded_answer_without_a_stored_result_is_not_a_dead_end(setup):

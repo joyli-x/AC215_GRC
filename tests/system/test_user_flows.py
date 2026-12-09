@@ -343,7 +343,7 @@ def test_an_answer_stays_in_this_browsers_history_and_no_other(app: Page, clip: 
         other.click("nav button[data-view=progress]")
         expect(other.locator("#pg-empty")).to_be_visible()
         expect(other.locator("#pg-history")).to_be_hidden()
-        assert other.request.get(FRONTEND_URL + "/api/sessions").json() == {"sessions": []}
+        assert other.request.get(FRONTEND_URL + "/api/sessions").json() == {"sessions": [], "total": 0}
         assert other.request.get(FRONTEND_URL + f"/api/sessions/{sid}").status == 404
     finally:
         other_context.close()

@@ -117,10 +117,11 @@ async function call(path, opts = {}) {
   const r = await fetchApi(path, opts);
   // Refused for want of the cookie although cookies are on: GET /me, then the same request once more. Safe: api-service
   // refuses these before doing anything (rounds, POST /uploads, consent, calibration). /analyze doesn't come here.
+  // `afterMe`: sent again after a GET /me that answered (refused again, the cookie isn't being kept).
   if (cookiesOff() || !noIdentity(r.status, r.body)) return r;
   const fixed = await untilAborted(identify(), opts.signal);
   if (aborted()) return { status: 0, body: null };
-  return fixed ? fetchApi(path, opts) : r;
+  return fixed ? { ...(await fetchApi(path, opts)), afterMe: true } : r;
 }
 // The same, throwing an Error with the server's message (and .status, .body) unless it's a 2xx.
 async function request(path, opts = {}) {
@@ -501,10 +502,12 @@ $("re-round-next").addEventListener("click", () => {
   if (round && !round.followup) $("round-panel").scrollIntoView({ block: "start" });
 });
 // A new round, or none ("Start a new round"): a question picked from the old one goes with it (no continue strip, no
-// "question i of N"). Not during a take or an analysis of it: that answer still counts for the old round, which the
-// server keeps.
+// "question i of N"). Not while an answer to it is under way (think time, a recording, a take or video waiting for
+// Analyze, its analysis): that answer still counts for the old round, which the server keeps. Its result clears the
+// pick (onResult), so the next answer starts the new round.
 function newRound(r) {
-  if (!isRecording() && !prep && !job && dropRoundPick(r && r.practice_id)) drawChosen();
+  const answering = isRecording() || prep || job || (file && question === picked);
+  if (!answering && dropRoundPick(r && r.practice_id)) drawChosen();
   setRound(r);
   showContinue();
 }
@@ -685,7 +688,7 @@ $("retry-own-go").addEventListener("click", () => {
   useRetryQuestion({ question_id: "", question_text: text }, "Your question");
 });
 $("retry-regen").addEventListener("click", async () => {
-  const mine = retry;
+  const mine = retry, take = file;
   if (!mine || isRecording()) return;
   if (prep) { $("retry-alt-status").textContent = COUNTDOWN_BUSY_TEXT; return; }
   const status = $("retry-alt-status"), btn = $("retry-regen");
@@ -700,16 +703,23 @@ $("retry-regen").addEventListener("click", async () => {
   btn.disabled = true;
   try {
     if (jd && cv) {                      // the role from Home: ask the bank again, skip what we've shown
-      status.textContent = "Finding a question… about a minute";
-      let q = null;
-      try {
-        const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
-            company_specific: $("company-mode").checked, company: $("company").value }) });
-        q = (j.questions || []).find((x) => x.question_text && !seen.has(x.question_text));
-      } catch { /* fall through to the follow-up */ }
-      // That can take a minute: give up unless this retry is still open and nothing records, counts down or analyzes.
-      if (retry !== mine || isRecording() || prep || job) return;
+      // one that came too late on the press before (below) goes first, without asking again
+      let q = mine.kept && !seen.has(mine.kept.question_text) ? mine.kept : null;
+      mine.kept = null;
+      if (!q) {
+        status.textContent = "Finding a question… about a minute";
+        try {
+          const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
+              company_specific: $("company-mode").checked, company: $("company").value }) });
+          q = (j.questions || []).find((x) => x.question_text && !seen.has(x.question_text));
+        } catch { /* fall through to the follow-up */ }
+        // That can take a minute: give up unless this retry is still open, nothing records, counts down or analyzes,
+        // and no take was recorded or chosen since the click (it keeps the question it was recorded under). The
+        // question is kept for the next press.
+        if (retry !== mine) return;
+        if (isRecording() || prep || job || file !== take) { mine.kept = q; return; }
+      }
       if (q) { mine.suggested = [...seen, q.question_text]; return useRetryQuestion(q, "A new question for your role"); }
     }
     const g = mine.result ? graded(mine.result) : null;
@@ -1177,22 +1187,27 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
 // its upload_id. Without a direct upload (404: local compose) or when it fails, a small enough file goes to
 // /analyze itself (logic.js uploadStep). With cookies off, /analyze can't find a direct upload (each call is a new
 // browser to the server), so a small file skips POST /uploads and a big one is refused (stage "cookies"). With cookies
-// on, a POST /uploads refused for want of the cookie (403) is asked once more after a GET /me (call()). An upload
-// /analyze can't find is sent once more as multipart when it fits (else "Try the upload again" sends it anew, once:
-// analysisFailed). Resolves {status, body, stage, direct, sent}; stage says which call answered. Cancel (me.ctl) also ends
-// the waits for GET /me at once: the start-up one here, and the one call() asks after a refused POST /uploads.
+// on, a POST /uploads refused for want of the cookie (403) is asked once more after a GET /me (call()). Refused again
+// after a GET /me that answered, the cookie isn't being kept: an answer that needs it (a typed Session ID, a round)
+// stops there, as /analyze would refuse it only after the whole upload, and `stuck` tells analysisFailed not to offer
+// "Try again" for this video. An upload /analyze can't find is sent once more as multipart when it fits (else "Try the
+// upload again" sends it anew, once: analysisFailed). Resolves {status, body, stage, direct, sent, stuck}; stage says
+// which call answered. Cancel (me.ctl) also ends the waits for GET /me at once: the start-up one here, and the one
+// call() asks after a refused POST /uploads.
 async function runAnalysis(me, f, fields, ui) {
   const route = uploadRoute(f.size, navigator.cookieEnabled);
   if (route === "needs_cookies") return { status: 0, body: null, stage: "cookies" };
   await untilAborted(meReady, me.ctl.signal);          // as call() does: the XHRs below don't go through it
   if (me.cancelled) return {};
-  let step = "multipart", stage = "ticket", uploadId = "";
+  let step = "multipart", stage = "ticket", uploadId = "", stuck = false;
   if (route === "ticket") {
     const ticket = await call("/uploads", { method: "POST", headers: { "content-type": "application/json" }, signal: me.ctl.signal,
       body: JSON.stringify({ filename: f.name, content_type: videoType(f.name, f.type), size: f.size }) });
     if (me.cancelled) return {};
     step = uploadStep("ticket", ticket.status, f.size, ticket.body);
-    if (step === "fail" || step === "retry") return { ...ticket, stage };   // the server's answer, if it gave one
+    stuck = !!ticket.afterMe && noIdentity(ticket.status, ticket.body);
+    const needsCookie = fields.some(([k]) => k === "session_id" || k === "practice_id");
+    if (step === "fail" || step === "retry" || (stuck && needsCookie)) return { ...ticket, stage };   // the server's answer, if it gave one
     if (step === "direct") {
       const t = ticket.body;
       stage = "put";
@@ -1215,7 +1230,7 @@ async function runAnalysis(me, f, fields, ui) {
     uploadId = ""; ui.restart();
     r = await post("");
   }
-  return { ...r, stage: "analyze", direct: !!uploadId };
+  return { ...r, stage: "analyze", direct: !!uploadId, stuck };
 }
 
 let checkingLength = false;
@@ -1313,8 +1328,9 @@ async function analysisFailed(me, out, q, sid, f, asked = null) {
   // ("Try again", keeping the recording); reloading is the advice only when it failed too. Cancel doesn't wait for
   // it, and offers the retry (which waits for it: runAnalysis waits for meReady). Once per video: refused again after
   // a GET /me that answered, the cookie isn't sticking (an answered /me doesn't say one was kept), so reload instead.
+  // The same when POST /uploads already showed that for this video (out.stuck, runAnalysis).
   const answered = asked ? (await untilAborted(asked, me.ctl.signal)) !== false : false;
-  const identified = answered && identityFile !== f;
+  const identified = answered && identityFile !== f && !out.stuck;
   identityFile = answered ? f : null;
   // "try again" sends a fresh attempt_id; not for an upload analyzed before, which is no attempt_id clash
   if (stage === "analyze" && practiceId && status === 409 && !uploadAlreadyAnalyzed(status, body)) attemptFor = null;
@@ -2395,6 +2411,7 @@ const METRICS = {
   gaze_on_camera: { label: "Eye contact", f: pct, max: 1 },
 };
 let progressSeq = 0;
+const historyError = (e) => (e.status === 503 ? "Your history is unavailable right now. Your answers still get feedback; try this page again later." : e.message);
 async function loadProgress() {
   const seq = ++progressSeq;
   $("pg-loading").hidden = false; $("pg-err").hidden = true; $("pg-empty").hidden = true;
@@ -2405,18 +2422,40 @@ async function loadProgress() {
   } catch (e) {
     if (seq !== progressSeq) return;
     $("pg-loading").hidden = true;
-    $("pg-err").textContent = e.status === 503 ? "Your history is unavailable right now. Your answers still get feedback; try this page again later." : e.message;
+    $("pg-err").textContent = historyError(e);
     $("pg-err").hidden = false;
     return;
   }
   if (seq !== progressSeq) return;
   $("pg-loading").hidden = true;
   const rows = list.sessions || [];
-  $("pg-sub").textContent = rows.length ? rows.length + " saved answer" + (rows.length === 1 ? "" : "s") + " in this browser." : "How your answers change across sessions in this browser.";
-  if (!rows.length) { $("pg-empty").hidden = false; return; }
+  $("hist-rows").replaceChildren(); listed = new Set();
+  if (!rows.length) { $("pg-sub").textContent = "How your answers change across sessions in this browser."; $("pg-empty").hidden = false; return; }
   Object.entries(METRICS).forEach(([k, def]) => $("pg-metrics").append(metricCard(def, (prog.metrics || {})[k])));
-  renderHistory(rows);
+  addHistory(rows, list.total);
+  $("pg-history").hidden = false;
 }
+// GET /sessions gives at most 200 answers, newest first, from `offset`, and `total` counts them all: the header says the
+// total, and "Show older answers" lists the next ones. An answer saved meanwhile moves every row down one, so one
+// already listed comes again and is skipped. Without `total` (an older api-service) it counts the rows, with no button.
+let listed = new Set();          // the session_ids in the table
+function addHistory(rows, total) {
+  const fresh = rows.filter((s) => !listed.has(s.session_id));
+  fresh.forEach((s) => { listed.add(s.session_id); $("hist-rows").append(historyRow(s)); });
+  const known = Number.isInteger(total) && total >= 0, n = known ? Math.max(total, listed.size) : listed.size;
+  $("pg-sub").textContent = n + " saved answer" + (n === 1 ? "" : "s") + " in this browser.";
+  $("pg-more").hidden = !(known && listed.size < total && fresh.length);   // nothing new came: nothing older is left
+}
+$("pg-more").addEventListener("click", async () => {
+  const seq = progressSeq, btn = $("pg-more");
+  btn.disabled = true; btn.textContent = "Loading…"; $("pg-err").hidden = true;
+  try {
+    const list = await request("/sessions?offset=" + listed.size);
+    if (seq === progressSeq) addHistory(list.sessions || [], list.total);   // not after Progress was loaded again
+  } catch (e) {
+    if (seq === progressSeq) { $("pg-err").textContent = historyError(e); $("pg-err").hidden = false; }
+  } finally { btn.disabled = false; btn.textContent = "Show older answers"; }
+});
 
 function metricCard(def, m) {
   const skill = skillOf(Object.keys(METRICS).find((k) => METRICS[k] === def));
@@ -2469,25 +2508,22 @@ function sparkline(values, def) {
   return svg;
 }
 
-function renderHistory(rows) {
-  const tb = $("hist-rows"); tb.replaceChildren();
-  rows.forEach((s) => {
-    const tr = el("tr", s.parent_session_id ? "retry" : "");
-    const qcell = el("td", "text");
-    const qt = s.question_text || (s.question_id ? s.question_id : "No question");
-    qcell.textContent = qt.length > 80 ? qt.slice(0, 77) + "…" : qt;
-    qcell.title = qt;
-    if (s.parent_session_id) qcell.prepend(el("span", "tag", "retry"), document.createTextNode(" "));
-    const cell = (v, f) => el("td", num(v) === null ? "na" : "", num(v) === null ? "—" : f(v));
-    tr.append(el("td", "", when(s.created_at)), qcell, cell(s.score_mean, (x) => fmt(x, 1)), cell(s.speaking_rate_wpm, (x) => fmt(x, 0)),
-      cell(s.fillers_per_min, (x) => fmt(x, 1)), cell(s.gaze_on_camera, pct));
-    const open = el("button", "btn small-btn", "Open"); open.type = "button";
-    open.setAttribute("aria-label", "Open answer from " + when(s.created_at));
-    open.addEventListener("click", () => reopen(s.session_id, open));
-    const td = el("td"); td.append(open); tr.append(td);
-    tb.append(tr);
-  });
-  $("pg-history").hidden = false;
+// One row of Past answers.
+function historyRow(s) {
+  const tr = el("tr", s.parent_session_id ? "retry" : "");
+  const qcell = el("td", "text");
+  const qt = s.question_text || (s.question_id ? s.question_id : "No question");
+  qcell.textContent = qt.length > 80 ? qt.slice(0, 77) + "…" : qt;
+  qcell.title = qt;
+  if (s.parent_session_id) qcell.prepend(el("span", "tag", "retry"), document.createTextNode(" "));
+  const cell = (v, f) => el("td", num(v) === null ? "na" : "", num(v) === null ? "—" : f(v));
+  tr.append(el("td", "", when(s.created_at)), qcell, cell(s.score_mean, (x) => fmt(x, 1)), cell(s.speaking_rate_wpm, (x) => fmt(x, 0)),
+    cell(s.fillers_per_min, (x) => fmt(x, 1)), cell(s.gaze_on_camera, pct));
+  const open = el("button", "btn small-btn", "Open"); open.type = "button";
+  open.setAttribute("aria-label", "Open answer from " + when(s.created_at));
+  open.addEventListener("click", () => reopen(s.session_id, open));
+  const td = el("td"); td.append(open); tr.append(td);
+  return tr;
 }
 
 // Opens only if Progress is still on screen and nothing has started meanwhile (stillOn).

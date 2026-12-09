@@ -657,7 +657,7 @@ def test_take_staged_upload_moves_the_callers_own_upload(monkeypatch):
         def __init__(self, store, name):
             self.store, self.name = store, name
             self.size, self.md5_hash = (len(store[name]), "abc==") if name in store else (None, None)
-            self.generation, self.content_encoding = 7, None
+            self.generation, self.content_encoding, self.time_created = 7, None, None
 
         def reload(self):
             if self.name not in self.store:
@@ -1237,7 +1237,7 @@ def test_a_staged_copy_that_fails_late_leaves_no_video_behind(monkeypatch):
     class Blob:
         def __init__(self, store, name):
             self.store, self.name, self.size, self.md5_hash, self.generation = store, name, 5, "abc==", 7
-            self.content_encoding = None
+            self.content_encoding = self.time_created = None
 
         def reload(self):
             pass
@@ -1328,7 +1328,7 @@ def test_a_staged_upload_sent_compressed_is_refused(monkeypatch):
     deleted = []
 
     class Blob:
-        size, md5_hash, generation, content_encoding = 300_000, "abc==", 7, "gzip"
+        size, md5_hash, generation, content_encoding, time_created = 300_000, "abc==", 7, "gzip", None
 
         def reload(self):
             pass
@@ -1348,3 +1348,37 @@ def test_a_typed_id_whose_video_is_too_long_is_free_again(calls, monkeypatch, tm
     monkeypatch.setattr(main, "post_json", too_long_everywhere)
     assert upload(session_id="long1").status_code == 422
     assert not (tmp_path / "long1" / "owner.json").exists()
+
+
+def test_a_staged_upload_old_enough_to_outlive_its_marker_is_refused(monkeypatch):
+    """The uploads/ lifecycle drops the .taken marker after a day; the signed URL could have put the same upload
+    back meanwhile. An upload that old is refused, so one ticket is analyzed once."""
+    from datetime import datetime, timedelta, timezone
+    deleted = []
+
+    class Blob:
+        size, md5_hash, generation, content_encoding = 5, "abc==", 7, None
+        time_created = datetime.now(timezone.utc) - timedelta(hours=7)
+
+        def reload(self):
+            pass
+
+        def delete(self, if_generation_match=None):
+            deleted.append(1)
+    monkeypatch.setattr(main, "_bucket", lambda: types.SimpleNamespace(blob=lambda name: Blob()))
+    monkeypatch.setattr(main, "upload_taken", lambda u, i: False)
+    monkeypatch.setattr(main, "bucket_create", lambda name, data: pytest.fail("no marker for a stale upload"))
+    for step in (lambda: main.staged_upload("u1", "f.webm"), lambda: main.take_staged_upload("u1", "f.webm", "s1")):
+        with pytest.raises(main.HTTPException) as e:
+            step()
+        assert e.value.status_code == 422 and "expired" in e.value.detail
+    assert len(deleted) == 2
+    Blob.time_created = datetime.now(timezone.utc) - timedelta(minutes=2)     # a real upload, just PUT
+    assert isinstance(main.staged_upload("u1", "f.webm"), Blob)
+
+
+def test_an_answer_refused_for_no_cookie_uses_no_rate_limit(calls):
+    """A browser whose cookie isn't kept shares one budget with every other: a refusal mustn't spend it."""
+    r = TestClient(main.app).post("/analyze", files={"video": ("clip.webm", b"fake video")},
+                                  data={"session_id": "typed1"}, headers={"X-GRC-Page": "1"})
+    assert r.status_code == 403 and not main._hits

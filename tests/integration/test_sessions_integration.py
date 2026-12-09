@@ -42,14 +42,14 @@ def test_answers_are_saved_and_retries_chain(browser):
     assert set(progress["metrics"]) >= {"score_mean", "fillers_per_min", "gaze_on_camera"}
 
     # another browser sees none of it, and cannot take the session id over
-    assert other.get("/sessions").json() == {"sessions": []}
+    assert other.get("/sessions").json() == {"sessions": [], "total": 0}
     assert other.get(f"/sessions/{first['session_id']}").status_code == 404
     taken = other.post("/analyze", files=CLIP, data={"session_id": first["session_id"], "question_text": "x"})
     assert taken.status_code == 409, taken.text
     # a header naming someone else identifies nobody
-    assert other.get("/sessions", headers={"X-Client-ID": "anything"}).json() == {"sessions": []}
+    assert other.get("/sessions", headers={"X-Client-ID": "anything"}).json() == {"sessions": [], "total": 0}
 
     assert me.delete("/sessions").json() == {"deleted": 2}
-    assert me.get("/sessions").json() == {"sessions": []}
+    assert me.get("/sessions").json() == {"sessions": [], "total": 0}
     assert me.get(f"/sessions/{first['session_id']}").status_code == 404
     assert me.delete("/sessions").json() == {"deleted": 0}

@@ -83,6 +83,7 @@ UPLOAD_ID = re.compile(r"[a-f0-9]{32}\.(mp4|mov|webm|mkv|avi)")
 UPLOAD_MAX_BYTES = 500 * 1024 * 1024
 UPLOAD_SIZE_RANGE = f"1,{UPLOAD_MAX_BYTES}"
 UPLOAD_TTL_S = 1800
+UPLOAD_MAX_AGE_S = 6 * 3600   # a staged upload older than this is refused (refuse_stale); markers live >= 1 day
 # Files a session folder keeps after "Delete my history": consented training data has its own withdrawal.
 TRAINING_FILES = {"consent.json", "gaze_task.json", "calibration_evaluate.parquet"}
 # Requests that cost model time (Gemini, Whisper, MediaPipe), per browser and per instance.
@@ -485,6 +486,7 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
         blob.reload()
     except NotFound:
         raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    refuse_stale(blob)
     if not blob.size:
         raise HTTPException(422, "That upload is empty. Upload the video again.")
     # The signed URL can't forbid an extra Content-Encoding header: a gzip object 500 MB in the bucket could
@@ -498,7 +500,7 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
     # Each upload_id is analyzed once. Its signed URL stays valid for UPLOAD_TTL_S and could put a video
     # there again, and /analyze doesn't charge a direct upload (POST /uploads did): without this one ticket
     # would buy any number of analyses. Whoever creates the marker first wins (the uploads/ lifecycle
-    # rule removes markers after a day, well after the URL expires).
+    # rule removes markers after a day; refuse_stale refuses any upload old enough to outlive its marker).
     if not bucket_create(staged_key(user, upload_id) + ".taken", uuid.uuid4().hex.encode()):
         raise HTTPException(409, ALREADY_ANALYZED)
     ext = "." + upload_id.rsplit(".", 1)[1]
@@ -548,7 +550,23 @@ def staged_upload(user: str, upload_id: str):
         blob.reload()
     except NotFound:
         raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    refuse_stale(blob)
     return blob
+
+
+def refuse_stale(blob):
+    """The .taken marker is the only thing that stops a second analysis, and the uploads/ lifecycle removes it
+    a day or so after it was made. The signed URL can PUT the same upload again for UPLOAD_TTL_S after the
+    ticket, so a copy put back then is at least ~a day old by the time its marker can be gone: refusing any
+    upload older than UPLOAD_MAX_AGE_S means one ticket is analyzed once. A real upload is analyzed minutes
+    after its PUT."""
+    made = blob.time_created
+    if made and datetime.now(timezone.utc) - made > timedelta(seconds=UPLOAD_MAX_AGE_S):
+        try:
+            blob.delete()
+        except Exception:
+            pass
+        raise HTTPException(422, "That upload has expired. Upload the video again.")
 
 
 def upload_taken(user: str, upload_id: str) -> bool:
@@ -995,13 +1013,14 @@ async def _analyze(
             raise HTTPException(422, f"Unsupported file type '{ext}'.")
     # A direct upload was charged at POST /uploads: charging it again here could refuse the answer
     # after the video was sent, and the retry would upload it all over again.
-    if not MOCK and video is not None:
-        rate_limit(request)
-    fresh = getattr(request.state, "browser_fresh", False)   # no cookie: nothing is kept (keep_answer)
     if practice_id:
         identity.require(request, "practice rounds")
     elif typed_id:
         identity.require(request, "an answer under a Session ID")
+    # After the identity checks, so a request they refuse doesn't use up the shared cookieless budget.
+    if not MOCK and video is not None:
+        rate_limit(request)
+    fresh = getattr(request.state, "browser_fresh", False)   # no cookie: nothing is kept (keep_answer)
     question = question_text.strip() or None
     staged = None
     if video is None:
@@ -1060,10 +1079,7 @@ async def _analyze(
         else:
             media, _, _ = await asyncio.to_thread(take_staged_upload, user, upload_id, session_id)
     except BaseException:                  # no video (expired upload, storage error): no folder either
-        if made_folder:
-            await asyncio.to_thread(delete_session_files, session_id)
-        elif claimed:                      # a typed id this request claimed: free again, unless another answer
-            await asyncio.to_thread(release_claim, session_id)   # of this browser is using the folder meanwhile
+        await asyncio.to_thread(give_back, session_id, made_folder, claimed)
         raise
     # From here the video is stored: whatever happens next (a failed call, a bug), it is deleted.
     try:
@@ -1085,10 +1101,7 @@ async def _analyze(
         await asyncio.to_thread(delete_media, media)
     if any(too_long(o) for o in outcomes):   # a length the page couldn't read: the services measured it
         log_stage(session_id, "total", total, "error", "video_too_long")
-        if made_folder:
-            await asyncio.to_thread(delete_session_files, session_id)
-        elif claimed:                      # a typed id this request claimed: free again (nothing was saved)
-            await asyncio.to_thread(release_claim, session_id)
+        await asyncio.to_thread(give_back, session_id, made_folder, claimed)   # nothing was saved
         raise HTTPException(422, TOO_LONG_TEXT)
     unavailable, found = [], {}
     for service, outcome in zip(("audio", "visual"), outcomes):
@@ -1102,10 +1115,8 @@ async def _analyze(
         detail = "; ".join(u["detail"] for u in unavailable)
         log_stage(session_id, "total", total, "error", detail)
         unreadable = all(isinstance(o, ServiceError) and o.status_code in (400, 415, 422) for o in outcomes)
-        if made_folder:                    # nothing was saved: don't leave an empty folder holding owner.json
-            await asyncio.to_thread(delete_session_files, session_id)
-        elif claimed:
-            await asyncio.to_thread(release_claim, session_id)
+        # Nothing was saved: don't leave an empty folder holding owner.json, or a typed id claimed.
+        await asyncio.to_thread(give_back, session_id, made_folder, claimed)
         raise HTTPException(422 if unreadable else 502, detail)
     audio, visual = found.get("audio"), found.get("visual")
 
@@ -1195,10 +1206,11 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
     sid = result["session_id"]
     if fresh:
         result["history"] = {"saved": False, "reason": "no_cookie"}
-    elif not made_folder and not await asyncio.to_thread(still_ours, sid, user):
+    elif not made_folder and (ours := await asyncio.to_thread(ours_or_unknown, sid, user)) is not True:
         # A typed id whose folder this browser's own "Delete my history" emptied while the answer ran, and
         # another browser then claimed: nothing of this answer goes into that folder or into history.
-        result["history"] = {"saved": False, "reason": "session_id_taken"}
+        # Storage that can't say (None): keep nothing either, but still return the finished analysis.
+        result["history"] = {"saved": False, "reason": "session_id_taken" if ours is False else "history_unavailable"}
         return
     else:
         stored = True
@@ -1212,19 +1224,38 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
             if not stored:
                 result["history"]["result_stored"] = False
             return
-    if made_folder:                       # made for this answer: owner.json, result.json, what visual wrote
-        await asyncio.to_thread(delete_session_files, sid)
-    else:                                 # a typed id's folder, kept without a row: no delete would reach these
+    if not made_folder:                   # a typed id's folder, kept without a row: no delete would reach these
         for name in ("result.json", "visual_shadow.json"):
             await asyncio.to_thread(store_delete_quietly, sid, name)
-        if claimed:                       # claimed by this answer: free again, as nothing of it is kept
-            await asyncio.to_thread(release_claim, sid)
+    # A folder made for this answer goes (owner.json, result.json, what visual wrote); a typed id it claimed is free.
+    await asyncio.to_thread(give_back, sid, made_folder, claimed)
 
 
 def release_claim(session_id: str):
     """Give back a typed id whose answer stored nothing (its own failed upload removes what it wrote)."""
     if store_files(session_id) in ([], ["owner.json"]):
         store_delete_quietly(session_id, "owner.json")
+
+
+def give_back(session_id: str, made_folder: bool, claimed: bool):
+    """An answer that keeps nothing: drop the folder it made, or free the typed id it claimed. Best effort:
+    a storage error here must not turn the answer's own reply (a 422, a 502, a finished analysis) into a 500."""
+    try:
+        if made_folder:
+            delete_session_files(session_id)
+        elif claimed:                      # free again, unless another answer of this browser uses the folder
+            release_claim(session_id)
+    except Exception as exc:
+        log_stage(session_id, "cleanup", time.monotonic(), "error", type(exc).__name__)
+
+
+def ours_or_unknown(session_id: str, user: str) -> bool | None:
+    """still_ours, or None when storage can't answer."""
+    try:
+        return still_ours(session_id, user)
+    except Exception as exc:
+        log_stage(session_id, "owner_check", time.monotonic(), "error", type(exc).__name__)
+        return None
 
 
 def still_ours(session_id: str, user: str) -> bool:

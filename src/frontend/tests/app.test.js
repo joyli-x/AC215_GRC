@@ -755,6 +755,40 @@ test("'Suggest a new question': a reply after leaving the follow-up page throws 
   } finally { env.cleanup(); }
 });
 
+test("'Suggest a new question': a reply after a take was recorded or chosen leaves its question alone, and is kept for the next press", async () => {
+  const replies = [deferred(), deferred()];
+  let n = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/questions") return replies[n++].promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await onRetryPage(env);
+    const first = env.$("retry-regen").click();
+    await settle();
+    await startRecording(env);                                      // answers "Tell me about a project."
+    await env.$("rec-stop").click();
+    await settle();
+    replies[0].resolve(NEW_QUESTION);                               // lands while the take waits for Analyze
+    await first;
+    assert.equal(env.$("retry-q").textContent, "Tell me about a project.");
+    await env.$("go").click();
+    await settle(10);
+    assert.equal(env.calls.filter((c) => c.path === "/analyze").at(-1).body.get("question_text"), "Tell me about a project.");
+    await env.$("re-retry").click();                                // a new retry: a video chosen while the reply is out
+    const second = env.$("retry-regen").click();
+    await settle();
+    await env.chooseFile("other.mp4");
+    await settle();
+    replies[1].resolve(NEW_QUESTION);
+    await second;
+    assert.equal(env.$("retry-q").textContent, "Tell me about a project.");
+    await env.$("retry-regen").click();                             // the next press takes it, without asking again
+    assert.equal(env.paths().filter((p) => p === "/questions").length, 2);
+    assert.equal(env.$("retry-q").textContent, "A brand new question");
+  } finally { env.cleanup(); }
+});
+
 test("Results' review plays the video that was analyzed, not whatever the form holds when the reply comes", async () => {
   const reply = deferred();
   const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return reply.promise; } });
@@ -928,6 +962,50 @@ test("Progress 'Open' answered after an analysis started doesn't take over the s
     reply.resolve({ status: 200, body: RESULT });
     await settle(10);
     assert.equal(env.$("re-sid").textContent, "session s1");
+  } finally { env.cleanup(); }
+});
+
+test("Progress: the header counts every saved answer, and 'Show older answers' lists the rest, each once", async () => {
+  const row = (i) => ({ session_id: "s" + i, created_at: "2026-12-01T10:00:00Z", question_text: "Answer " + i });
+  const listed = (env) => env.$("hist-rows").children.map((tr) => tr.children[1].title);
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/progress") return { status: 200, body: { metrics: {} } };
+    if (req.path === "/sessions") return { status: 200, body: { sessions: [row(1), row(2)], total: 4 } };
+    // an answer saved meanwhile moves every row down one: s2 comes again
+    if (req.path === "/sessions?offset=2") return { status: 200, body: { sessions: [row(2), row(3)], total: 5 } };
+    if (req.path === "/sessions?offset=3") return { status: 200, body: { sessions: [row(3), row(4)], total: 5 } };
+    if (req.path === "/sessions?offset=4") return { status: 200, body: { sessions: [row(4)], total: 5 } };
+  } });
+  try {
+    await settle();
+    await env.nav("progress").click();
+    await settle();
+    assert.equal(env.$("pg-sub").textContent, "4 saved answers in this browser.");
+    assert.deepEqual(listed(env), ["Answer 1", "Answer 2"]);
+    assert.equal(env.$("pg-more").hidden, false);
+    await env.$("pg-more").click();
+    assert.deepEqual(listed(env), ["Answer 1", "Answer 2", "Answer 3"]);
+    assert.equal(env.$("pg-sub").textContent, "5 saved answers in this browser.");
+    await env.$("pg-more").click();
+    assert.deepEqual(listed(env), ["Answer 1", "Answer 2", "Answer 3", "Answer 4"]);
+    await env.$("pg-more").click();                                 // nothing older came back (only s4 again): no more button
+    assert.deepEqual(listed(env), ["Answer 1", "Answer 2", "Answer 3", "Answer 4"]);
+    assert.equal(env.$("pg-more").hidden, true);
+  } finally { env.cleanup(); }
+});
+
+test("Progress from an api-service without `total`: the header counts the rows listed, and there is no 'Show older answers'", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/progress") return { status: 200, body: { metrics: {} } };
+    if (req.path === "/sessions") return { status: 200, body: { sessions: [{ session_id: "s1", created_at: "2026-12-01T10:00:00Z", question_text: "Q1" }] } };
+  } });
+  try {
+    await settle();
+    await env.nav("progress").click();
+    await settle();
+    assert.equal(env.$("pg-sub").textContent, "1 saved answer in this browser.");
+    assert.equal(env.$("hist-rows").children.length, 1);
+    assert.equal(env.$("pg-more").hidden, true);
   } finally { env.cleanup(); }
 });
 
@@ -1305,6 +1383,57 @@ test("/analyze refused for want of the cookie while GET /me answers but the cook
   } finally { env.cleanup(); }
 });
 
+// The cookie stops sticking after start-up: GET /me still answers, but sets nothing that is kept.
+function cookieStopsSticking(route) {
+  let sticks = true;
+  const opts = { route: (req) => {
+    if (req.path === "/me") return { status: 200, body: { id: "abc123" }, noCookie: !sticks };
+    if (req.path === "/uploads") return req.cookie ? TICKET : UPLOAD_NO_COOKIE;
+    return route(req);
+  } };
+  return { opts, stop: (env) => { sticks = false; env.cookie = false; } };
+}
+
+test("POST /uploads still refused after a GET /me that answered: an answer that needs the cookie (Session ID, round) isn't sent; reload, no retry", async () => {
+  for (const kind of ["Session ID", "round"]) {
+    const { opts, stop } = cookieStopsSticking((req) => {
+      if (req.path === "/practice-rounds") return ROUND;
+      if (req.path === "/analyze") return req.cookie ? { status: 200, body: RESULT } : SID_NO_COOKIE;
+    });
+    const env = await loadApp(opts);
+    try {
+      await settle();
+      if (kind === "round") {
+        env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+        await env.$("q-go").click();
+        await env.$("re-round-next").click();
+      } else { await env.$("q-skip").click(); env.$("sid").value = "mysid1"; }
+      stop(env);
+      await env.chooseFile();
+      await settle();
+      await env.$("go").click();
+      await settle(20);
+      assert.deepEqual(trail(env, ["/uploads", "/analyze"]), ["/uploads-", "/uploads-"], kind);
+      assert.match(env.$("err-text").textContent, /^The server couldn't set up this browser\b.*\. Reload the page/, kind);
+      assert.equal(env.$("err-actions").hidden, true, kind);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("POST /uploads still refused after a GET /me that answered: an /analyze then refused for want of the cookie offers no 'Try again'", async () => {
+  const { opts, stop } = cookieStopsSticking((req) => { if (req.path === "/analyze") return req.cookie ? { status: 200, body: RESULT } : SID_NO_COOKIE; });
+  const env = await loadApp(opts);
+  try {
+    await settle();
+    stop(env);
+    await analyzeVideo(env);                                        // no Session ID: goes as multipart, refused anyway
+    assert.deepEqual(trail(env, ["/uploads", "/analyze"]), ["/uploads-", "/uploads-", "/analyze-"]);
+    assert.notEqual(env.$("err-text").textContent, IDENTITY_RETRY_TEXT);
+    assert.match(env.$("err-text").textContent, /^The server couldn't set up this browser\b.*\. Reload the page/);
+    assert.equal(env.$("err-actions").hidden, true);
+  } finally { env.cleanup(); }
+});
+
 test("/analyze given up by the proxy (504), or no answer after the whole video was sent: it may still finish, so no 'Try the upload again'", async () => {
   for (const [how, reply, route] of [["multipart, no answer", { status: 0 }, {}], ["direct, 504", { status: 504 }, { "/uploads": TICKET }]]) {
     const env = await loadApp({ route: (req) => {
@@ -1539,6 +1668,38 @@ test("a new round that arrives during a recording of the old round's question le
     await env.$("go").click();
     await settle(10);
     assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("practice_id"), "p1");
+  } finally { env.cleanup(); }
+});
+
+test("a new round that arrives after a take of the old round's question was recorded keeps that take's question; the next answer starts the new round", async () => {
+  const second = deferred();
+  let n = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/practice-rounds") return ++n === 1 ? ROUND : second.promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();
+    const asked = env.$("q-go").click();                            // a second round, answered late
+    await settle();
+    await env.$("re-round-next").click();                           // meanwhile: p1's question, recorded and stopped
+    await startRecording(env);
+    await env.$("rec-stop").click();
+    await settle();
+    second.resolve({ status: 200, body: { practice_id: "p2", questions: [{ question_id: "b1", question_text: "B1" }], progress: {} } });
+    await asked;
+    assert.equal(env.$("q-chosen-text").textContent, "Q1");
+    await env.$("go").click();
+    await settle(10);
+    const sent = env.calls.find((c) => c.path === "/analyze").body;
+    assert.equal(sent.get("practice_id"), "p1");
+    assert.equal(sent.get("question_text"), "Q1");
+    await env.nav("practice").click();
+    assert.equal(env.$("q-continue").hidden, true);                  // p1's question went with its answer
+    await env.$("re-round-next").click();
+    assert.equal(env.$("q-chosen-text").textContent, "B1");
   } finally { env.cleanup(); }
 });
 
