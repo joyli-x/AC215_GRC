@@ -45,11 +45,12 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   brings back the old round or removes the new one. Its `answered` (`{question_id: {session_id, mean}}`: the server's
   record of the first valid answer to each question and to the follow-up, which a retry can't change) is merged in
   and wins for a question it lists (`mergeAnswered`; an older api-service sends none, and this browser's record
-  stays), so Home shows the server's score for it. The page reads the round again whenever Home is shown and right
+  stays), so Home shows the server's score for it. The page reads the round again whenever Home is shown, right
   after a round answer it stopped waiting for (Cancel once the video was sent, a 504, no answer;
-  `analysisMayFinish`), so an answer the server counted anyway isn't offered again; that reply too is dropped if the
-  round changed meanwhile, and a failed read changes nothing. A later answer to a question already marked keeps the
-  first one's score, as the server does. After a round starts the page re-reads
+  `analysisMayFinish`), and when a round answer's result counts more of the round than the page does
+  (`practice.progress.answered`), so an answer the server counted anyway isn't offered again, on Home or in
+  Results' round box; that reply too is dropped if the round changed meanwhile, and a failed read changes nothing.
+  A later answer to a question already marked keeps the first one's score, as the server does. After a round starts the page re-reads
   `GET /learner/memory` (204 = no memory), so Settings is current. A saved résumé/JD pre-fills the card; each is
   checked against the server's 18,000-character limit before sending. If rounds are unavailable (RAG down, or mock
   mode, where the endpoint returns 502), the question service has no unused question left (a 4xx with
@@ -64,7 +65,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   401/404 by api-service itself drops it too and says the round is gone (another tab may have deleted the memory), if Home is still on screen
   with nothing recording, counting down or analyzing; otherwise the next click finds out again. The question service's
   404 (passed on with `detail.rag`: the round's question left the question bank) keeps the round and says its
-  questions changed, so start a new round for a follow-up (`followupRoundGone`). A follow-up that arrives after the
+  questions changed, so start a new round for a follow-up (`followupRoundGone`). One follow-up request per round at
+  a time: while it is out, Home drawn again (it is read again when shown) keeps the button disabled ("Picking a
+  question…"), and a click sends nothing. Its error shows under the button on Home, also after Home is drawn again,
+  until the next click; its reply counts only for the round it asked for. A follow-up that arrives after the
   user opened another result (the sample, a past answer) changes Results' round box only for that round's answers. Dropping a round (that, or "Delete practice
   memory") also drops a question picked from it: the Record page then shows "No question", as Skip does, and the
   next answer is sent without one. A Delete that answers while the Record or Follow-up page shows a round question
@@ -85,7 +89,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   "check your connection" only when nothing came back, otherwise the server's own reason (e.g. a 429 or 503
   detail, `uploadErrorText`), with "Try the upload again" (which re-runs the whole sequence) when that can help.
   A 429 from `/uploads` (busy) stops there for every size, with its message and "Try the upload again": `/analyze`
-  would refuse the whole video the same way, only after receiving all of it.
+  would refuse the whole video the same way, only after receiving all of it. `/analyze` itself answers 429 when
+  this browser already has 2 answers being analyzed or the server is busy with others (api-service `running`;
+  `/uploads` says so before the PUT): its message, with "Try the upload again", which uploads the video anew.
   `POST /uploads` answers 403 when the request had no cookie (it couldn't be found again): the page asks `GET /me`
   and asks for the ticket once more; still refused, a file of 30 MiB or less goes as multipart and a larger one
   says the server couldn't set up this browser (reload), without "Try the upload again". When that `GET /me`
@@ -161,7 +167,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `addWithdrawCode`); the one code older pages kept in `grc_withdraw_code` is copied into it on load and left in
   place (`withdrawCodesFrom`). Settings shows the newest. Cancel stops the task at once. With cookies off the popup
   says the calibration needs cookies and Start refuses before the task (consent and the clip would reach the server
-  as two different browsers); a 403 from either call is shown with the server's message. While consent is sent and
+  as two different browsers); a 403 from either call is shown with the server's message, and so is the upload's
+  429 when analyses are already running (Start runs it again). While consent is sent and
   the camera is asked for, the status says so ("Saving your consent…", "Waiting for the camera…"); closing the popup
   then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
   started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on.

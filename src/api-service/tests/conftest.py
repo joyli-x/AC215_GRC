@@ -12,6 +12,7 @@ import sessions_db
 def fresh_gateway_state():
     """Rate-limit counters and the cached /health probe are per process: start each test clean."""
     main._hits.clear()
+    main._running.clear()
     main._health.update(at=-1e9, states=None, task=None)
     main._busy["n"] = 0
     main._consent_index["built_for"] = None

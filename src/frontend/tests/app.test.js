@@ -451,11 +451,11 @@ test("'Get my follow-up question' answered 404 by the question service keeps the
   } });
   try {
     await settle();
-    const btn = getFollowup(env);
-    await btn.click();
+    await getFollowup(env).click();
     assert.equal(env.$("round-panel").hidden, false);
     assert.doesNotMatch(env.$("round-gone").textContent, /no longer available/);
     assert.ok(env.storage.has("grc_round"), "the round is still this browser's");
+    const btn = getFollowup(env);                                 // the button on Home now
     assert.equal(btn.disabled, false);
     assert.equal(btn.nextElementSibling.textContent, FOLLOWUP_BANK_CHANGED_TEXT);
   } finally { env.cleanup(); }
@@ -505,6 +505,39 @@ test("a follow-up that arrives while one of the round's own answers is open upda
     await asked;
     assert.equal(env.$("re-round").hidden, false);
     assert.equal(env.$("re-round-text").textContent, "Your follow-up is ready: “F1 question”");
+  } finally { env.cleanup(); }
+});
+
+test("'Get my follow-up question' still out when Home is drawn again: that button stays busy and sends nothing; its error shows under the button on Home, also after a redraw", async () => {
+  const first = deferred();
+  let asks = 0;
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1;
+    if (req.path === "/practice-rounds/p1/followup") return ++asks === 1 ? first.promise : FOLLOWUP;
+  } });
+  const errors = () => env.$("round-followup").children.filter((c) => c.className === "error small").map((c) => c.textContent);
+  try {
+    await settle();
+    const asked = getFollowup(env).click();
+    await env.nav("settings").click();
+    await env.nav("practice").click(); await settle();            // back on Home: the round is read and drawn again
+    assert.equal(getFollowup(env).disabled, true);
+    assert.equal(getFollowup(env).textContent, "Picking a question…");
+    await getFollowup(env).click();
+    assert.equal(asks, 1, "no second request while the first is out");
+    await env.nav("settings").click();
+    first.resolve({ status: 502, body: { detail: "RAG service unavailable" } });   // answers while Settings is open
+    await asked;
+    await env.nav("practice").click(); await settle();            // drawn again
+    const btn = getFollowup(env);
+    assert.equal(btn.disabled, false);
+    assert.equal(btn.textContent, "Get my follow-up question");
+    assert.equal(btn.nextElementSibling && btn.nextElementSibling.textContent, "RAG service unavailable");
+    assert.deepEqual(errors(), ["RAG service unavailable"]);
+    await btn.click();                                             // asked again: the old message goes
+    assert.equal(asks, 2);
+    assert.deepEqual(errors(), []);
+    assert.ok(env.$("round-followup").children.some((c) => c.id === "round-answer-followup"));
   } finally { env.cleanup(); }
 });
 
@@ -1020,8 +1053,7 @@ test("'Get my follow-up question' answered 404 during think time: the countdown 
   try {
     await settle();
     const btn = () => env.$("round-followup").children.find((c) => c.id === "round-get-followup");
-    const first = btn();
-    const clicked = first.click();
+    const clicked = btn().click();
     await env.$("q-skip").click();
     await env.$("cam-on").click();
     await env.$("rec-start").click();                           // think time
@@ -1029,7 +1061,7 @@ test("'Get my follow-up question' answered 404 during think time: the countdown 
     await clicked;
     assert.equal(env.$("view-record").hidden, false);
     assert.equal(env.$("prep").hidden, false, "think time goes on");
-    assert.equal(first.disabled, false);
+    assert.equal(btn().disabled, false);
     await env.$("prep-cancel").click();
     await env.nav("practice").click();
     await btn().click();                                         // asked again from Home: now the round is dropped
@@ -2275,4 +2307,87 @@ test("a round read when Home is shown, answered after the round changed (a new r
       }
     } finally { env.cleanup(); }
   }
+});
+
+test("a round answer whose result counts more of the round than the page does (an earlier answer sent, then Cancel): the round is read again, so Results doesn't offer that question", async () => {
+  let answered = {}, reads = 0, answers = 0;
+  const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+    if (req.path === "/practice-rounds/p1") { reads++; return roundGet(TWO_QS, answered); }
+    if (req.path === "/analyze") {
+      if (++answers === 1) { req.bodySent(); return deferred().promise; }    // Q1: sent whole, then Cancel
+      answered = { q1: { session_id: "pA_1", mean: 2 }, q2: { session_id: "pA_2", mean: 4 } };   // the server finished Q1 meanwhile
+      return { status: 200, body: { ...RESULT, session_id: "pA_2", question: { question_id: "q2", question_text: "Q2" },
+        practice: { practice_id: "p1", memory_updated: true, progress: { answered: 2, total: 2 } } } };
+    }
+  } });
+  try {
+    await settle();
+    await env.$("round-list").children[0].children.at(-1).click();   // Q1
+    await env.chooseFile(); await settle();
+    await env.$("go").click(); await settle(10);
+    await env.$("cancel").click(); await settle();
+    await env.nav("practice").click(); await settle();               // read again: the server hasn't counted Q1 yet
+    assert.equal(env.$("round-count").textContent, "0 of 2 answered");
+    const before = reads;
+    await env.$("round-list").children[1].children.at(-1).click();   // Q2
+    await env.chooseFile("q2.webm"); await settle();
+    await env.$("go").click(); await settle(30);
+    assert.equal(env.$("view-results").hidden, false);
+    assert.equal(reads, before + 1, "read again once, for Q2's result");
+    assert.equal(env.$("re-round-count").textContent, "2 of 2");
+    assert.equal(env.$("re-round-text").textContent, "All questions answered. Get your follow-up question.");
+    assert.equal(env.$("round-count").textContent, "2 of 2 answered");
+    assert.deepEqual(roundChips(env), ["2.0 / 5", "4.0 / 5"]);
+  } finally { env.cleanup(); }
+});
+
+// api-service's 429s for analyses already running (main.py `running`): per browser, or the whole instance.
+const RUNNING = { status: 429, body: { detail: "This browser already has 2 answers being analyzed. Wait for one to finish, then try again." } };
+const SERVER_BUSY = { status: 429, body: { detail: "The server is busy analyzing other answers. Try again in a few minutes." } };
+
+test("/analyze busy (429, analyses already running): the server's message with 'Try the upload again', which sends the video anew", async () => {
+  for (const [how, size, busy] of [["multipart", 2048, RUNNING], ["direct upload", BIG, SERVER_BUSY]]) {
+    let refuse = true;
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/uploads" && size === BIG) return TICKET;
+      if (req.path === "https://storage.example/put") return { status: 200 };
+      if (req.path === "/analyze") return refuse ? busy : { status: 200, body: RESULT };
+    } });
+    try {
+      await settle();
+      await analyzeVideo(env, size);
+      assert.equal(env.$("err-text").textContent, busy.body.detail, how);
+      assert.equal(env.$("err-actions").hidden, false, how);
+      refuse = false;
+      await env.$("err-retry").click(); await settle(20);
+      assert.equal(env.$("view-results").hidden, false, how);
+      assert.equal(env.paths().filter((p) => p === "/analyze").length, 2, how);
+      if (size === BIG) assert.equal(env.paths().filter((p) => p === "/uploads").length, 2, how);   // a new upload
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration busy (429, analyses already running): the server's message in the popup and Settings, and Start runs it again", async () => {
+  let refuse = true;
+  const env = await loadApp({ ...CAMERA, route: (req) => {
+    if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+    if (/\/calibration$/.test(req.path)) return refuse ? SERVER_BUSY : { status: 200, body: { keep_features: false, status: "complete" } };
+  } });
+  try {
+    await settle();
+    await env.$("cal-open").click();
+    const run = env.$("cal-start").click();
+    await settle(20);
+    await calSteps(env);
+    await run;
+    assert.equal(env.$("cal-status").textContent, "Upload failed: " + SERVER_BUSY.body.detail);
+    assert.equal(env.$("st-cal-status").textContent, env.$("cal-status").textContent);
+    assert.equal(env.$("cal-start").disabled, false);
+    refuse = false;
+    const again = env.$("cal-start").click();
+    await settle(20);
+    await calSteps(env);
+    await again;
+    assert.match(env.$("cal-status").textContent, /^Calibration saved/);
+  } finally { env.cleanup(); }
 });

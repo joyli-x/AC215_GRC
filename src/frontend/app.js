@@ -417,6 +417,9 @@ function renderRound() {
 }
 
 // After every original question: POST /practice-rounds/{id}/followup picks a related question for the weakest answer.
+// Its state is kept here, not on the button, since Home is drawn again while it is out (rereadRound): the round whose
+// request is out (followupAsk: its button is drawn busy) and the last request's error ({practice_id, text}).
+let followupAsk = "", followupError = null;
 function renderRoundFollowup() {
   const box = $("round-followup"); box.replaceChildren();
   const complete = round && roundAnswered() === roundTotal() && roundTotal() > 0;
@@ -424,11 +427,14 @@ function renderRoundFollowup() {
   if (!complete) return;
   const f = round.followup;
   if (!f) {
+    const busy = followupAsk === round.practice_id;
     box.append(el("strong", "", "Round complete. Ready for your follow-up?"),
       el("span", "small muted", "We'll pick a new question that targets the weakest area of your weakest answer."));
-    const b = el("button", "btn primary", "Get my follow-up question"); b.type = "button"; b.id = "round-get-followup";
-    b.addEventListener("click", () => loadRoundFollowup(b));
+    const b = el("button", "btn primary", busy ? "Picking a question…" : "Get my follow-up question"); b.type = "button"; b.id = "round-get-followup";
+    b.disabled = busy;
+    b.addEventListener("click", loadRoundFollowup);
     box.append(b);
+    if (followupError && followupError.practice_id === round.practice_id) box.append(el("div", "error small", followupError.text));
     return;
   }
   const done = round.answered[f.question.question_id];
@@ -443,28 +449,32 @@ function renderRoundFollowup() {
     box.append(b);
   }
 }
-async function loadRoundFollowup(btn) {
-  const from = current;
-  btn.disabled = true; btn.textContent = "Picking a question…";
-  const old = btn.nextElementSibling;
-  if (old && old.classList.contains("error")) old.remove();       // one message per button, not a stack
-  try {
-    round.followup = await request("/practice-rounds/" + encodeURIComponent(round.practice_id) + "/followup", { method: "POST" });
-    renderRound();
-    // Results' round box, for the result Results shows: shown only if that is one of this round's answers (never
-    // on a sample or another answer opened meanwhile)
-    if (lastResult) showRoundStatus(lastResult);
-  } catch (e) {
-    // the round is gone (memory deleted, maybe in another tab): every click would get the same 404. Dropped (back to
-    // Home) only if Home is still on screen with nothing under way; otherwise the next click finds out again.
-    // Not for the question service's 404 (logic.js followupRoundGone): that round is still there.
-    if (followupRoundGone(e.status, e.body) && stillOn(from)) return roundLost(ROUND_GONE_FOLLOWUP_TEXT);
-    btn.disabled = false; btn.textContent = "Get my follow-up question";
+// One request per round at a time: a click while it is out does nothing. Its reply counts only for the round it asked
+// for (not a new round, or none, set meanwhile).
+async function loadRoundFollowup() {
+  if (!round || followupAsk === round.practice_id) return;
+  const from = current, id = round.practice_id;
+  followupAsk = id; followupError = null;                         // one message at a time, not a stack
+  renderRoundFollowup();
+  let f = null, e = null;
+  try { f = await request("/practice-rounds/" + encodeURIComponent(id) + "/followup", { method: "POST" }); } catch (err) { e = err; }
+  if (followupAsk === id) followupAsk = "";
+  const same = !!round && round.practice_id === id;
+  // the round is gone (memory deleted, maybe in another tab): every click would get the same 404. Dropped (back to
+  // Home) only if Home is still on screen with nothing under way; otherwise the next click finds out again.
+  // Not for the question service's 404 (logic.js followupRoundGone): that round is still there.
+  if (e && same && followupRoundGone(e.status, e.body) && stillOn(from)) return roundLost(ROUND_GONE_FOLLOWUP_TEXT);
+  if (same && f) round.followup = f;
+  if (same && e) {
     // the 409 that carries the round's progress: some answers have no valid scores yet
     const ungraded = e.status === 409 && e.body && e.body.detail && typeof e.body.detail === "object" && !Array.isArray(e.body.detail);
-    btn.after(el("div", "error small", ungraded ? "Some answers in this round weren't graded yet. Answer them again, then try this."
-      : e.status === 404 && fromRag(e.body) ? FOLLOWUP_BANK_CHANGED_TEXT : e.message));
+    followupError = { practice_id: id, text: ungraded ? "Some answers in this round weren't graded yet. Answer them again, then try this."
+      : e.status === 404 && fromRag(e.body) ? FOLLOWUP_BANK_CHANGED_TEXT : e.message };
   }
+  renderRound();                                                  // the message goes under the button on Home now
+  // Results' round box, for the result Results shows: shown only if that is one of this round's answers (never
+  // on a sample or another answer opened meanwhile)
+  if (lastResult) showRoundStatus(lastResult);
 }
 // The follow-up runs on the follow-up page: a new question, with the round's goal for the weakest area.
 function startRoundFollowup() {
@@ -526,6 +536,9 @@ function recordRoundAnswer(r) {
   const vals = Object.values(sc).map(num).filter((x) => x !== null);
   if (qid && !round.answered[qid]) round.answered[qid] = { session_id: r.session_id, mean: vals.length ? mean(vals) : null };
   saveRound(); renderRound();
+  // The server counts more of the round than this page does (an answer the page stopped waiting for, then counted):
+  // read the round again, so Home and Results' round box don't offer that question again.
+  if ((num(p.progress && p.progress.answered) || 0) > roundAnswered()) rereadRound();
 }
 
 // Returning learners: their saved résumé/JD (GET /learner/memory; 204 = none) and active round.

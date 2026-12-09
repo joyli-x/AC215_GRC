@@ -32,6 +32,7 @@ POST /sessions/{id}/calibration and POST /consent/withdraw.
 import asyncio
 import base64
 import collections
+import contextlib
 import contextvars
 import hashlib
 import hmac
@@ -90,6 +91,10 @@ TRAINING_FILES = {"consent.json", "gaze_task.json", "calibration_evaluate.parque
 RATE_WINDOW_S = 600
 RATE_PER_BROWSER = int(os.environ.get("RATE_PER_BROWSER", "60"))
 RATE_PER_INSTANCE = int(os.environ.get("RATE_PER_INSTANCE", "400"))
+# Analyses (and calibrations) running at once: one hold a Cloud Run request slot for minutes. Per browser, and
+# per instance below its 10-slot concurrency, so short calls (GET /me, /health, history) always find a slot.
+RUNNING_PER_BROWSER = int(os.environ.get("RUNNING_PER_BROWSER", "2"))
+RUNNING_PER_INSTANCE = int(os.environ.get("RUNNING_PER_INSTANCE", "6"))
 HEALTH_TTL_S = 120          # how long an all-"ok" probe is reused
 HEALTH_RETRY_S = 15         # a "down" or "starting" answer is re-checked sooner, so a recovered service shows up fast
 
@@ -189,6 +194,45 @@ def current_user(request: Request) -> str:
 
 _hits: dict[str, collections.deque] = {}
 _hits_lock = threading.Lock()        # rate_limit also runs in worker threads (sync routes, asyncio.to_thread)
+_running: dict[str, int] = {}        # analyses running now, per browser and "*" for this instance (same lock)
+
+
+def _running_key(request: Request) -> str:
+    # Cookieless requests get a new identity each time: like rate_limit, they share one key.
+    return "new-browser" if getattr(request.state, "browser_fresh", True) else current_user(request)
+
+
+def _room(key: str):
+    if _running.get(key, 0) >= RUNNING_PER_BROWSER:
+        raise HTTPException(429, f"This browser already has {RUNNING_PER_BROWSER} answers being analyzed. "
+                                 "Wait for one to finish, then try again.")
+    if _running.get("*", 0) >= RUNNING_PER_INSTANCE:
+        raise HTTPException(429, "The server is busy analyzing other answers. Try again in a few minutes.")
+
+
+def check_room(request: Request):
+    """429 now, before a direct upload is PUT, if its /analyze would be refused by `running`."""
+    with _hits_lock:
+        _room(_running_key(request))
+
+
+@contextlib.contextmanager
+def running(request: Request):
+    """Hold one of this browser's (and this instance's) analysis places for the request's whole life: a script
+    can't fill every request slot with minutes-long analyses and lock everyone else out of the API."""
+    key = _running_key(request)
+    with _hits_lock:
+        _room(key)
+        for k in (key, "*"):
+            _running[k] = _running.get(k, 0) + 1
+    try:
+        yield
+    finally:
+        with _hits_lock:
+            for k in (key, "*"):
+                _running[k] -= 1
+                if not _running[k]:
+                    del _running[k]
 
 
 def rate_limit(request: Request, kind: str = "model", per_browser: int | None = None,
@@ -277,8 +321,11 @@ def bucket_create(name: str, data: bytes) -> bool:
 
 
 def bucket_upload(name: str, fileobj):
-    """Stream a file object into the bucket (no full copy in memory)."""
-    _bucket().blob(name).upload_from_file(fileobj, rewind=True)
+    """Stream a file object into the bucket (no full copy in memory: a resumable upload reads one chunk at a
+    time, 100 MiB by default, so the chunk is set small)."""
+    blob = _bucket().blob(name)
+    blob.chunk_size = 8 * 1024 * 1024
+    blob.upload_from_file(fileobj, rewind=True)
 
 
 # The same four operations on a session's folder, whichever storage is configured.
@@ -292,6 +339,20 @@ def store_write(session_id: str, name: str, data: bytes) -> str:
     session_dir = SESSIONS_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
     (session_dir / name).write_bytes(data)
+    return str(session_dir / name)
+
+
+def store_stream(session_id: str, name: str, fileobj) -> str:
+    """store_write for a file object, streamed (an upload's spooled file)."""
+    if SESSIONS_BUCKET:
+        key = f"sessions/{session_id}/{name}"
+        bucket_upload(key, fileobj)
+        return f"gs://{SESSIONS_BUCKET}/{key}"
+    session_dir = SESSIONS_DIR / session_id
+    session_dir.mkdir(parents=True, exist_ok=True)
+    fileobj.seek(0)
+    with open(session_dir / name, "wb") as out:
+        shutil.copyfileobj(fileobj, out)
     return str(session_dir / name)
 
 
@@ -927,6 +988,7 @@ async def create_upload(request: Request):
         raise HTTPException(413, "That video is larger than 500 MB.")
     if not isinstance(content_type, str) or not re.fullmatch(r"video/[A-Za-z0-9.+-]{1,60}", content_type):
         content_type = "application/octet-stream"
+    check_room(request)                    # its /analyze would be refused: say so before the PUT
     rate_limit(request)
     upload_id = uuid.uuid4().hex + ext
     try:
@@ -966,8 +1028,9 @@ async def analyze(
     """Analyze one recorded answer: audio + visual in parallel, then the RAG evaluator.
     The video comes either as the `video` file or as `upload_id` from POST /uploads."""
     try:
-        return await _analyze(request, video, upload_id, session_id, question_id, question_text, company_specific,
-                              company, practice_id, attempt_id, parent_session_id)
+        with running(request):             # before any other check: a refusal here costs no rate-limit token
+            return await _analyze(request, video, upload_id, session_id, question_id, question_text,
+                                  company_specific, company, practice_id, attempt_id, parent_session_id)
     finally:
         # However the request ended (refused, failed, done), a direct upload doesn't wait in the
         # bucket for the lifecycle rule: the page says videos are deleted after analysis.
@@ -1082,6 +1145,7 @@ async def _analyze(
     try:
         if video is not None:
             media = await asyncio.to_thread(save_upload, session_id, ext, video.file)
+            await video.close()            # its spooled copy sits in Cloud Run's in-memory /tmp: not for minutes
         else:
             media, _, _ = await asyncio.to_thread(take_staged_upload, user, upload_id, session_id)
     except BaseException:                  # no video (expired upload, storage error): no folder either
@@ -1437,6 +1501,11 @@ async def session_calibration(session_id: str, request: Request, video: UploadFi
                               gaze_task: str = Form(...)):
     """Save the one-minute calibration's step times and measure it; visual keeps the features only
     with consent. The clip itself is deleted after the measurement (the consent text promises that)."""
+    with running(request):                 # it holds a request slot while visual measures, like /analyze
+        return await _calibrate(session_id, request, video, gaze_task)
+
+
+async def _calibrate(session_id: str, request: Request, video: UploadFile, gaze_task: str):
     total = time.monotonic()
     check_session_id(session_id)
     try:
@@ -1457,7 +1526,9 @@ async def session_calibration(session_id: str, request: Request, video: UploadFi
 
     started = time.monotonic()
     # Named calibration<ext>: visual names the kept features after it (calibration_evaluate.parquet).
-    media = await asyncio.to_thread(store_write, session_id, f"calibration{ext}", await video.read())
+    # Streamed, never read whole into memory: ten parallel 32 MiB clips would otherwise exhaust an instance.
+    media = await asyncio.to_thread(store_stream, session_id, f"calibration{ext}", video.file)
+    await video.close()
     status, unavailable = "complete", []
     measured = MOCK                        # mock measures nothing and keeps the demo's step times, as before
     try:
@@ -1502,12 +1573,16 @@ async def consent_withdraw(request: Request):
     or {"client_id": ...}: the random id of the page served at "/" until 2 Dec 2026, which filed consents
     under it and never showed a code ("/" still withdraws them). It grants withdrawal only.
     """
+    # Only an empty body or {} means "this browser": a hand-typed request that got the JSON or the key wrong must
+    # be told so, not answered "0 withdrawn" for whatever identity the request happened to carry.
+    raw = await request.body()
     try:
-        body = await request.json()
+        body = json.loads(raw) if raw.strip() else {}
     except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
-        body = {}
-    code = body.get("withdraw_code") if isinstance(body, dict) else None
-    legacy = body.get("client_id") if isinstance(body, dict) else None
+        raise HTTPException(400, "Request body must be JSON")
+    if not isinstance(body, dict) or set(body) - {"withdraw_code", "client_id"}:
+        raise HTTPException(422, 'Send {"withdraw_code": "<64 hex characters>"}, or {} for this browser.')
+    code, legacy = body.get("withdraw_code"), body.get("client_id")
     if code is not None:
         if not isinstance(code, str) or not WITHDRAW_CODE.fullmatch(code.strip().lower()):
             raise HTTPException(422, "withdraw_code must be 64 hex characters.")

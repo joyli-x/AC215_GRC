@@ -52,12 +52,13 @@ export class FakeEl {
   removeAttribute(k) { delete this.attrs[k]; if (k === "src") this._src = ""; }
   append(...xs) { adopt(this, xs); this.children.push(...xs); }
   prepend(...xs) { adopt(this, xs); this.children.unshift(...xs); }
-  replaceChildren(...xs) { adopt(this, xs); this.children = xs; }
+  // children taken out leave their parent, as in a browser: after() on one of them then puts nothing in the page
+  replaceChildren(...xs) { for (const c of this.children) if (!xs.includes(c)) c._parent = null; adopt(this, xs); this.children = xs; }
   after(...xs) {
     const p = this._parent; if (!p) return;
     adopt(p, xs); p.children.splice(p.children.indexOf(this) + 1, 0, ...xs);
   }
-  remove() { const p = this._parent, i = p ? p.children.indexOf(this) : -1; if (i >= 0) p.children.splice(i, 1); }
+  remove() { const p = this._parent, i = p ? p.children.indexOf(this) : -1; if (i >= 0) p.children.splice(i, 1); this._parent = null; }
   focus() {} scrollIntoView() {} pause() {} load() {}
   play() { return Promise.resolve(); }
   showModal() { this.open = true; }

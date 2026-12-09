@@ -1167,7 +1167,7 @@ def test_json_nested_too_deep_is_a_bad_request_not_a_500(calls):
     assert browser().post("/questions", content=deep, headers=headers).status_code == 400
     assert browser().post("/sessions/deep1/consent", content=deep, headers=headers).status_code == 400
     assert browser().post("/uploads", content=deep, headers=headers).status_code in (400, 404)
-    assert browser().post("/consent/withdraw", content=deep, headers=headers).status_code == 200   # {} = this browser
+    assert browser().post("/consent/withdraw", content=deep, headers=headers).status_code == 400
     r = browser().post("/sessions/deep2/calibration", files={"video": ("c.webm", b"v")}, data={"gaze_task": deep})
     assert r.status_code == 422
 
@@ -1434,3 +1434,74 @@ def test_mock_mode_is_charged_for_what_it_writes(monkeypatch, tmp_path):
     assert codes == [200, 200, 429]
     main._hits.clear()
     assert [calibration(f"cal-{i}").status_code for i in range(3)] == [200, 200, 429]
+
+
+def test_a_withdrawal_body_that_isnt_understood_is_refused_not_read_as_this_browser(gaze, tmp_path):
+    """A hand-typed curl with the JSON or the key wrong must be told so: "0 withdrawn" for whatever identity
+    the request carried would read as "nothing to withdraw", and the consented features would stay."""
+    code = consent("w1").json()["withdraw_code"]
+    stranger = TestClient(main.app)                                 # another device, no cookie
+    for content in ('{"withdraw_code": "%s"' % code, json.dumps(code), json.dumps([code]),
+                    json.dumps({"withdrawal_code": code}), "withdraw_code=" + code):
+        r = stranger.post("/consent/withdraw", content=content, headers={"content-type": "application/json"})
+        assert r.status_code in (400, 422), (content, r.status_code)
+    assert json.loads((tmp_path / "w1" / "consent.json").read_text())["withdrawn_at"] is None
+    assert stranger.post("/consent/withdraw", json={"withdraw_code": code}).json()["withdrawn_sessions"] == 1
+    assert browser().post("/consent/withdraw", json={}).status_code == 200       # the page's {}: this browser
+    assert browser().post("/consent/withdraw", content=b"").status_code == 200   # an empty body too
+
+
+def test_one_browser_cant_hold_every_request_slot_with_analyses(calls, monkeypatch):
+    """Analyses hold a Cloud Run request slot for minutes: per browser and per instance only a few run at once,
+    so short calls (GET /me, /health, history) always find a slot. A refusal costs no rate-limit token."""
+    monkeypatch.setattr(main, "RUNNING_PER_BROWSER", 1)
+    monkeypatch.setattr(main, "RUNNING_PER_INSTANCE", 2)
+    one = browser("browser-1")
+    mine = main.user_hash(one.cookies[identity.COOKIE])
+    main._running.update({mine: 1, "*": 1})                        # browser-1 has one analysis running
+    r = upload("browser-1")
+    assert r.status_code == 429 and "already has 1" in r.json()["detail"] and not main._hits
+    assert upload("browser-2").status_code == 200                   # another browser still can
+    main._running.update({"*": 2})                                  # the instance's places are all taken
+    r = upload("browser-2")
+    assert r.status_code == 429 and "busy" in r.json()["detail"]
+    assert browser("browser-2").get("/me").status_code == 200       # short calls aren't held up
+    main._running.update({mine: 0, "*": 0})
+    assert upload("browser-1").status_code == 200 and main._running == {}            # each place given back
+
+
+def test_a_direct_upload_is_refused_before_the_put_when_its_analysis_would_be(monkeypatch):
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "my-bucket")
+    monkeypatch.setattr(main, "RUNNING_PER_BROWSER", 1)
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: "https://signed/" + key)
+    one = browser("browser-1")
+    main._running.update({main.user_hash(one.cookies[identity.COOKIE]): 1, "*": 1})
+    r = one.post("/uploads", json={"filename": "a.webm", "content_type": "video/webm", "size": 10})
+    assert r.status_code == 429 and not main._hits
+
+
+def test_a_calibration_clip_is_streamed_to_storage_not_read_whole(gaze, tmp_path, monkeypatch):
+    """Ten parallel 32 MiB clips each read whole into memory could exhaust a 1 GiB instance."""
+    real = main.store_write
+
+    def no_whole_clip(session_id, name, data):
+        assert not name.startswith("calibration"), "the clip went through memory"
+        return real(session_id, name, data)
+    monkeypatch.setattr(main, "store_write", no_whole_clip)
+    consent("c1")
+    assert calibration("c1").status_code == 200
+
+
+def test_uploads_to_the_bucket_read_small_chunks(monkeypatch):
+    """A resumable upload reads one chunk into memory at a time (100 MiB unless set)."""
+    import io
+    seen = {}
+
+    class Blob:
+        chunk_size = None
+
+        def upload_from_file(self, fileobj, rewind=False):
+            seen["chunk"] = self.chunk_size
+    monkeypatch.setattr(main, "_bucket", lambda: types.SimpleNamespace(blob=lambda name: Blob()))
+    main.bucket_upload("sessions/s/raw.webm", io.BytesIO(b"video"))
+    assert seen["chunk"] == 8 * 1024 * 1024
