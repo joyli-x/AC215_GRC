@@ -1,9 +1,13 @@
 """Saved sessions and progress: rows written by /analyze, read back per browser (its identity
 cookie, the same one practice memory uses), retries chained, deleted with their stored results."""
+import json
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
+import identity
 import main
 from conftest import page_client
 import sessions_db
@@ -329,7 +333,37 @@ def test_an_unreachable_database_is_tried_once_then_fails_fast(monkeypatch):
             with pytest.raises(OperationalError):
                 sessions_db.engine()
         assert len(made) == 1
-        assert made[0]["connect_args"] == {"connect_timeout": sessions_db.CONNECT_TIMEOUT_S}
+        assert made[0]["connect_args"]["connect_timeout"] == sessions_db.CONNECT_TIMEOUT_S
+        assert "statement_timeout" in made[0]["connect_args"]["options"]
         assert made[0]["pool_timeout"] == sessions_db.CONNECT_TIMEOUT_S
     finally:
         sessions_db.reset()
+
+
+def test_delete_keeps_a_row_an_answer_replaced_after_it_was_listed():
+    """"Delete my history" deletes files, then rows. A row replaced in between (an answer under the same
+    session id finishing in another tab) has new files the delete never saw: that row must stay."""
+    sessions_db.record(result("same"), "user-a")
+    listed = sessions_db.listed_rows("user-a")
+    time.sleep(0.01)
+    sessions_db.record(result("same"), "user-a")              # replaced meanwhile
+    assert sessions_db.forget("user-a", rows=listed) == []
+    assert [r["session_id"] for r in sessions_db.list_for("user-a")] == ["same"]
+    assert sessions_db.forget("user-a", rows=sessions_db.listed_rows("user-a")) == ["same"]
+
+
+def test_an_answer_under_a_typed_id_puts_back_an_owner_json_a_delete_removed(client, tmp_path):
+    body = analyze(client, session_id="t1").json()
+    (tmp_path / "t1" / "owner.json").unlink()                 # a "Delete my history" in another tab, meanwhile
+    user = main.user_hash(client.cookies[identity.COOKIE])
+    main.keep_answer(body, user, "", False, False)
+    assert json.loads((tmp_path / "t1" / "owner.json").read_text())["user_hash"] == user
+
+
+def test_a_database_that_stops_answering_doesnt_hold_health_or_the_answer(client, monkeypatch):
+    monkeypatch.setattr(main, "DB_WAIT_S", 0.05)
+    monkeypatch.setattr(main, "history_status", lambda: time.sleep(0.5) or "postgres")
+    assert client.get("/health").json()["history"] == "down"
+    monkeypatch.setattr(sessions_db, "record", lambda *a: time.sleep(0.5))
+    r = analyze(client, session_id="slow")
+    assert r.status_code == 200 and r.json()["history"] == {"saved": False, "reason": "history_unavailable"}

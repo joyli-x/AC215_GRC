@@ -486,6 +486,35 @@ test("upload route: direct when offered, multipart for 404 or a small file, a cl
   assert.equal(uploadStep("put", 0, MULTIPART_MAX_BYTES), "multipart");                     // exactly 30 MiB still fits
 });
 
+test("POST /uploads busy (429): final for every size, never the whole video to /analyze, which would refuse it the same way", () => {
+  const busy = { detail: "Too many requests from this browser right now. Wait a few minutes and try again." };
+  for (const size of [1024, 5 * 1024 * 1024, MULTIPART_MAX_BYTES, MULTIPART_MAX_BYTES + 1]) {
+    assert.equal(uploadStep("ticket", 429, size, busy), "retry", String(size));
+  }
+  assert.deepEqual(analysisFailure({ status: 429, body: busy, stage: "ticket" }, { cookieEnabled: true }), { msg: busy.detail, canRetry: true });
+  // the fallback stays for no answer, a server error, no direct upload here (404) and a reply without a URL
+  assert.equal(uploadStep("ticket", 0, 1024, null), "multipart");
+  assert.equal(uploadStep("ticket", 500, 1024, null), "multipart");
+  assert.equal(uploadStep("ticket", 404, 1024, { detail: "Not Found" }), "multipart");
+  assert.equal(uploadStep("ticket", 200, 1024, {}), "multipart");
+});
+
+test("/analyze refused for want of the cookie: 'Try again' once GET /me has set one, reload only when that failed too", () => {
+  const sid = { detail: "Cookies are off in this browser, so an answer under a Session ID can't be kept. Turn cookies on for this site and try again." };
+  const out = { status: 403, body: sid, stage: "analyze", direct: false };
+  assert.deepEqual(analysisFailure(out, { sid: "mine", cookieEnabled: true, identified: true }),
+    { msg: "The server couldn't set up this browser for this answer. Try again.", canRetry: true });
+  const failed = analysisFailure(out, { sid: "mine", cookieEnabled: true, identified: false });
+  assert.match(failed.msg, /^The server couldn't set up this browser, so an answer under a Session ID can't be kept\. Reload the page/);
+  assert.equal(failed.canRetry, false);
+  assert.deepEqual(analysisFailure(out, { sid: "mine", cookieEnabled: false, identified: true }), { msg: sid.detail, canRetry: false });
+  // POST /uploads refused that way after call()'s own GET /me and second try: as before, no retry
+  const upload = { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." };
+  assert.equal(analysisFailure({ status: 403, body: upload, stage: "ticket" }, { cookieEnabled: true, identified: true }).canRetry, false);
+  // any other 403 is the server refusing this answer
+  assert.equal(analysisFailure({ status: 403, body: { detail: "Not your session." }, stage: "analyze" }, { cookieEnabled: true, identified: true }).canRetry, false);
+});
+
 test("upload errors: the server's reason whenever it answered, 'check your connection' only when nothing came back", () => {
   assert.match(uploadErrorText("ticket", 0, null), /^Couldn't start the upload\. Check your connection/);
   assert.match(uploadErrorText("put", 0, null), /^The upload didn't finish\. Check your connection/);

@@ -4,7 +4,8 @@
 // carries the cookie only if an earlier reply set it, and only a reply to GET /me sent with "X-GRC-Page: 1" sets it
 // (as api-service's middleware does), unless cookies are off or the reply says `noCookie` (Cloud Run's own 429/503,
 // which never reached api-service). A test clears the jar with `env.cookie = false`. With `camera` there is a fake
-// camera and MediaRecorder.
+// camera and MediaRecorder (`env.endCamera()` ends its tracks, as unplugging it would). `env.every(ms)` runs the
+// page's setInterval callbacks of that period once; `env.fire(ms)` runs its pending setTimeout callbacks of that delay now.
 import { readFileSync } from "node:fs";
 
 const IDS = new Set([...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
@@ -98,11 +99,15 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     createTextNode: (text) => ({ textContent: text }),
     addEventListener() {}, exitFullscreen: () => Promise.resolve(),
   });
-  // a camera that always says yes, and a recorder that hands over one chunk when stopped
+  // a camera that always says yes, and a recorder that hands over one chunk when stopped. Like a browser's, the
+  // recorder won't start on a stream whose tracks have all ended.
   class FakeRecorder {
     static isTypeSupported(m) { return m === "video/webm"; }
-    constructor(stream, opts = {}) { this.mimeType = opts.mimeType || "video/webm"; this.state = "inactive"; env.recorders.push(this); }
-    start() { this.state = "recording"; if (this.onstart) this.onstart(); }
+    constructor(stream, opts = {}) { this.stream = stream; this.mimeType = opts.mimeType || "video/webm"; this.state = "inactive"; env.recorders.push(this); }
+    start() {
+      if (!this.stream.getTracks().some((t) => t.readyState === "live")) throw new DOMException("No live tracks", "NotSupportedError");
+      this.state = "recording"; if (this.onstart) this.onstart();
+    }
     stop() {
       this.state = "inactive";
       if (this.ondataavailable) this.ondataavailable({ data: new Blob([new Uint8Array(1024)], { type: this.mimeType }) });
@@ -111,7 +116,9 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   }
   const getUserMedia = () => {
     if (!camera) return Promise.reject(new Error("no camera in tests"));
-    const track = { live: true, stop() { this.live = false; } };
+    // stop() by the page fires no "ended" (as in a browser); env.endCamera() does
+    const track = { readyState: "live", listeners: [], get live() { return this.readyState === "live"; },
+      stop() { this.readyState = "ended"; }, addEventListener(type, f) { if (type === "ended") this.listeners.push(f); } };
     env.tracks.push(track);
     return Promise.resolve({ getTracks: () => [track] });
   };
@@ -160,8 +167,24 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     abort() { this.aborted = true; if (this.onabort) this.onabort(); }
   });
   // app.js's intervals (health pill, progress steps) must not keep the test process alive
-  const realSetInterval = globalThis.setInterval;
-  set("setInterval", (...args) => { const t = realSetInterval(...args); t.unref(); env.intervals.push(t); return t; });
+  const realSetInterval = globalThis.setInterval, realClearInterval = globalThis.clearInterval;
+  const every = [];
+  set("setInterval", (f, ms, ...args) => {
+    const t = realSetInterval(f, ms, ...args); t.unref(); env.intervals.push(t); every.push({ t, ms, run: () => f(...args) }); return t;
+  });
+  set("clearInterval", (t) => { const i = every.findIndex((e) => e.t === t); if (i >= 0) every.splice(i, 1); realClearInterval(t); });
+  env.every = (ms) => every.filter((e) => e.ms === ms).forEach((e) => e.run());
+  const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
+  const later = new Set();
+  set("setTimeout", (f, ms, ...args) => {
+    const e = { ms, run: () => { later.delete(e); f(...args); } };
+    e.t = realSetTimeout(e.run, ms);
+    later.add(e);
+    return e.t;
+  });
+  set("clearTimeout", (t) => { for (const e of later) if (e.t === t) later.delete(e); realClearTimeout(t); });
+  env.fire = (ms) => [...later].filter((e) => e.ms === ms).forEach((e) => { realClearTimeout(e.t); e.run(); });
+  env.endCamera = () => env.tracks.filter((t) => t.live).forEach((t) => { t.readyState = "ended"; t.listeners.forEach((f) => f({ type: "ended" })); });
   // env.advance(ms) moves performance.now() on (think time, the 3-2-1) without waiting for it
   const realNow = performance.now.bind(performance);
   let skew = 0;
@@ -171,7 +194,8 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   const realCreate = URL.createObjectURL;
   URL.createObjectURL = (blob) => { const u = realCreate(blob); env.objectUrls.set(u, blob); return u; };
   env.cleanup = () => {
-    env.intervals.forEach((t) => clearInterval(t)); set("setInterval", realSetInterval);
+    env.intervals.forEach((t) => realClearInterval(t)); set("setInterval", realSetInterval); set("clearInterval", realClearInterval);
+    set("setTimeout", realSetTimeout); set("clearTimeout", realClearTimeout);
     delete performance.now; URL.createObjectURL = realCreate;
   };
 

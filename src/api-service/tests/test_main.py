@@ -981,6 +981,35 @@ def test_json_bodies_are_bounded(calls):
     assert browser().post("/consent/withdraw", json={}).status_code == 200
 
 
+def test_a_chunked_body_too_large_for_a_model_route_is_413_and_logged_as_one(calls, capsys):
+    """FastAPI turns an error raised while it reads a model's body into a 400: the limit reads the body itself,
+    inside the request log, so the refusal arrives and is logged as a 413 (a WARNING, not a server error)."""
+    chunks = (b"x" * 65536 for _ in range(main.MAX_JSON_BODY // 65536 + 2))   # no Content-Length
+    client = browser()
+    capsys.readouterr()
+    r = client.put("/learner/memory", content=chunks, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413 and r.headers.get("X-Request-ID")
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"stage": "request"' in line]
+    assert [(e["http_status"], e["severity"]) for e in logged] == [(413, "WARNING")]
+
+
+def test_owner_json_goes_last_so_a_partial_delete_keeps_the_folder_ours(calls, monkeypatch, tmp_path):
+    folder = tmp_path / "mine"
+    folder.mkdir()
+    (folder / "owner.json").write_text('{"user_hash": "u"}')
+    (folder / "result.json").write_text("{}")
+    real = main.store_delete
+
+    def flaky(session_id, name):
+        if name == "result.json":
+            raise OSError("503")
+        real(session_id, name)
+    monkeypatch.setattr(main, "store_delete", flaky)
+    with pytest.raises(OSError):
+        main.delete_session_files("mine")
+    assert main.session_owner("mine") == "u"
+
+
 def test_a_marker_write_whose_response_was_lost_is_still_ours(monkeypatch):
     stored = {}
 

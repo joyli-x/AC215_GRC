@@ -93,7 +93,8 @@ function identify() {
 // one, so it can't make the browser swap its cookie. Sent on every API call (fetch and XHR to /api), never to storage.
 const PAGE_HEADERS = { "X-GRC-Page": "1" };
 
-// One API call: {status, body}; status 0 when the server can't be reached (or the call was aborted).
+// One API call: {status, body}; status 0 when the server can't be reached (or the call was aborted, `opts.signal`:
+// call() then stops waiting for GET /me too).
 // A 204 or an empty reply has body null. fetchApi doesn't wait for meReady: only the GET /me calls above use it.
 async function fetchApi(path, opts = {}) {
   let r;
@@ -103,13 +104,23 @@ async function fetchApi(path, opts = {}) {
   if (r.status !== 204) { try { body = await r.json(); } catch { /* empty or not JSON */ } }
   return { status: r.status, body };
 }
+// Waits for `p`, but no longer than until `signal` aborts (Cancel during a wait for GET /me); then resolves undefined.
+function untilAborted(p, signal) {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.resolve();
+  return Promise.race([p, new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }))]);
+}
 async function call(path, opts = {}) {
-  await meReady;
+  const aborted = () => !!opts.signal && opts.signal.aborted;
+  await untilAborted(meReady, opts.signal);
+  if (aborted()) return { status: 0, body: null };
   const r = await fetchApi(path, opts);
   // Refused for want of the cookie although cookies are on: GET /me, then the same request once more. Safe: api-service
   // refuses these before doing anything (rounds, POST /uploads, consent, calibration). /analyze doesn't come here.
-  if (cookiesOff() || !noIdentity(r.status, r.body) || !(await identify())) return r;
-  return fetchApi(path, opts);
+  if (cookiesOff() || !noIdentity(r.status, r.body)) return r;
+  const fixed = await untilAborted(identify(), opts.signal);
+  if (aborted()) return { status: 0, body: null };
+  return fixed ? fetchApi(path, opts) : r;
 }
 // The same, throwing an Error with the server's message (and .status, .body) unless it's a 2xx.
 async function request(path, opts = {}) {
@@ -153,6 +164,9 @@ document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click
   if (isRecording()) { $("go-hint").textContent = "Stop your recording first, then switch pages."; return; }
   show(b.dataset.view);
 }));
+// A reply that comes late (a slow server, or held behind the start-up GET /me) may change the screen only while the
+// user is still on the page they clicked from and nothing is recording, counting down or being analyzed.
+const stillOn = (view) => current === view && !job && !prep && !isRecording();
 // Back on Progress and Settings: wherever you were before (never a half-finished upload).
 const backTo = () => previous === "retry" ? (lastResult ? "results" : "practice")
   : ["processing", current].includes(previous) ? "practice" : previous;
@@ -161,21 +175,24 @@ $("settings-back").addEventListener("click", () => show(backTo()));
 $("drills-back").addEventListener("click", () => show(backTo()));
 
 /* ---------- API health pill ----------
-   Once a minute, and not while the tab is hidden: each check can wake the scaled-to-zero services. */
-const HEALTH_MS = 60000;
-let healthAt = 0;
+   Once a minute, and not while the tab is hidden: each check can wake the scaled-to-zero services. One check at a
+   time, given up after 10 s, so a server that stops answering doesn't collect a stuck request every minute. */
+const HEALTH_MS = 60000, HEALTH_WAIT_MS = 10000;
+let healthAt = 0, healthBusy = false;
 async function pollHealth() {
-  const pill = $("pill");
+  if (healthBusy) return;
+  healthBusy = true;
+  const pill = $("pill"), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), HEALTH_WAIT_MS);
   healthAt = Date.now();
   try {
-    const r = await fetch(api("/health"), { headers: PAGE_HEADERS });
+    const r = await fetch(api("/health"), { headers: PAGE_HEADERS, signal: ctl.signal });
     const h = healthSummary(await r.json());
     pill.classList.toggle("down", h.down);
     $("pill-text").textContent = h.text;
   } catch {
     pill.classList.add("down");
     $("pill-text").textContent = "API · unreachable";
-  }
+  } finally { clearTimeout(timer); healthBusy = false; }
 }
 function startHealth() {
   pollHealth();
@@ -406,6 +423,7 @@ function renderRoundFollowup() {
   }
 }
 async function loadRoundFollowup(btn) {
+  const from = current;
   btn.disabled = true; btn.textContent = "Picking a question…";
   const old = btn.nextElementSibling;
   if (old && old.classList.contains("error")) old.remove();       // one message per button, not a stack
@@ -414,8 +432,9 @@ async function loadRoundFollowup(btn) {
     renderRound();
     showRoundStatus();
   } catch (e) {
-    // the round is gone (memory deleted, maybe in another tab): every click would get the same 404
-    if (e.status === 401 || e.status === 404) return roundLost(ROUND_GONE_FOLLOWUP_TEXT);
+    // the round is gone (memory deleted, maybe in another tab): every click would get the same 404. Dropped (back to
+    // Home) only if Home is still on screen with nothing under way; otherwise the next click finds out again.
+    if ((e.status === 401 || e.status === 404) && stillOn(from)) return roundLost(ROUND_GONE_FOLLOWUP_TEXT);
     btn.disabled = false; btn.textContent = "Get my follow-up question";
     // the 409 that carries the round's progress: some answers have no valid scores yet
     const ungraded = e.status === 409 && e.body && e.body.detail && typeof e.body.detail === "object" && !Array.isArray(e.body.detail);
@@ -580,9 +599,12 @@ $("retry-back").addEventListener("click", () => {
   show(drill ? "drills" : inRound ? "practice" : lastResult ? "results" : "practice");
 });
 
-/* "Answer a different question": same exercise and goal, a new question (written or suggested). */
+/* "Answer a different question": same exercise and goal, a new question (written or suggested). Not during a
+   recording or think time: the recording, or the countdown showing the question, would be for the old one. */
+const COUNTDOWN_BUSY_TEXT = "Cancel the countdown first, then change the question.";
 function useRetryQuestion(q, label) {
   if (!retry || isRecording()) return;      // never relabel a recording in progress (as pickQuestion)
+  if (prep) { $("retry-alt-status").textContent = COUNTDOWN_BUSY_TEXT; return; }
   retry.question = q; question = q;
   if (retry.exercise) retry.exercise = { ...retry.exercise, followup: null };
   $("retry-q-label").textContent = label;
@@ -599,6 +621,7 @@ $("retry-own-go").addEventListener("click", () => {
 $("retry-regen").addEventListener("click", async () => {
   const mine = retry;
   if (!mine || isRecording()) return;
+  if (prep) { $("retry-alt-status").textContent = COUNTDOWN_BUSY_TEXT; return; }
   const status = $("retry-alt-status"), btn = $("retry-regen");
   const now = mine.question ? mine.question.question_text : "";
   const seen = new Set([now, ...(mine.suggested || [])]);
@@ -682,8 +705,14 @@ $("tab-upload").addEventListener("click", () => selectTab("upload"));
 // stream granted after the user left is stopped at once instead of staying live.
 let camPending = null, camGen = 0;
 const camMessage = (text) => { $("cam-empty").querySelector("p").textContent = text; };
+// The camera can stop on its own (unplugged, or its permission taken back from the address bar): its tracks end. A
+// stream with no live track is no camera; the recorder can't start on it.
+const CAMERA_STOPPED_TEXT = "The camera stopped. Turn it on again.";
+const camLive = () => !!stream && stream.getTracks().some((t) => t.readyState !== "ended");
+function cameraStopped() { cameraOff(); showError(CAMERA_STOPPED_TEXT); }
 async function cameraOn() {
-  if (stream) return true;
+  if (camLive()) return true;
+  if (stream) cameraOff();                 // ended: ask for it again
   if (camPending) return camPending;
   if (window.isSecureContext === false) {
     camMessage("Recording needs a secure page (https://) or localhost. Upload a video instead.");
@@ -704,6 +733,9 @@ async function cameraOn() {
     }
     if (gen !== camGen || stream) { s.getTracks().forEach((t) => t.stop()); return !!stream; }
     stream = s;
+    // Ended by the browser, not by cameraOff (stop() fires no "ended"). During a recording the recorder stops on its
+    // own and finishRec keeps what was recorded.
+    s.getTracks().forEach((t) => t.addEventListener("ended", () => { if (stream === s && !isRecording()) cameraStopped(); }));
     $("preview").srcObject = stream;
     $("preview").hidden = false; $("playback").hidden = true; $("cam-empty").hidden = true;
     $("rec-start").disabled = false;
@@ -795,10 +827,19 @@ function startRec() {
   const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
     .find((m) => MediaRecorder.isTypeSupported(m)) || "";
   chunks = [];
-  recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
-  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  recorder.onstop = finishRec;
-  recorder.start(1000);
+  try {
+    recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
+    recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    recorder.onstop = finishRec;
+    recorder.start(1000);
+  } catch {
+    // The camera stopped during think time (its tracks ended without an "ended" event): no recording, the camera
+    // off, and Start recording and Analyze back as before think time.
+    recorder = null;
+    cameraStopped();
+    recControlsBack();
+    return;
+  }
   recT0 = performance.now(); recCapped = false;
   if (liveGaze) liveGaze.reset();
   recordingGaze = true; liveShareNow = null; $("gaze-summary").hidden = true;
@@ -849,6 +890,7 @@ $("think-opt").value = String(thinkSeconds(store.get("grc_think")));
 $("think-opt").addEventListener("change", (e) => store.set("grc_think", String(thinkSeconds(e.target.value))));
 function beginPrep() {
   if (!stream || prep || isRecording()) return;
+  if (!camLive()) return cameraStopped();
   prep = { t0: performance.now(), thinkS: thinkSeconds(store.get("grc_think")), timer: null };
   $("prep-q").textContent = question && question.question_text
     ? "“" + question.question_text + "”" : "No question: answer whatever you'd like to practice.";
@@ -883,9 +925,13 @@ function endPrep() {
 function cancelPrep() {
   if (!prep) return;
   endPrep();
-  $("rec-start").hidden = false;
+  recControlsBack();
+}
+// Start recording and Analyze as before think time: the answer chosen before, if any, can be analyzed again.
+function recControlsBack() {
+  $("rec-start").hidden = false; $("rec-stop").hidden = true;
   $("rec-redo").hidden = !(file && fileSource === "recorded");
-  $("go").disabled = !file || checkingLength;   // the answer chosen before, if any, can be analyzed again
+  $("go").disabled = !file || checkingLength;
 }
 $("prep-skip").addEventListener("click", () => { if (prep) { prep.t0 = performance.now() - prep.thinkS * 1000; tickPrep(); } });
 $("prep-cancel").addEventListener("click", () => { cancelPrep(); $("rec-start").focus(); });
@@ -1038,18 +1084,17 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
 // browser to the server), so a small file skips POST /uploads and a big one is refused (stage "cookies"). With cookies
 // on, a POST /uploads refused for want of the cookie (403) is asked once more after a GET /me (call()). An upload
 // /analyze can't find is sent once more as multipart when it fits (else "Try the upload again" sends it anew, once:
-// analysisFailed). Resolves {status, body, stage, direct}; stage says which call answered.
+// analysisFailed). Resolves {status, body, stage, direct}; stage says which call answered. Cancel (me.ctl) also ends
+// the waits for GET /me at once: the start-up one here, and the one call() asks after a refused POST /uploads.
 async function runAnalysis(me, f, fields, ui) {
   const route = uploadRoute(f.size, navigator.cookieEnabled);
   if (route === "needs_cookies") return { status: 0, body: null, stage: "cookies" };
-  await meReady;                                       // as call() does: the XHRs below don't go through it
+  await untilAborted(meReady, me.ctl.signal);          // as call() does: the XHRs below don't go through it
   if (me.cancelled) return {};
   let step = "multipart", stage = "ticket", uploadId = "";
   if (route === "ticket") {
-    me.ctl = new AbortController();
     const ticket = await call("/uploads", { method: "POST", headers: { "content-type": "application/json" }, signal: me.ctl.signal,
       body: JSON.stringify({ filename: f.name, content_type: videoType(f.name, f.type), size: f.size }) });
-    me.ctl = null;
     if (me.cancelled) return {};
     step = uploadStep("ticket", ticket.status, f.size, ticket.body);
     if (step === "fail" || step === "retry") return { ...ticket, stage };   // the server's answer, if it gave one
@@ -1136,7 +1181,8 @@ async function analyze() {
   startTips();
   show("processing");
 
-  const me = job = { cancelled: false, xhr: null, ctl: null };
+  // ctl: Cancel aborts it, which stops every wait of this job but the XHR (aborted on its own).
+  const me = job = { cancelled: false, xhr: null, ctl: new AbortController() };
   // The menu stays locked (job) until the outcome is on screen, not just until the reply: a menu click in between
   // would clear the exercise or drill (show → setRetry) that onResult and fail still read.
   const release = () => { if (job === me) job = null; };
@@ -1144,28 +1190,31 @@ async function analyze() {
     clearInterval(stageTimer); clearInterval(tipTimer);
     if (me.cancelled) { release(); return show(retry ? "retry" : "record"); }
     // No cookie came with the answer although cookies are on: ask for one now, so the next calls go with it.
-    // The answer itself isn't sent again (it was analyzed, or refused only after the whole upload).
+    // The answer itself isn't sent again by itself (it was analyzed, or refused only after the whole upload).
     const noCookie = noIdentity(out.status, out.body) || (out.body && out.body.history && out.body.history.reason === "no_cookie");
-    if (out.stage === "analyze" && noCookie && !cookiesOff()) identify();
+    const asked = out.stage === "analyze" && noCookie && !cookiesOff() ? identify() : null;
     if (out.stage === "analyze" && out.status === 200 && out.body) {
       lostFile = null;
       // a short beat with every step checked off, so the finish is visible
       drawSteps(analysisProgress({ finished: true, hasQuestion }));
       return setTimeout(() => { release(); onResult(out.body, sid, f); }, REDUCED_MOTION ? 0 : 450);
     }
-    analysisFailed(me, out, q, sid, f).finally(release);
+    analysisFailed(me, out, q, sid, f, asked).finally(release);
   });
 }
-async function analysisFailed(me, out, q, sid, f) {
+// `asked`: the GET /me analyze() asked after a refusal for want of the cookie (identify()), or null.
+async function analysisFailed(me, out, q, sid, f, asked = null) {
   const { status, stage, body } = out, practiceId = (q && q.practice_id) || "";
   // A round answer refused as 401/404: is the round itself gone (memory deleted, another browser identity)?
   // The menu waits for this check, so Cancel can stop it: the failure is then shown as is.
   if (stage === "analyze" && practiceId && (status === 401 || status === 404)) {
-    me.ctl = new AbortController();
     const r = await call("/practice-rounds/" + encodeURIComponent(practiceId), { signal: me.ctl.signal });
-    me.ctl = null;
     if (r.status === 401 || r.status === 404) return roundLost();
   }
+  // Refused for want of the cookie: once that GET /me has answered, the same answer can go again with the cookie
+  // ("Try again", keeping the recording); reloading is the advice only when it failed too. Cancel doesn't wait for
+  // it, and offers the retry (which waits for it: runAnalysis waits for meReady).
+  const identified = asked ? (await untilAborted(asked, me.ctl.signal)) !== false : false;
   // "try again" sends a fresh attempt_id; not for an upload analyzed before, which is no attempt_id clash
   if (stage === "analyze" && practiceId && status === 409 && !uploadAlreadyAnalyzed(status, body)) attemptFor = null;
   // A direct upload /analyze couldn't find: "Try the upload again" once, after asking GET /me again in case the cookie
@@ -1174,7 +1223,7 @@ async function analysisFailed(me, out, q, sid, f) {
   lostFile = lost ? f : null;
   if (lost && !lostAgain && !cookiesOff()) identify();
   // the message, with "Try the upload again" only where trying again can help (logic.js analysisFailure)
-  const { msg, canRetry } = analysisFailure(out, { practiceId, sid, cookieEnabled: navigator.cookieEnabled, lostAgain });
+  const { msg, canRetry } = analysisFailure(out, { practiceId, sid, cookieEnabled: navigator.cookieEnabled, lostAgain, identified });
   fail(msg, canRetry);
 }
 function fail(msg, canRetry) { show(retry ? "retry" : "record"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
@@ -1191,11 +1240,12 @@ function roundLost(text = ROUND_GONE_TEXT) {
   $("round-gone").scrollIntoView({ block: "center" });
 }
 $("go").addEventListener("click", analyze);
-// Cancel stops the upload. Once the video is uploaded the server finishes the analysis anyway (and saves it).
+// Cancel stops the upload, and any wait for GET /me or for the round check. Once the video is uploaded the server
+// finishes the analysis anyway (and saves it).
 $("cancel").addEventListener("click", () => {
   if (!job) return;
   job.cancelled = true;
-  if (job.ctl) job.ctl.abort();
+  job.ctl.abort();
   if (job.xhr) job.xhr.abort();
 });
 
@@ -1253,9 +1303,17 @@ if (darkQuery && darkQuery.addEventListener) {
   darkQuery.addEventListener("change", (e) => { if (!store.get("grc_theme")) applyTheme(e.matches ? "dark" : "light"); });
 }
 
+// The sample (both "See a sample result" buttons wait while it loads; it can wait behind the start-up GET /me). It
+// opens only if Home is still on screen and nothing has started meanwhile (stillOn).
 $("sample").addEventListener("click", async () => {
-  try { const r = await request("/sample"); resultGoal = null; resultExercise = null; openResult(r, null); }
-  catch (e) { showError("Couldn't load the sample result: " + e.message); }
+  if ($("sample").disabled) return;
+  const from = current, busy = (on) => { $("sample").disabled = on; $("hero-sample").disabled = on; };
+  busy(true);
+  try {
+    const r = await request("/sample");
+    if (stillOn(from)) { resultGoal = null; resultExercise = null; openResult(r, null); }
+  } catch (e) { if (stillOn(from)) showError("Couldn't load the sample result: " + e.message); }
+  finally { busy(false); }
 });
 
 /* ================= eye-contact calibration (docs/gaze_training_data.md) ================= */
@@ -1886,7 +1944,7 @@ const COMPARE = [
   ["gaze_on_camera", "Eye contact", pct, "higher"],
 ];
 // The headline after an exercise: did the new answer meet the goal?
-function goalHero(line, r) {
+function goalHero(line) {
   const hero = $("goal-hero");
   hero.hidden = !line || !resultExercise;
   if (hero.hidden) return;
@@ -1962,7 +2020,7 @@ async function loadComparison(r, saved) {
     d.append(el("span", "mark", l.met === true ? "✓ met" : l.met === false ? "○ not yet" : "– n/a"), el("span", "", l.text));
     goalBox.append(d);
   });
-  goalHero(lines[0], r);
+  goalHero(lines[0]);
   if (lines.length) box.hidden = false;
   $("cmp-rows").replaceChildren();
   $("cmp-h").hidden = true; $("cmp-table").hidden = true;      // only for retries with a first attempt
@@ -1998,7 +2056,7 @@ async function anotherQuestion() {
   const r = lastResult, btn = $("re-another"), status = $("re-another-status");
   // Only from this result's page with nothing under way: POST /questions can take a minute, and by then the user may
   // be recording, in think time or analyzing elsewhere. Then its questions stay in homeQs for the next press.
-  const stillHere = () => lastResult === r && current === "results" && !job && !prep && !isRecording();
+  const stillHere = () => lastResult === r && stillOn("results");
   const seen = new Set(answeredTexts);
   const cur = r && questionOf(r);
   if (cur) seen.add(cur.question_text);
@@ -2039,7 +2097,8 @@ $("re-progress").addEventListener("click", () => show("progress"));
 $("results-back").addEventListener("click", () => show(resultsFrom));
 $("dl").addEventListener("click", () => {
   if (!lastResult) return;
-  const { _created_at: _ignored, ...plain } = lastResult;
+  const plain = { ...lastResult };
+  delete plain._created_at;                  // the page's own bookkeeping, not part of the result
   const url = URL.createObjectURL(new Blob([JSON.stringify(plain, null, 2)], { type: "application/json" }));
   const a = document.createElement("a");
   a.href = url; a.download = (lastResult.session_id || "result") + ".json";
@@ -2283,15 +2342,18 @@ function renderHistory(rows) {
   $("pg-history").hidden = false;
 }
 
+// Opens only if Progress is still on screen and nothing has started meanwhile (stillOn).
 async function reopen(sid, btn) {
+  const from = current;
   btn.disabled = true; btn.textContent = "Opening…";
   try {
     const j = await request("/sessions/" + encodeURIComponent(sid));
+    if (!stillOn(from)) return;
     if (!j.result) throw new Error("The full result for this answer is no longer stored; only its scores are in your history.");
     resultGoal = null; resultExercise = null;
     openResult(j.result, j, "progress");
   } catch (e) {
-    $("pg-err").textContent = e.message; $("pg-err").hidden = false;
+    if (stillOn(from)) { $("pg-err").textContent = e.message; $("pg-err").hidden = false; }
   } finally { btn.disabled = false; btn.textContent = "Open"; }
 }
 $("pg-practice").addEventListener("click", () => show("practice"));

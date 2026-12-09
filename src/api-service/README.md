@@ -128,9 +128,12 @@ use; there are no migrations to run.
 | `DELETE /sessions` | deletes this browser's rows **and** each answer's stored files (`result.json`, audio/visual outputs), locally or in the bucket: `{"deleted": n}`, plus `"not_deleted": m` when some files couldn't be deleted now (their rows stay, so pressing again retries). A folder another browser now owns is left alone. Consented calibration data stays (it has its own withdrawal, below), and so does `owner.json` while it does. Practice memory is separate: `DELETE /learner/memory` |
 
 A browser only ever sees its own rows. Database down → 503 `"Session history is unavailable right now."`;
-`/health` reports `history: "postgres" | "sqlite" | "down"`, checked at most every 30 s on two threads of its own.
-Connections time out after 5 s, and after a failed first connection callers fail at once for 10 s, so a
-database that stops answering can't hold the threads uploads and storage use.
+`/health` reports `history: "postgres" | "sqlite" | "down"`, checked at most every 30 s. The check and each
+answer's history write run on four threads of their own and are waited for at most 8 s (then "down", or
+`history_unavailable`); connections time out after 5 s, statements after 10 s, and after a failed first
+connection callers fail at once for 10 s. So a database that stops answering can't hold the threads uploads
+and storage use. "Delete my history" deletes each answer's files, then exactly the rows it listed: a row
+replaced meanwhile (an answer under the same id finishing in another tab) stays, with its new files.
 
 Python helpers for retries: `sessions_db.first_attempt(session_id, user)`, `sessions_db.attempt_chain(...)`,
 `sessions_db.get(...)`, where `user = main.current_user(request)`.

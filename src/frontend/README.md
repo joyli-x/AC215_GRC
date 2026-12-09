@@ -17,13 +17,14 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 | `lighting.js` | live lighting: a port of `src/visual/scripts/video_quality.py` (`frame_metrics`), same thresholds, plus the smoothing for the chip, pure |
 | `live-gaze.js` | runs MediaPipe Face Landmarker on the camera preview and feeds `gaze.js` and `lighting.js`; the only file that touches the camera frames |
 | `logo.svg` | the logo |
-| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, and an optional fake camera and recorder) |
+| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, an optional fake camera and recorder whose tracks a test can end, and a way to run the page's timers early) |
 | `tests/fixtures/` | frames with values computed by the Python code, and the scripts that make them (`make_gaze_fixture.py`, `make_lighting_fixture.py`), so the JavaScript ports are checked against Python |
 
 ## Screens and the API calls behind them
 
 - **Home**: a hero at the top: "Start practicing" scrolls to what's next (an unfinished question, the active round,
-  or the job card, opened with the JD field focused) and "See a sample result" opens a sample Results page.
+  or the job card, opened with the JD field focused) and "See a sample result" opens a sample Results page (both
+  sample buttons wait while it loads; a reply that comes after the user moved on or started an answer is dropped).
   Below it, three ways to start, each a card that opens in place: match a question to a job, type a question,
   or skip (no question). All three lead to Record.
 - **Practice rounds** (docs/LLM_RAG_MS4.md): "Start a practice round" sends the JD + résumé to `POST /practice-rounds`
@@ -46,7 +47,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   says rounds need cookies, and the résumé and JD go only to the untracked `POST /questions`, which keeps nothing).
   If a round answer comes back 401/404 and `GET /practice-rounds/{id}` confirms the round is
   gone, the page drops the round and returns Home, keeping the recording; "Get my follow-up question" answered
-  401/404 drops it too and says the round is gone (another tab may have deleted the memory). Dropping a round (that, or "Delete practice
+  401/404 drops it too and says the round is gone (another tab may have deleted the memory), if Home is still on screen
+  with nothing recording, counting down or analyzing; otherwise the next click finds out again. Dropping a round (that, or "Delete practice
   memory") also drops a question picked from it: the Record page then shows "No question", as Skip does, and the
   next answer is sent without one. `GET /companies` fills the company list.
 - **Record**: the chosen question, then record in the browser (MediaRecorder, webcam + mic, capped at
@@ -58,6 +60,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   if `/uploads` or the PUT fails, a file of 30 MiB or less falls back to multipart, a larger one gets an error:
   "check your connection" only when nothing came back, otherwise the server's own reason (e.g. a 429 or 503
   detail, `uploadErrorText`), with "Try the upload again" (which re-runs the whole sequence) when that can help.
+  A 429 from `/uploads` (busy) stops there for every size, with its message and "Try the upload again": `/analyze`
+  would refuse the whole video the same way, only after receiving all of it.
   `POST /uploads` answers 403 when the request had no cookie (it couldn't be found again): the page asks `GET /me`
   and asks for the ticket once more; still refused, a file of 30 MiB or less goes as multipart and a larger one
   says the server couldn't set up this browser (reload), without "Try the upload again".
@@ -87,7 +91,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   while recording or analyzing, until the result or the error is on screen (a click before that would drop the
   exercise or drill the answer belongs to). Analyze waits during think time (disabled until it is cancelled or the
   recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
-  recording runs is refused. The camera turns off when the analysis starts, and Results' "Review your video" plays
+  recording runs is refused. If the camera stops on its own (unplugged, or its permission taken back: its tracks
+  end), the page turns it off, ends think time, gives back Start recording and Analyze and says "The camera stopped.
+  Turn it on again."; the same if the recorder can't start. The camera turns off when the analysis starts, and Results' "Review your video" plays
   the file that was analyzed. "Hide video" covers the live
   preview while the camera keeps recording (remembered in localStorage `grc_hide_video`). If the upload fails, the
   recording is kept and a "Try the upload again" button appears. Recording needs https or localhost; on plain
@@ -119,8 +125,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 - **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and
   eye contact (in parallel on the server), grading (skipped when there is no question). The server answers once,
   so the server steps are estimates that never reach 100% before the answer arrives. Cancel stops the upload;
-  once the video is uploaded the server still finishes and saves the analysis. After a round answer refused with
-  401/404, Cancel also stops the check whether the round still exists, and the error is shown.
+  once the video is uploaded the server still finishes and saves the analysis. Cancel also ends at once a wait for
+  `GET /me` (the start-up one, or the one asked after a refused `POST /uploads`) and goes back to Record. After a
+  round answer refused with 401/404, Cancel also stops the check whether the round still exists, and the error is shown.
 - **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended":
   the page's own picks (`localFollowups` in `logic.js`; api-service has no follow-ups endpoint), items
   `{kind, area, instruction, goal: {metric, op, target}, baseline}` (content: rubric's weakest dimension;
@@ -139,7 +146,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's
   `recommended_follow_up`). It is still a retry; its result checks the goal against the new answer and shows a
   first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`). Neither way changes the question of a
-  recording in progress, and a suggestion that arrives after the user left this retry, or started recording, think
+  recording in progress or during think time (the countdown shows the question; it says to cancel it first), and a suggestion that arrives after the user left this retry, or started recording, think
   time or an analysis, is dropped.
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
@@ -167,7 +174,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   storage down, or `history.reason: "no_cookie"`: the request had no cookie, so nothing was kept; `historyNote`
   says cookies are off only when they are, else that the server couldn't set up this browser).
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
-  (past answers; Open → `GET /sessions/{id}`). Empty and "history unavailable" states.
+  (past answers; Open → `GET /sessions/{id}`, shown only if Progress is still on screen and no answer was started
+  meanwhile). Empty and "history unavailable" states.
 - **Drills** (nav): single-skill drills in three tracks (STAR structure, Delivery, Presence). Each has a weak vs
   strong example, a prompt (↻ for another), and one goal on a measure the pipeline already returns (a rubric
   dimension, fillers, length, pace, eye contact). Prompts come from the question bank: "Get questions for your
@@ -206,16 +214,18 @@ Safety net, with cookies on (the tries all failed, or the site's cookies were cl
 off in this browser…" makes the page send one more `GET /me` (calls made meanwhile wait for it) and repeat the
 refused request once (`call()`: rounds, `POST /uploads`, consent, calibration; api-service refuses these before
 doing anything). An `/analyze` refused that way, or answered with `history.reason: "no_cookie"`, also triggers the
-`GET /me`, but is never sent again. A no-cookie refusal shown with cookies on says the server couldn't set up this
-browser and to reload (`identityText`), not that cookies are off.
+`GET /me`, but is never sent again by itself: a refused one, once that `GET /me` has answered, says the server
+couldn't set up this browser for this answer, with "Try the upload again" (`IDENTITY_RETRY_TEXT`), which keeps the
+recording. Any other no-cookie refusal shown with cookies on (or that one when the `GET /me` failed too) says the
+server couldn't set up this browser and to reload (`identityText`), not that cookies are off.
 api-service keeps nothing for a request without its cookie: `/analyze` still answers, with `history: {saved: false, reason: "no_cookie"}` (Results says so), and practice rounds,
 `PUT /learner/memory`, `POST /uploads`, consent and calibration answer 403 with a message the page shows. With cookies off
 (`navigator.cookieEnabled === false`) Home, Settings, Progress and Advanced say what needs cookies (history, practice
 rounds and memory, calibration, videos over 30 MB, a Session ID), and the page doesn't start a round or a calibration
 or send a Session ID.
 
-Health pill: `GET /health` once a minute while the tab is visible; a service reported `starting` (waking from
-zero) shows as "starting", not "down".
+Health pill: `GET /health` once a minute while the tab is visible, one at a time, given up after 10 s ("unreachable");
+a service reported `starting` (waking from zero) shows as "starting", not "down".
 
 ## Run it
 

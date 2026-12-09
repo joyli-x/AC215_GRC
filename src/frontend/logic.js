@@ -568,8 +568,9 @@ export function videoType(name, type) {
 }
 // What to do after POST /uploads (stage "ticket") or the PUT to storage (stage "put") answered `status`
 // (0 = no answer): "direct" = go on with the direct upload, "multipart" = send the file to /analyze instead,
-// "fail" = the server refused this file (show why; trying again won't help), "retry" = a file too big for
-// /analyze itself: show why (uploadErrorText), with "Try the upload again" when that can help.
+// "fail" = the server refused this file (show why; trying again won't help), "retry" = stop here and show why
+// (uploadErrorText), with "Try the upload again" when that can help: a file too big for /analyze itself, or a busy
+// server (429), whose /analyze would refuse the whole video the same way, only after receiving all of it.
 export function uploadStep(stage, status, size, body) {
   const ok = status >= 200 && status < 300;
   const fallback = size <= MULTIPART_MAX_BYTES ? "multipart" : "retry";
@@ -577,6 +578,7 @@ export function uploadStep(stage, status, size, body) {
   if (ok) return body && body.upload_id && body.url ? "direct" : fallback;
   if (status === 404) return "multipart";            // no direct upload here (local compose): as before
   if (status === 413 || status === 422) return "fail"; // too large, or not a video type the server takes
+  if (status === 429) return "retry";                 // busy: wait, for any size
   return fallback;                                    // no answer, 5xx, anything else
 }
 // The message when POST /uploads (stage "ticket") or the PUT to storage (stage "put") didn't lead to an upload.
@@ -617,15 +619,20 @@ export const uploadAlreadyAnalyzed = (status, body) => status === 409 && /upload
 // "Try the upload again" can help: no answer, busy (429), a server error, a round answer's 409, or a direct upload
 // /analyze couldn't find (any size; `lostAgain`: it was lost on the try before too, so not again). Any other 4xx,
 // such as the 422 for a video over 10 minutes or a 403 for no cookie, is the server refusing this video: its
-// message, and no retry. api-service's only 502 from /analyze (both services failed) carries a string detail; any
-// other 502 is nginx or the platform not getting an answer from api-service.
-export function analysisFailure({ status, body, stage, direct }, { practiceId = "", sid = "", cookieEnabled, lostAgain = false } = {}) {
+// message, and no retry. Except: /analyze refused for want of the cookie with cookies on, and the GET /me asked after
+// it answered (`identified`), so the same answer can go again with the cookie (IDENTITY_RETRY_TEXT).
+// api-service's only 502 from /analyze (both services failed) carries a string detail; any other 502 is nginx or the
+// platform not getting an answer from api-service.
+export const IDENTITY_RETRY_TEXT = "The server couldn't set up this browser for this answer. Try again.";
+export function analysisFailure({ status, body, stage, direct }, { practiceId = "", sid = "", cookieEnabled, lostAgain = false, identified = false } = {}) {
   const detail = identityText(status, body, cookieEnabled);
   const analyzed = stage === "analyze" && uploadAlreadyAnalyzed(status, body);
   const lost = stage === "analyze" && !!direct && uploadNotFound(status, body), again = lost && lostAgain;
   const bothFailed = status === 502 && !!body && typeof body.detail === "string" && !!body.detail.trim();
+  const reidentified = stage === "analyze" && !!identified && cookieEnabled !== false && noIdentity(status, body);
   const msg = stage === "cookies" ? NEEDS_COOKIES_TEXT
     : again ? UPLOAD_LOST_AGAIN_TEXT
+    : reidentified ? IDENTITY_RETRY_TEXT
     : noIdentity(status, body) ? detail
     : stage === "ticket" || stage === "put" ? uploadErrorText(stage, status, body)
     : !status ? "Couldn't reach the server. Check that the app is running, then try again."
@@ -635,6 +642,7 @@ export function analysisFailure({ status, body, stage, direct }, { practiceId = 
     : status === 409 && sid && !practiceId && !analyzed ? detail + " Clear the Session ID under Advanced, or choose another."
     : detail;
   const canRetry = stage === "cookies" || analyzed || again ? false
+    : reidentified ? true
     : stage === "ticket" ? !status || status === 429 || status >= 500 || (status >= 200 && status < 300)
     : stage === "put" || !status || status === 429 || status >= 500
       || (!!practiceId && status === 409) || lost;

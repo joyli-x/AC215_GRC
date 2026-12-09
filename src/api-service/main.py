@@ -106,6 +106,51 @@ def log_stage(session_id: str, stage: str, started: float, status: str = "ok", e
     print(json.dumps(line), file=sys.stdout, flush=True)
 
 
+# ---- request size: only the two video routes take big bodies ----
+
+MAX_JSON_BODY = 512 * 1024                 # résumé + job description at their limits fit several times over
+
+
+class LimitBodies:
+    """413 for a body over MAX_JSON_BODY on every route but /analyze and calibration (multipart, spooled to
+    disk). The rest is JSON parsed in memory: two 32 MiB bodies could exhaust an instance and kill the
+    analyses running on it. A plain ASGI middleware, so it also counts a body sent without Content-Length.
+    It reads the (small) body itself before the route runs: FastAPI turns any error raised while it reads a
+    model's body into a 400, so a refusal raised from inside the route's reads wouldn't arrive as a 413.
+    Added before request_trace, so it runs inside it: a 413 is logged as one, with its X-Request-ID."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or path == "/analyze" or (path.startswith("/sessions/") and path.endswith("/calibration")):
+            return await self.app(scope, receive, send)
+        too_large = JSONResponse({"detail": "Request body too large."}, status_code=413)
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > MAX_JSON_BODY:
+            return await too_large(scope, receive, send)
+        chunks, seen = [], 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":            # the client left: nothing to answer
+                return
+            chunks.append(message.get("body", b""))
+            seen += len(chunks[-1])
+            if seen > MAX_JSON_BODY:
+                return await too_large(scope, receive, send)
+            if not message.get("more_body", False):
+                break
+        pending = [{"type": "http.request", "body": b"".join(chunks), "more_body": False}]
+
+        async def replay():
+            return pending.pop() if pending else await receive()
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(LimitBodies)
+
+
 @app.middleware("http")
 async def request_trace(request: Request, call_next):
     supplied = request.headers.get("X-Request-ID", "")
@@ -326,7 +371,9 @@ def delete_session_files(session_id: str):
     and so does owner.json while any of it does."""
     names = store_files(session_id)
     keep = {n for n in names if n in TRAINING_FILES}
-    for name in names:
+    # owner.json last, so only once the rest is gone: after a partial failure the folder is still this
+    # browser's, and both its next delete and its next answer under the same id still work.
+    for name in sorted(names, key=lambda n: n == "owner.json"):
         if name in keep or (keep and name == "owner.json"):
             continue
         store_delete(session_id, name)
@@ -609,13 +656,16 @@ async def health():
 
 
 HISTORY_CHECK_S = 30.0
+DB_WAIT_S = 8.0                    # longest a request waits on the history database before going on without it
 _history_check = {"at": None, "state": None, "task": None}
-_db_threads = ThreadPoolExecutor(max_workers=2, thread_name_prefix="health-db")
+# History database calls from /health and /analyze run here, not on asyncio's default threads: a database
+# that stops answering can then hold only these, never the threads uploads and storage use.
+_db_threads = ThreadPoolExecutor(max_workers=4, thread_name_prefix="history-db")
 
 
 async def cached_history_status() -> str:
-    """history_status at most every HISTORY_CHECK_S, one check at a time, on threads of its own: every
-    open tab polls /health, and a database that hangs must not take the threads uploads and storage use."""
+    """history_status at most every HISTORY_CHECK_S and one check at a time (every open tab polls /health);
+    a check that takes longer than DB_WAIT_S reads as "down" while it goes on."""
     now = time.monotonic()
     if _history_check["at"] is not None and now - _history_check["at"] < HISTORY_CHECK_S:
         return _history_check["state"]
@@ -623,7 +673,10 @@ async def cached_history_status() -> str:
     if task is None or task.done():
         task = asyncio.get_running_loop().run_in_executor(_db_threads, history_status)
         _history_check["task"] = task
-    state = await asyncio.shield(task)
+    try:
+        state = await asyncio.wait_for(asyncio.shield(task), DB_WAIT_S)
+    except asyncio.TimeoutError:
+        state = "down"
     _history_check.update(at=time.monotonic(), state=state)
     return state
 
@@ -1005,6 +1058,10 @@ def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bo
         remember(result, user, parent_session_id)
     if result["history"]["saved"]:
         try:
+            # A typed id's folder may have lost owner.json to a "Delete my history" running meanwhile:
+            # put it back, so the folder stays this browser's (a no-op when it is there).
+            if not made_folder:
+                store_create_json(result["session_id"], "owner.json", {"user_hash": user})
             save_result(result["session_id"], result)
         except Exception as exc:          # the row stays, so "Delete my history" still reaches the folder
             result["history"]["result_stored"] = False
@@ -1042,10 +1099,11 @@ def remember(result: dict, user: str, parent_session_id: str = ""):
     the result says history.saved = false and the page can tell the user."""
     started = time.monotonic()
     try:
-        row = sessions_db.record(result, user, parent_session_id.strip() or None)
+        row = _db_threads.submit(sessions_db.record, result, user,
+                                 parent_session_id.strip() or None).result(timeout=DB_WAIT_S)
         result["history"] = {"saved": True, "parent_session_id": row["parent_session_id"]}
         log_stage(result["session_id"], "history", started)
-    except Exception as exc:  # SQLAlchemy, driver or disk errors alike
+    except Exception as exc:  # SQLAlchemy, driver or disk errors, or no answer within DB_WAIT_S, alike
         result["history"] = {"saved": False, "reason": "history_unavailable"}
         log_stage(result["session_id"], "history", started, "error", type(exc).__name__)
 
@@ -1323,46 +1381,3 @@ def withdraw_consents(h: str) -> list[str]:
 
 practice.install(app, sys.modules[__name__])
 sessions_db.install(app, sys.modules[__name__])
-
-
-# ---- request size: only the two video routes take big bodies ----
-
-MAX_JSON_BODY = 512 * 1024                 # résumé + job description at their limits fit several times over
-
-
-class BodyTooLarge(Exception):
-    pass
-
-
-class LimitBodies:
-    """413 for a body over MAX_JSON_BODY on every route but /analyze and calibration (multipart, spooled to
-    disk). The rest is JSON parsed in memory: two 32 MiB bodies could exhaust an instance and kill the
-    analyses running on it. A plain ASGI middleware, so it also counts a body sent without Content-Length."""
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        path = scope.get("path", "")
-        if scope["type"] != "http" or path == "/analyze" or (path.startswith("/sessions/") and path.endswith("/calibration")):
-            return await self.app(scope, receive, send)
-        too_large = JSONResponse({"detail": "Request body too large."}, status_code=413)
-        declared = dict(scope["headers"]).get(b"content-length", b"")
-        if declared.isdigit() and int(declared) > MAX_JSON_BODY:
-            return await too_large(scope, receive, send)
-        seen = 0
-
-        async def counted():
-            nonlocal seen
-            message = await receive()
-            seen += len(message.get("body", b""))
-            if seen > MAX_JSON_BODY:
-                raise BodyTooLarge()
-            return message
-        try:
-            await self.app(scope, counted, send)
-        except* BodyTooLarge:                # (Starlette's middlewares may wrap it in an exception group)
-            await too_large(scope, receive, send)
-
-
-app.add_middleware(LimitBodies)

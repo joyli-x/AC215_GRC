@@ -683,3 +683,275 @@ test("Settings: a failed memory read says it couldn't check and keeps Delete; on
     assert.equal(env.$("mem-delete").hidden, true);
   } finally { env.cleanup(); }
 });
+
+const BUSY = { status: 429, body: { detail: "Too many requests from this browser right now. Wait a few minutes and try again." } };
+
+test("POST /uploads busy (429): the server's message with 'Try the upload again', and the video isn't sent to /analyze", async () => {
+  const env = await loadApp({ route: (req) => { if (req.path === "/uploads") return BUSY; } });
+  try {
+    await settle();
+    await analyzeVideo(env);                                     // small enough for /analyze itself, still not sent
+    assert.equal(env.calls.filter((c) => c.path === "/analyze").length, 0);
+    assert.equal(env.$("err-text").textContent, BUSY.body.detail);
+    assert.equal(env.$("err-actions").hidden, false);
+    assert.equal(env.$("view-record").hidden, false);
+  } finally { env.cleanup(); }
+});
+
+// The 403 api-service gives an answer under a typed Session ID that came without its cookie.
+const SID_NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so an answer under a Session ID can't be kept. Turn cookies on for this site and try again." } };
+
+test("/analyze refused for want of the cookie: once GET /me sets one, 'Try again' keeps the recording and goes with it; reload only if /me fails too", async () => {
+  let meWorks = false, mes = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/me" && ++mes > 1 && !meWorks) return Promise.reject(new Error("unreachable"));
+    if (req.path === "/analyze") return req.cookie ? { status: 200, body: { ...RESULT, session_id: "mysid1" } } : SID_NO_COOKIE;
+  } });
+  try {
+    await settle();
+    env.cookie = false;                                         // this site's cookies were cleared
+    await env.$("q-skip").click();
+    env.$("sid").value = "mysid1";
+    await env.chooseFile();
+    await settle();
+    await env.$("go").click();                                  // /uploads 404 (compose): multipart, refused
+    await settle(20);
+    assert.match(env.$("err-text").textContent, /^The server couldn't set up this browser, so an answer under a Session ID can't be kept\. Reload the page/);
+    assert.equal(env.$("err-actions").hidden, true);
+    meWorks = true;
+    await env.$("go").click();                                  // refused again; this time GET /me sets the cookie
+    await settle(20);
+    assert.equal(env.$("err-text").textContent, "The server couldn't set up this browser for this answer. Try again.");
+    assert.equal(env.$("err-actions").hidden, false);
+    assert.equal(env.cookie, true);
+    await env.$("err-retry").click();
+    await settle(20);
+    assert.equal(env.$("view-results").hidden, false);
+    assert.deepEqual(trail(env, ["/analyze"]), ["/analyze-", "/analyze-", "/analyze+"]);
+  } finally { env.cleanup(); }
+});
+
+test("health pill: one GET /health at a time, and one that doesn't answer is given up after 10 s", async () => {
+  const held = deferred();
+  let n = 0;
+  const env = await loadApp({ route: (req) => { if (req.path === "/health" && ++n === 1) return held.promise; } });
+  const healths = () => env.paths().filter((p) => p === "/health").length;
+  try {
+    await settle();
+    assert.equal(healths(), 1);
+    env.every(60000);                                           // the next minute: the first is still out
+    await settle();
+    assert.equal(healths(), 1);
+    env.fire(10000);                                            // 10 s without an answer
+    await settle();
+    assert.equal(env.$("pill-text").textContent, "API · unreachable");
+    assert.ok(env.$("pill").classList.contains("down"));
+    env.every(60000);
+    await settle();
+    assert.equal(healths(), 2);
+    assert.equal(env.$("pill-text").textContent, "API · ok");
+  } finally { held.resolve(); env.cleanup(); }
+});
+
+test("'See a sample result' answered late (behind the start-up GET /me) doesn't take over an analysis; the buttons wait meanwhile", async () => {
+  const me = deferred(), reply = deferred();
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/me") return me.promise;
+    if (req.path === "/sample") return { status: 200, body: { ...RESULT, session_id: "sample", sample: true } };
+    if (req.path === "/analyze") return reply.promise;
+  } });
+  try {
+    const sample = env.$("sample").click();
+    assert.equal(env.$("sample").disabled, true);
+    assert.equal(env.$("hero-sample").disabled, true);
+    await env.$("q-skip").click();
+    await env.chooseFile();
+    await settle();
+    await env.$("go").click();
+    assert.equal(env.$("view-processing").hidden, false);
+    me.resolve();
+    await sample;
+    await settle();
+    assert.equal(env.$("view-processing").hidden, false, "the analysis stays on screen");
+    assert.equal(env.$("view-results").hidden, true);
+    assert.equal(env.$("sample").disabled, false);
+    reply.resolve({ status: 200, body: RESULT });
+    await settle(10);
+    assert.equal(env.$("view-results").hidden, false);
+    assert.equal(env.$("re-sample").hidden, true);              // the answer's result, not the sample
+  } finally { env.cleanup(); }
+});
+
+test("Progress 'Open' answered after an analysis started doesn't take over the screen", async () => {
+  const opened = deferred(), reply = deferred();
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/progress") return { status: 200, body: { metrics: {} } };
+    if (req.path === "/sessions") return { status: 200, body: { sessions: [{ session_id: "s9", created_at: "2026-12-01T10:00:00Z", question_text: "Old one" }] } };
+    if (req.path === "/sessions/s9") return opened.promise;
+    if (req.path === "/analyze") return reply.promise;
+  } });
+  try {
+    await settle();
+    await env.nav("progress").click();
+    await settle();
+    const open = env.$("hist-rows").children[0].children.at(-1).children[0];
+    const clicked = open.click();
+    await env.nav("practice").click();
+    await analyzeVideo(env);
+    assert.equal(env.$("view-processing").hidden, false);
+    opened.resolve({ status: 200, body: { session: { created_at: "2026-12-01T10:00:00Z" }, result: { ...RESULT, session_id: "s9" } } });
+    await clicked;
+    assert.equal(env.$("view-processing").hidden, false);
+    assert.equal(env.$("view-results").hidden, true);
+    assert.equal(open.disabled, false);
+    reply.resolve({ status: 200, body: RESULT });
+    await settle(10);
+    assert.equal(env.$("re-sid").textContent, "session s1");
+  } finally { env.cleanup(); }
+});
+
+test("'Get my follow-up question' answered 404 during think time: the countdown goes on, and the next click drops the round", async () => {
+  const gone = deferred();
+  let asked = 0;
+  const env = await loadApp({ ...CAMERA, storage: { ...CAMERA.storage, grc_round: JSON.stringify({ practice_id: "p1", answered: { q1: { session_id: "s1", mean: 4 } } }) },
+    route: (req) => {
+      if (req.path === "/practice-rounds/p1") return { status: 200, body: { questions: [{ question_id: "q1", question_text: "Q1" }], progress: {} } };
+      if (req.path === "/practice-rounds/p1/followup") return ++asked === 1 ? gone.promise : { status: 404, body: { detail: "Learner memory does not exist" } };
+    } });
+  try {
+    await settle();
+    const btn = () => env.$("round-followup").children.find((c) => c.id === "round-get-followup");
+    const first = btn();
+    const clicked = first.click();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();                           // think time
+    gone.resolve({ status: 404, body: { detail: "Learner memory does not exist" } });
+    await clicked;
+    assert.equal(env.$("view-record").hidden, false);
+    assert.equal(env.$("prep").hidden, false, "think time goes on");
+    assert.equal(first.disabled, false);
+    await env.$("prep-cancel").click();
+    await env.nav("practice").click();
+    await btn().click();                                         // asked again from Home: now the round is dropped
+    assert.equal(env.$("round-panel").hidden, true);
+    assert.equal(env.$("round-gone").hidden, false);
+    assert.equal(env.storage.has("grc_round"), false);
+  } finally { env.cleanup(); }
+});
+
+test("think time on the follow-up page: the question can't be changed, so the countdown never shows another one", async () => {
+  const env = await loadApp({ ...CAMERA, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  try {
+    await onRetryPage(env);
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();                             // think time
+    assert.equal(env.$("prep-q").textContent, "“Tell me about a project.”");
+    env.$("retry-own").value = "Typed during think time";
+    await env.$("retry-own-go").click();
+    await env.$("retry-regen").click();
+    assert.equal(env.$("retry-q").textContent, "Tell me about a project.");
+    assert.equal(env.$("prep-q").textContent, "“Tell me about a project.”");
+    assert.ok(!env.paths().includes("/questions"));
+    await env.$("prep-cancel").click();
+    await env.$("retry-own-go").click();                          // after the countdown it works as before
+    assert.equal(env.$("retry-q").textContent, "Typed during think time");
+  } finally { env.cleanup(); }
+});
+
+test("Cancel while the analysis waits for the start-up GET /me: back to Record at once, and nothing is sent", async () => {
+  const me = deferred();
+  const env = await loadApp({ route: (req) => { if (req.path === "/me") return me.promise; } });
+  try {
+    await env.$("q-skip").click();
+    await env.chooseFile();
+    await settle();
+    await env.$("go").click();
+    assert.equal(env.$("view-processing").hidden, false);
+    await env.$("cancel").click();
+    await settle();
+    assert.equal(env.$("view-record").hidden, false);
+    await env.nav("drills").click();                              // the menu is free again
+    assert.equal(env.$("view-drills").hidden, false);
+    me.resolve();
+    await settle(20);
+    assert.deepEqual(env.calls.filter((c) => c.path === "/uploads" || c.path === "/analyze"), []);
+  } finally { env.cleanup(); }
+});
+
+test("Cancel while GET /me is asked again after POST /uploads was refused for want of the cookie: back to Record at once", async () => {
+  const again = deferred();
+  let mes = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/me" && ++mes === 2) return again.promise;
+    if (req.path === "/uploads") return req.cookie ? TICKET : UPLOAD_NO_COOKIE;
+  } });
+  try {
+    await settle();
+    env.cookie = false;
+    await analyzeVideo(env);
+    assert.equal(env.$("view-processing").hidden, false);       // waiting for the second GET /me
+    await env.$("cancel").click();
+    await settle();
+    assert.equal(env.$("view-record").hidden, false);
+    again.resolve();
+    await settle(20);
+    assert.deepEqual(trail(env), ["/me-", "/uploads-", "/me-"]);   // the ticket isn't asked for again
+  } finally { env.cleanup(); }
+});
+
+const CAMERA_STOPPED = "The camera stopped. Turn it on again.";
+
+test("the camera ends during think time without a word (the recorder can't start): Start recording and Analyze come back", async () => {
+  const env = await loadApp(CAMERA);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("tab-upload").click();
+    await env.chooseFile("answer.mp4");                           // chosen before: Analyze should come back for it
+    await settle();
+    await env.$("tab-record").click();
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();                             // think time
+    env.tracks[0].readyState = "ended";                           // no "ended" event either
+    env.advance(40000);
+    await settle(250);
+    assert.equal(env.$("prep").hidden, true);
+    assert.equal(env.$("rec-start").hidden, false);
+    assert.equal(env.$("rec-stop").hidden, true);
+    assert.equal(env.$("go").disabled, false);
+    assert.equal(env.$("err-text").textContent, CAMERA_STOPPED);
+    await env.$("cam-on").click();                                // turned on again, it records
+    assert.equal(env.tracks.length, 2);
+    assert.equal(env.$("rec-start").disabled, false);
+  } finally { env.cleanup(); }
+});
+
+test("the camera is unplugged during think time, or found dead at Start recording: it turns off, and nothing records", async () => {
+  const env = await loadApp(CAMERA);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();
+    env.endCamera();                                              // its tracks end: the browser says so
+    assert.equal(env.$("prep").hidden, true);
+    assert.equal(env.$("rec-start").hidden, false);
+    assert.equal(env.$("rec-start").disabled, true);              // the camera is off
+    assert.equal(env.$("err-text").textContent, CAMERA_STOPPED);
+    env.advance(40000);
+    await settle(250);
+    assert.equal(env.recorders.length, 0);
+    await env.$("cam-on").click();
+    env.tracks[1].readyState = "ended";                           // ended without a word before Start recording
+    await env.$("rec-start").click();
+    assert.equal(env.$("prep").hidden, true);
+    assert.equal(env.$("err-text").textContent, CAMERA_STOPPED);
+    assert.equal(env.tracks[1].live, false);
+    await env.$("cam-on").click();
+    env.tracks[2].readyState = "ended";
+    await env.$("cam-on").click();                                // a dead stream isn't "on": a new one is asked for
+    assert.equal(env.tracks.length, 4);
+    assert.equal(env.$("rec-start").disabled, false);
+  } finally { env.cleanup(); }
+});

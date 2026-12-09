@@ -35,7 +35,7 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request
 from sqlalchemy import (JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
-                        create_engine, delete, insert, select)
+                        create_engine, delete, insert, select, tuple_)
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 metadata = MetaData()
@@ -104,7 +104,10 @@ def engine():
         pool = {} if url.startswith("sqlite") else {
             "pool_size": int(os.environ.get("DB_POOL_SIZE", "3")),
             "max_overflow": int(os.environ.get("DB_MAX_OVERFLOW", "2")), "pool_recycle": 1800,
-            "pool_timeout": CONNECT_TIMEOUT_S, "connect_args": {"connect_timeout": CONNECT_TIMEOUT_S}}
+            "pool_timeout": CONNECT_TIMEOUT_S,
+            # Postgres ends a statement (or a wait for a lock) that runs too long, so one can't hold a pool slot.
+            "connect_args": {"connect_timeout": CONNECT_TIMEOUT_S,
+                             "options": "-c statement_timeout=10000 -c lock_timeout=5000"}}
         eng = create_engine(url, pool_pre_ping=True, **pool)
         try:
             metadata.create_all(eng)          # if this fails we retry after RETRY_AFTER_S
@@ -261,19 +264,26 @@ def progress(user: str) -> dict:
     return {"session_count": len(rows), "metrics": out}
 
 
-def session_ids(user: str) -> list[str]:
+def listed_rows(user: str) -> list[tuple]:
+    """(session_id, created_at) of each of this user's rows."""
     with engine().connect() as conn:
-        return [r[0] for r in conn.execute(select(practice_sessions.c.session_id)
-                                           .where(practice_sessions.c.user_hash == user))]
+        return [tuple(r) for r in conn.execute(select(practice_sessions.c.session_id, practice_sessions.c.created_at)
+                                               .where(practice_sessions.c.user_hash == user))]
 
 
-def forget(user: str, ids: list[str] | None = None) -> list[str]:
-    """Delete this user's rows (only those in `ids` if given); returns the session ids deleted."""
+def forget(user: str, ids: list[str] | None = None, rows: list[tuple] | None = None) -> list[str]:
+    """Delete this user's rows (only those in `ids`, or only these exact (session_id, created_at) `rows`,
+    if given); returns the session ids deleted. With `rows`, a row an answer replaced since it was listed
+    stays: its new files weren't deleted, and the row is the only way back to them."""
     where = practice_sessions.c.user_hash == user
     if ids is not None:
         if not ids:
             return []
         where = where & practice_sessions.c.session_id.in_(ids)
+    if rows is not None:
+        if not rows:
+            return []
+        where = where & tuple_(practice_sessions.c.session_id, practice_sessions.c.created_at).in_(rows)
     with engine().begin() as conn:
         gone = [r[0] for r in conn.execute(select(practice_sessions.c.session_id).where(where))]
         conn.execute(delete(practice_sessions).where(where))
@@ -337,9 +347,10 @@ def install(app, gateway):
         (consented calibration measurements have their own withdrawal)."""
         user = user_of(request)
         try:
-            ids = session_ids(user)
+            rows = listed_rows(user)
         except SQLAlchemyError as exc:
             raise unavailable(exc) from exc
+        ids = [sid for sid, _ in rows]
 
         def drop(session_id) -> bool:
             try:
@@ -353,9 +364,9 @@ def install(app, gateway):
         # Files first, then rows: a row is the only way back to its files. Each answer is a few GCS
         # calls; in parallel, a long history still deletes in seconds.
         with ThreadPoolExecutor(max_workers=8) as pool:
-            done = [sid for sid, ok in zip(ids, pool.map(drop, ids)) if ok]
+            done = [row for row, ok in zip(rows, pool.map(drop, ids)) if ok]
         try:
-            gone = forget(user, done)
+            gone = forget(user, rows=done)
         except SQLAlchemyError as exc:
             raise unavailable(exc) from exc
         reply = {"deleted": len(gone)}
