@@ -489,3 +489,18 @@ def test_two_overlapping_deletes_dont_put_owner_json_back(client, tmp_path, monk
     monkeypatch.setattr(main, "delete_session_files", other_tab_too)
     assert client.delete("/sessions").json() == {"deleted": 0}
     assert not (tmp_path / "gone" / "owner.json").exists()
+
+
+def test_a_history_check_that_ends_between_polls_still_counts(monkeypatch):
+    """/health waits 4 s; a database that fails after 5 s must still read "down" at the next poll, not the
+    state from before the outage, and that poll must not start another check."""
+    checks = []
+    monkeypatch.setattr(main, "history_status", lambda: checks.append(1) or time.sleep(0.2) or "down")
+    main._history_check.update(at=time.monotonic() - main.HISTORY_CHECK_S - 1, state="postgres")
+
+    async def two_polls():
+        first = await main.cached_history_status(0.05)
+        await asyncio.sleep(0.4)
+        return first, await main.cached_history_status(0.05)
+    assert asyncio.run(two_polls()) == ("postgres", "down")
+    assert len(checks) == 1

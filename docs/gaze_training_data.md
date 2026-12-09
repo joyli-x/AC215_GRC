@@ -239,11 +239,14 @@ into `ingest_report.json`. Only the features are copied, never video.
 
 ```zsh
 cd "$ROOT/src/training"
-gcloud storage cp -r gs://ac215-grc-ml/training/gaze/inputs/v1 inputs_team_v1
-uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2
-gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/
-./run_pipeline.sh v2
+gcloud storage cp -r gs://ac215-grc-ml/training/gaze/inputs/v1 inputs_team_v1 &&
+  uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 &&
+  gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/ &&
+  ./run_pipeline.sh v2
 ```
+
+The steps are chained with `&&`: if ingest stops partway, nothing is uploaded or trained, and `inputs_v2`
+is left as it was (ingest builds `inputs_v2.partial` and swaps it in only once everything worked).
 
 App users appear in results as `app_<first 12 characters of their hash>`, and the evaluation
 holds each of them out as a person, like the team members.
@@ -262,6 +265,11 @@ gcloud storage rm "gs://ac215-grc-ml/training/gaze/inputs/*/labels/app_${H}_gaze
 
 The ML bucket has soft delete turned off (`infra/gcp_setup.sh`), like the sessions and learners
 buckets, so these files can't be restored afterwards.
+
+Consents given on the page api-service served at its own address until 2 December 2026 were filed under
+that page's random id (kept in that browser) and never showed a withdraw code. Opening the api-service
+address in the same browser shows a small page with a **Withdraw that consent** button
+(`POST /consent/withdraw {"client_id": ...}`; that id grants withdrawal only).
 
 This deliberately breaks exact reproduction of earlier runs that used their data: honoring
 withdrawal comes first. Models already trained stay in the registry until the next pipeline run

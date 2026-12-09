@@ -1130,3 +1130,34 @@ async def test_a_client_that_leaves_mid_body_gets_a_4xx_not_a_500():
         raise AssertionError("the route must not run without its body")
     await main.LimitBodies(route)({"type": "http", "path": "/learner/memory", "method": "PUT", "headers": []}, receive, send)
     assert sent[0]["type"] == "http.response.start" and sent[0]["status"] == 400
+
+
+def test_json_nested_too_deep_is_a_bad_request_not_a_500(calls):
+    deep = "[" * 100000 + "]" * 100000
+    headers = {"content-type": "application/json"}
+    assert browser().post("/questions", content=deep, headers=headers).status_code == 400
+    assert browser().post("/sessions/deep1/consent", content=deep, headers=headers).status_code == 400
+    assert browser().post("/uploads", content=deep, headers=headers).status_code in (400, 404)
+    assert browser().post("/consent/withdraw", content=deep, headers=headers).status_code == 200   # {} = this browser
+    r = browser().post("/sessions/deep2/calibration", files={"video": ("c.webm", b"v")}, data={"gaze_task": deep})
+    assert r.status_code == 422
+
+
+def test_consent_from_the_earlier_page_can_still_be_withdrawn(gaze, tmp_path):
+    """The page once served at "/" filed consents under its localStorage id and showed no withdraw code."""
+    folder = tmp_path / "legacy1"
+    folder.mkdir()
+    (folder / "consent.json").write_text(json.dumps({
+        "schema_version": 1, "session_id": "legacy1", "user_hash": main.user_hash("old-page-uuid"),
+        "training_consent": True, "consent_version": "2026-11-v1", "consented_at": "2026-11-15T02:01:00Z",
+        "withdrawn_at": None}))
+    (folder / "calibration_evaluate.parquet").write_bytes(b"features")
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 0   # not this cookie's
+    r = TestClient(main.app).post("/consent/withdraw", json={"client_id": "old-page-uuid"})
+    assert r.status_code == 200 and r.json()["withdrawn_sessions"] == 1
+    assert not (folder / "calibration_evaluate.parquet").exists()
+    assert json.loads((folder / "consent.json").read_text())["withdrawn_at"]
+    assert TestClient(main.app).post("/consent/withdraw", json={"client_id": ""}).status_code == 422
+    page = TestClient(main.app).get("/", headers={"accept": "text/html,*/*"})
+    assert page.headers["content-type"].startswith("text/html") and "grc_client_id" in page.text
+    assert "connect-src 'self'" in page.headers["content-security-policy"]

@@ -55,7 +55,12 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   questions changed, so start a new round for a follow-up (`followupRoundGone`). A follow-up that arrives after the
   user opened another result (the sample, a past answer) changes Results' round box only for that round's answers. Dropping a round (that, or "Delete practice
   memory") also drops a question picked from it: the Record page then shows "No question", as Skip does, and the
-  next answer is sent without one. `GET /companies` fills the company list.
+  next answer is sent without one. A Delete that answers while the Record or Follow-up page shows a round question
+  (opened while the Delete was out) goes back to Home, which says the round is gone; while it is out, Start
+  recording on a round question waits, and Delete itself is refused during think time or a recording. "Start a new
+  round", and a new round, drop a question picked from the old one too (no continue strip, no "question i of N"),
+  unless it is being recorded or analyzed: that answer still counts for the old round, which the server keeps.
+  `GET /companies` fills the company list.
 - **Record**: the chosen question, then record in the browser (MediaRecorder, webcam + mic, capped at
   1.2 Mbit/s video + 96 kbit/s audio, stops at 3 min, so an answer stays under 30 MB) or upload a file. Sending
   it (`runAnalysis` in `app.js`, `uploadStep` in `logic.js`): `POST /uploads` `{filename, content_type, size}`,
@@ -122,8 +127,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   is uploaded. If the model can't load (offline, old browser, blocked CDN) the hint says so (it needs an internet
   connection) and recording works as before. If it loaded but 20 frames in a row fail (no WebGL, a lost GPU), the
   hints stop with their own notice that doesn't blame the connection (`live-gaze.js` sends `reason: "load"` or
-  `"frames"`, `liveHintsOffText`). If that happens during a recording the notice stays when the recording stops:
-  no "Live estimate", which would cover only the part before (`recordingShare`).
+  `"frames"`, `liveHintsOffText`). The notice stays through a recording and after it (no update comes once the
+  hints give up, so the page keeps it); if they give up during one there is no "Live estimate", which would cover
+  only the part before (`recordingShare`).
   The Calibrate button opens a popup (also opened by Re-calibrate in Settings): a new `cal…` session id of its
   own (never the Session ID field, and never reused by an answer), `POST /sessions/{id}/consent`
   `{training_consent, consent_version}`, then `/calibration`; after consent the popup shows the `withdraw_code` and
@@ -134,8 +140,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   as two different browsers); a 403 from either call is shown with the server's message. While consent is sent and
   the camera is asked for, the status says so ("Saving your consent…", "Waiting for the camera…"); closing the popup
   then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
-  started meanwhile. If the camera stops during the task (unplugged, or its permission taken back), nothing is
-  uploaded and the popup says to start again: only a task that ran every step is sent, with `completed: true`.
+  started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on.
+  If the camera stops during the task (unplugged, or its permission taken back), nothing is uploaded and the popup
+  says to start again: only a task that ran every step is sent, with `completed: true`.
   Every status is written to the popup and to Settings' calibration line, so an outcome that comes after the popup
   was closed (an upload that fails) still shows in Settings.
 - **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and

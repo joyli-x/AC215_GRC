@@ -407,11 +407,14 @@ visual and training, with instructions for each, is in `docs/gaze_training_data.
 To turn consented sessions into a new pipeline input version, keeping the team's own data:
 
 ```zsh
-gcloud storage cp -r gs://$BUCKET/training/gaze/inputs/v1 inputs_team_v1
-uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2
-gcloud storage cp -r inputs_v2/* gs://$BUCKET/training/gaze/inputs/v2/
-./run_pipeline.sh v2
+gcloud storage cp -r gs://$BUCKET/training/gaze/inputs/v1 inputs_team_v1 &&
+  uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 &&
+  gcloud storage cp -r inputs_v2/* gs://$BUCKET/training/gaze/inputs/v2/ &&
+  ./run_pipeline.sh v2
 ```
+
+The steps are chained with `&&`: if ingest stops partway, nothing is uploaded or trained, and `inputs_v2`
+is left as it was (ingest builds `inputs_v2.partial` and swaps it in only once everything worked).
 
 `inputs_v2/ingest_report.json` lists every session: accepted, or skipped and why (no consent,
 withdrawn, task not finished, features not kept, face not visible, mirrored video, ...).

@@ -110,6 +110,10 @@ services:
       context: ./src/audio
     container_name: audio
     restart: unless-stopped
+    # work files (a copy of the voice, face landmarks) are deleted after each request; a killed or
+    # restarted container must not keep them either
+    tmpfs:
+      - /tmp:exec,mode=1777   # like a normal /tmp (some libraries run code from it)
     env_file:
       - path: .env
         required: false
@@ -144,6 +148,10 @@ services:
       context: ./src/visual
     container_name: visual
     restart: unless-stopped
+    # work files (a copy of the voice, face landmarks) are deleted after each request; a killed or
+    # restarted container must not keep them either
+    tmpfs:
+      - /tmp:exec,mode=1777   # like a normal /tmp (some libraries run code from it)
     volumes:
       - ${SESSIONS_HOST_DIR:-./sessions}:/sessions
     depends_on:

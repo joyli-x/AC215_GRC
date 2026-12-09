@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, deferred, settle } from "./fake-dom.js";
 import { SESSION_ID_NEEDS_COOKIES_TEXT, SESSION_ID_RESERVED_TEXT, MULTIPART_MAX_BYTES, UPLOAD_LOST_AGAIN_TEXT,
-  FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT } from "../logic.js";
+  FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT, liveHintsOffText } from "../logic.js";
 
 const NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so this can't be kept. Turn cookies on for this site." } };
 const UPLOAD_NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." } };
@@ -1339,4 +1339,208 @@ test("the camera allowed after a refusal: 'access was blocked' goes, and the usu
     assert.equal(env.$("cam-empty").hidden, false);
     assert.equal(p.textContent, usual);
   } finally { env.cleanup(); }
+});
+
+/* ---------- round-10 audit: a deleted memory under a round question, new rounds, calibration reopened, live hints ---------- */
+const ROUND_P1_FOLLOWUP = { status: 200, body: { ...ROUND_P1.body, followup: FOLLOWUP.body } };
+const answerFollowup = (env) => env.$("round-followup").children.find((c) => c.id === "round-answer-followup").click();
+
+test("'Delete practice memory' answered while the round's follow-up page is open: Home says the round is gone, and the next answer goes as Record shows", async () => {
+  const del = deferred();
+  const env = await loadApp({ ...CAMERA, storage: { ...CAMERA.storage, ...DONE_ROUND }, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1_FOLLOWUP;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return del.promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    env.$("own-q").value = "My own question";
+    await env.$("own-q-go").click();                                // Home's own pick
+    await env.nav("settings").click();
+    const deleting = env.$("mem-delete").click();                   // the DELETE is still out...
+    await settle();
+    await env.nav("practice").click();
+    await answerFollowup(env);                                      // ...while the round's follow-up opens
+    assert.equal(env.$("retry-q").textContent, "F1 question");
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();                               // no take on the round's question meanwhile
+    assert.equal(env.$("prep").dataset.phase, undefined);           // no think time
+    env.advance(40000); await settle(250);
+    assert.equal(env.recorders.length, 0);
+    assert.match(env.$("go-hint").textContent, /being deleted/);
+    del.resolve({ status: 204 });
+    await deleting;
+    assert.equal(env.$("view-practice").hidden, false);
+    assert.equal(env.$("round-gone").hidden, false);
+    assert.match(env.$("round-gone").textContent, /practice memory was deleted/);
+    assert.equal(env.$("round-panel").hidden, true);
+    // the Record page shows what the next answer is sent with: Home's own question, in no round
+    await env.$("q-continue-go").click();
+    assert.equal(env.$("q-chosen-text").textContent, "My own question");
+    assert.doesNotMatch(env.$("go-hint").textContent, /being deleted/);
+    await env.chooseFile();
+    await settle();
+    await env.$("go").click();
+    await settle(10);
+    const sent = env.calls.find((c) => c.path === "/analyze").body;
+    assert.equal(sent.get("question_text"), "My own question");
+    assert.equal(sent.has("practice_id"), false);
+  } finally { env.cleanup(); }
+});
+
+test("'Delete practice memory' answered while Record shows a round question: Home says the round is gone", async () => {
+  const del = deferred();
+  const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return del.promise;
+  } });
+  try {
+    await settle();
+    await env.nav("settings").click();
+    const deleting = env.$("mem-delete").click();
+    await settle();
+    await env.$("re-round-next").click();                           // the round's first question, on Record
+    assert.equal(env.$("q-chosen-label").textContent, "Practice round · question 1 of 1");
+    del.resolve({ status: 204 });
+    await deleting;
+    assert.equal(env.$("view-practice").hidden, false);
+    assert.equal(env.$("round-gone").hidden, false);
+    assert.equal(env.$("q-continue").hidden, true);                 // nothing picked any more
+    assert.equal(env.$("q-chosen-label").textContent, "No question");
+  } finally { env.cleanup(); }
+});
+
+test("'Delete practice memory' during think time or a recording is refused: 'Stop your recording first.'", async () => {
+  const env = await loadApp(CAMERA);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();                               // think time
+    await env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Stop your recording first.");
+    env.advance(40000); await settle(250);                          // recording
+    assert.equal(env.recorders.at(-1).state, "recording");
+    env.$("mem-delete-status").textContent = "";
+    await env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Stop your recording first.");
+    assert.ok(!env.calls.some((c) => c.path === "/learner/memory" && c.method === "DELETE"));
+  } finally { env.cleanup(); }
+});
+
+test("'Start a new round', or a new round, drops a question picked from the old one; a question of your own stays", async () => {
+  let n = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/practice-rounds") {
+      const id = "p" + ++n;
+      return { status: 200, body: { practice_id: id, questions: [{ question_id: id + "q1", question_text: "Round " + n + " Q1" },
+        { question_id: id + "q2", question_text: "Round " + n + " Q2" }], progress: {} } };
+    }
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();                                    // round p1
+    await env.$("re-round-next").click();                           // its first question, on Record
+    assert.equal(env.$("q-chosen-label").textContent, "Practice round · question 1 of 2");
+    await env.nav("practice").click();
+    assert.equal(env.$("q-continue").hidden, false);
+    await env.$("q-go").click();                                    // a new round, p2: p1's question goes
+    assert.equal(env.$("q-continue").hidden, true);
+    assert.equal(env.$("q-chosen-label").textContent, "No question");
+    await env.$("re-round-next").click();                           // p2's first question
+    assert.equal(env.$("q-chosen-text").textContent, "Round 2 Q1");
+    await env.nav("practice").click();
+    await env.$("round-new").click();                               // "Start a new round": it goes too
+    assert.equal(env.$("q-continue").hidden, true);
+    assert.equal(env.$("q-chosen-label").textContent, "No question");
+    env.$("own-q").value = "My own question";                       // a question of your own isn't any round's
+    await env.$("own-q-go").click();
+    await env.nav("practice").click();
+    await env.$("q-go").click();
+    assert.equal(env.$("q-continue").hidden, false);
+    assert.equal(env.$("q-continue-text").textContent, "My own question");
+  } finally { env.cleanup(); }
+});
+
+test("a new round that arrives during a recording of the old round's question leaves that take alone", async () => {
+  const second = deferred();
+  let n = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/practice-rounds") return ++n === 1 ? ROUND : second.promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();
+    const asked = env.$("q-go").click();                            // a second round, answered late
+    await settle();
+    await env.$("re-round-next").click();                           // meanwhile: p1's question, recorded
+    await startRecording(env);
+    second.resolve({ status: 200, body: { practice_id: "p2", questions: [{ question_id: "b1", question_text: "B1" }], progress: {} } });
+    await asked;
+    assert.equal(env.$("q-chosen-text").textContent, "Q1");
+    await env.$("rec-stop").click();
+    await settle();
+    await env.$("go").click();
+    await settle(10);
+    assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("practice_id"), "p1");
+  } finally { env.cleanup(); }
+});
+
+test("calibration: reopened while consent or the camera is awaited, the popup keeps its status and the run goes on", async () => {
+  const consent = deferred(), prompt = deferred();
+  const env = await loadApp({ ...CAMERA, route: (req) => { if (/\/consent$/.test(req.path)) return consent.promise; } });
+  const real = navigator.mediaDevices.getUserMedia;
+  navigator.mediaDevices.getUserMedia = (c) => prompt.promise.then(() => real(c));
+  try {
+    await settle();
+    await env.nav("settings").click();
+    await env.$("st-recal").click();
+    const run = env.$("cal-start").click();
+    await settle();
+    assert.equal(env.$("cal-status").textContent, "Saving your consent…");
+    await closePopup(env);
+    await env.$("st-recal").click();                                // reopened from Settings
+    assert.equal(env.$("cal-status").textContent, "Saving your consent…");
+    consent.resolve(CAL_CONSENT);
+    await settle(10);
+    assert.equal(env.$("cal-status").textContent, "Waiting for the camera…");
+    await closePopup(env);
+    await env.$("cal-open").click();                                // reopened with Calibrate
+    assert.equal(env.$("cal-status").textContent, "Waiting for the camera…");
+    assert.equal(env.$("cal-start").disabled, true);
+    prompt.resolve();                                               // allowed: the task starts
+    await settle(20);
+    assert.equal(env.recorders.length, 1);
+    assert.equal(env.$("cal").hidden, false);
+    assert.notEqual(env.$("cal-status").textContent, CAL_CANCELLED);
+    await env.$("cal-cancel").click();
+    await run;
+    assert.equal(env.$("cal-status").textContent, CAL_CANCELLED);
+  } finally { env.cleanup(); }
+});
+
+test("live hints that couldn't run: their notice stays through the recording and after it", async () => {
+  const env = await loadApp({ camera: true, storage: { grc_think: "0" } });
+  const make = document.createElement;
+  document.createElement = (tag) => { const e = make(tag); if (tag === "canvas") e.getContext = () => ({}); return e; };
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    for (let i = 0; i < 100 && env.$("gaze-summary").hidden; i++) await settle(5);   // the model can't load in Node
+    const off = liveHintsOffText("load");
+    assert.equal(env.$("gaze-summary").textContent, off);
+    await env.$("rec-start").click();
+    env.advance(4000); await settle(250);
+    assert.equal(env.recorders.at(-1).state, "recording");
+    assert.equal(env.$("gaze-summary").hidden, false);
+    assert.equal(env.$("gaze-summary").textContent, off);
+    await env.$("rec-stop").click();
+    await settle();
+    assert.equal(env.$("gaze-summary").hidden, false);
+    assert.equal(env.$("gaze-summary").textContent, off);
+  } finally { document.createElement = make; env.cleanup(); }
 });

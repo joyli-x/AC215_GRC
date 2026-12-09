@@ -49,7 +49,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from google.api_core.exceptions import NotFound, PreconditionFailed
 
 import identity
@@ -661,9 +661,47 @@ def sample_result() -> dict:
 
 # ---- endpoints ----
 
+# Until 2 Dec 2026 a page was served here. Its consents are filed under its random id (localStorage
+# grc_client_id, on this origin only) and it never showed a withdraw code: a browser opening this URL gets a
+# small page that can still withdraw them. That id grants withdrawal only.
+LEGACY_WITHDRAW_PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InterviewLens API</title></head>
+<body style="font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem">
+<h1>InterviewLens API</h1>
+<p>This is the app's API. The app itself is the frontend service: open its URL.</p>
+<h2>Consent given on the earlier page here</h2>
+<p id="none">This browser gave no training consent on the earlier page served at this address.</p>
+<p id="some" hidden>This browser used the earlier page served here (before 2 December 2026).
+If it gave consent for its eye-contact measurements to be used for training, you can withdraw it:
+<button id="go" type="button">Withdraw that consent</button></p>
+<p id="status" role="status"></p>
+<script>
+const id = localStorage.getItem("grc_client_id");
+if (id) { document.getElementById("none").hidden = true; document.getElementById("some").hidden = false; }
+document.getElementById("go").addEventListener("click", async () => {
+  const status = document.getElementById("status");
+  status.textContent = "Withdrawing…";
+  try {
+    const r = await fetch("consent/withdraw", { method: "POST", headers: { "content-type": "application/json" },
+                                                body: JSON.stringify({ client_id: id }) });
+    const j = await r.json();
+    status.textContent = r.ok ? "Done: consent withdrawn for " + j.withdrawn_sessions + " session(s), and their "
+      + "measurements deleted." : (j.detail || "That didn't work. Try again later.");
+  } catch { status.textContent = "That didn't work. Try again later."; }
+});
+</script></body></html>"""
+
+
 @app.get("/")
-def index():
-    """This is the API. The page is the frontend service (src/frontend), which forwards /api here."""
+def index(request: Request):
+    """This is the API. The page is the frontend service (src/frontend), which forwards /api here. A browser
+    gets a small page that withdraws consent given on the page that used to be served here."""
+    if "text/html" in request.headers.get("accept", ""):
+        return HTMLResponse(LEGACY_WITHDRAW_PAGE, headers={
+            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "Cache-Control": "no-cache"})
     return {"service": "api-service", "docs": "/docs", "health": "/health",
             "page": "Open the frontend service's URL (src/frontend); it calls this API under /api."}
 
@@ -699,6 +737,9 @@ async def cached_history_status(wait: float = DB_WAIT_S) -> str:
     if task is None or task.done():
         task = asyncio.get_running_loop().run_in_executor(_db_threads, history_status)
         _history_check.update(task=task, started=now)
+        # A check that ends after every caller stopped waiting still counts (the next poll reads it).
+        task.add_done_callback(lambda t: _history_check.update(
+            at=time.monotonic(), state="down" if t.cancelled() or t.exception() else t.result()))
     try:
         state = await asyncio.wait_for(asyncio.shield(task), wait)
     except asyncio.TimeoutError:
@@ -737,7 +778,7 @@ async def questions(request: Request):
     """Forward JD + résumé to the RAG service, which picks questions from the bank."""
     try:
         payload = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
         raise HTTPException(400, "Request body must be JSON")
     if MOCK:
         return {"mock": True, "questions": [sample_result()["question"]]}
@@ -795,7 +836,7 @@ async def create_upload(request: Request):
     identity.require(request, "a direct upload")
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
         raise HTTPException(400, "Request body must be JSON")
     if not isinstance(body, dict):
         raise HTTPException(422, "Body needs filename, content_type and size.")
@@ -1224,7 +1265,7 @@ async def session_consent(session_id: str, request: Request):
     check_session_id(session_id)
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
         raise HTTPException(400, "Request body must be JSON")
     if not isinstance(body, dict):
         raise HTTPException(422, "Body needs training_consent (bool) and consent_version (str).")
@@ -1283,7 +1324,7 @@ async def session_calibration(session_id: str, request: Request, video: UploadFi
     check_session_id(session_id)
     try:
         task = validate_gaze_task(json.loads(gaze_task))
-    except ValueError:
+    except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
         raise HTTPException(422, "gaze_task must be JSON")
     ext = Path(video.filename or "").suffix.lower() or ".webm"
     if ext not in VIDEO_EXTS:
@@ -1337,16 +1378,23 @@ async def consent_withdraw(request: Request):
     Body: {} from the page (this browser, by its cookie), or {"withdraw_code": ...} (returned when
     consent was given) from anywhere else, e.g.
       curl -X POST <api>/consent/withdraw -H 'content-type: application/json' -d '{"withdraw_code": "<code>"}'
+    or {"client_id": ...}: the random id of the page served at "/" until 2 Dec 2026, which filed consents
+    under it and never showed a code ("/" still withdraws them). It grants withdrawal only.
     """
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
         body = {}
     code = body.get("withdraw_code") if isinstance(body, dict) else None
+    legacy = body.get("client_id") if isinstance(body, dict) else None
     if code is not None:
         if not isinstance(code, str) or not WITHDRAW_CODE.fullmatch(code.strip().lower()):
             raise HTTPException(422, "withdraw_code must be 64 hex characters.")
         h = code.strip().lower()
+    elif legacy is not None:
+        if not isinstance(legacy, str) or not 0 < len(legacy) <= 200:
+            raise HTTPException(422, "client_id must be the earlier page's id.")
+        h = user_hash(legacy)
     else:
         h = current_user(request)
     # Limited per code and per instance; per code (not per browser) so nobody can use up someone

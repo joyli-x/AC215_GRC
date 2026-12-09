@@ -304,7 +304,7 @@ $("q-go").addEventListener("click", async () => {
     if (!cookiesOff()) {
       try {
         const j = await startRound({ job_description: jd, resume_text: cv, num_questions: 4, ...prefs });
-        setRound({ practice_id: j.practice_id, questions: j.questions || [], answered: {}, progress: j.progress, followup: null });
+        newRound({ practice_id: j.practice_id, questions: j.questions || [], answered: {}, progress: j.progress, followup: null });
         loadMemory();                              // Settings shows the saved résumé (and its delete button) right away
         openOption("opt-jd", false);
         $("round-panel").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -480,8 +480,16 @@ $("re-round-next").addEventListener("click", () => {
   show("practice");
   if (round && !round.followup) $("round-panel").scrollIntoView({ block: "start" });
 });
+// A new round, or none ("Start a new round"): a question picked from the old one goes with it (no continue strip, no
+// "question i of N"). Not during a take or an analysis of it: that answer still counts for the old round, which the
+// server keeps.
+function newRound(r) {
+  if (!isRecording() && !prep && !job && dropRoundPick(r && r.practice_id)) drawChosen();
+  setRound(r);
+  showContinue();
+}
 $("round-new").addEventListener("click", () => {
-  setRound(null);
+  newRound(null);
   ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === "opt-jd"));
   $("q-list").replaceChildren();
 });
@@ -537,19 +545,33 @@ function renderMemory() {
     (cm ? ", " + cm.attempt_count + " graded round answer" + (cm.attempt_count === 1 ? "" : "s") : "") +
     (weak.length ? ". Recurring weak areas: " + weak.join(", ") + "." : ".");
 }
+// While a DELETE is out no take starts on a round question (beginPrep): the round may be gone when it ends.
+let memDeletes = 0;
+const MEM_DELETING_TEXT = "Wait a moment: your practice memory is being deleted, and this practice round with it.";
+const ROUND_DELETED_TEXT = "Your practice memory was deleted, and its practice round with it. Start a new round or pick another question.";
 $("mem-delete").addEventListener("click", async () => {
+  const s = $("mem-delete-status");
+  // never under a take: its round question would be gone under it
+  if (isRecording() || prep) { s.textContent = "Stop your recording first."; return; }
   if (!window.confirm("Delete your saved résumé, job description, practice rounds and coaching history? Your saved answers stay in your history. This can't be undone.")) return;
-  const s = $("mem-delete-status"); s.textContent = "Deleting…";
+  s.textContent = "Deleting…";
   let text = "Deleted.";
+  memDeletes++;
   try { await request("/learner/memory", { method: "DELETE" }); }
   catch (e) {
     // 404: there was none (Delete stays offered when the read failed): the same clean-up, without "Deleted."
     if (e.status !== 404) { s.textContent = "Couldn't delete: " + e.message; return; }
     text = "There was no practice memory to delete.";
+  } finally {
+    memDeletes--;
+    if ($("go-hint").textContent === MEM_DELETING_TEXT) goHint();
   }
-  // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does.
+  // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does. One
+  // on screen (Record or the follow-up page, opened while the DELETE was out) can't be sent any more: back to Home.
   memorySeq++;                                            // a read still out started before this answer: ignore it
-  memory = null; memoryUnknown = false; if (dropRoundSelection()) chosen = true;
+  memory = null; memoryUnknown = false;
+  const onScreen = ["record", "retry"].includes(current) && stillOn(current) && !!(question && question.practice_id);
+  if (onScreen) roundLost(ROUND_DELETED_TEXT); else if (dropRoundSelection()) chosen = true;
   renderMemory();
   if (!$("q-saved").hidden) { $("jd").value = ""; $("cv").value = ""; }   // Home's copy came from the memory
   $("q-saved").hidden = true;
@@ -560,12 +582,18 @@ $("mem-delete").addEventListener("click", async () => {
 // The Record page then shows "no question", which is what its next answer sends. True if a round question was picked.
 function dropRoundSelection() {
   if (retry && retry.round) setRetry(null);          // the round's follow-up, on the follow-up page
-  const dropped = !!(picked && picked.practice_id);
-  if (dropped) { picked = null; chosen = false; }
-  if (question && question.practice_id) question = null;
+  const dropped = dropRoundPick();
+  if (question && question.practice_id) question = null;   // a retry of a round answer
   setRound(null);
   if (dropped) drawChosen("Your practice round is gone, so this answer has no question. " + NO_QUESTION_TEXT);
   return dropped;
+}
+// Forgets Home's pick if it is a question of a round other than `keep` (of any round when null). True if it was.
+function dropRoundPick(keep = null) {
+  if (!picked || !picked.practice_id || picked.practice_id === keep) return false;
+  picked = null; chosen = false;
+  if (!retry) question = null;                       // without a retry, Home's pick is what /analyze sends
+  return true;
 }
 
 /* ---------- retries ---------- */
@@ -774,6 +802,7 @@ $("cam-on").addEventListener("click", cameraOn);
 
 // Live eye-contact hint (live-gaze.js): a ring and a short label on the preview while the camera is on.
 let liveGaze = null, liveShareNow = null, recordingGaze = false;
+let liveOff = null;               // why the running live hints gave up (live-gaze's "unavailable" reason), else null
 const GAZE_TEXT = {
   loading: "Loading eye-contact hint…", starting: "Finding your face…", on: "Looking at the camera",
   away: "Look back at the lens", noface: "Can't see your face",
@@ -799,7 +828,7 @@ function drawLiveGaze(u) {
   // cleared once the hints give up mid-recording, so finishRec doesn't cover the notice with a partial estimate
   liveShareNow = recordingShare(u, recordingGaze);
   $("gaze-ring").hidden = !show; $("gaze-chip").hidden = !show;
-  if (u && u.status === "unavailable") { $("gaze-summary").hidden = false; $("gaze-summary").textContent = liveHintsOffText(u.reason); }
+  if (u && u.status === "unavailable") { liveOff = u.reason || ""; drawLiveOff(); }
   if (!show) return;
   $("gaze-ring").dataset.state = u.status; $("gaze-chip").dataset.state = u.status;
   $("gaze-text").textContent = GAZE_TEXT[u.status] || "";
@@ -811,8 +840,15 @@ function liveGazeOn() {
 }
 function liveGazeOff() {
   if (liveGaze) liveGaze.stop();
-  liveGaze = null;
+  liveGaze = null; liveOff = null;
   drawLiveGaze(null);
+}
+// The "live hints couldn't run" notice. Once they give up no update comes, so a take keeps it shown (startRec,
+// finishRec) instead of waiting for one. False when the hints haven't given up.
+function drawLiveOff() {
+  if (liveOff === null) return false;
+  $("gaze-summary").hidden = false; $("gaze-summary").textContent = liveHintsOffText(liveOff);
+  return true;
 }
 $("gaze-live").addEventListener("change", (e) => {
   store.set("grc_live_gaze", e.target.checked ? "1" : "0");
@@ -855,7 +891,8 @@ function startRec() {
   }
   recT0 = performance.now(); recCapped = false;
   if (liveGaze) liveGaze.reset();
-  recordingGaze = true; liveShareNow = null; $("gaze-summary").hidden = true;
+  recordingGaze = true; liveShareNow = null;
+  if (!drawLiveOff()) $("gaze-summary").hidden = true;        // the last take's "Live estimate" goes
   $("rec-time").textContent = "0:00";
   $("rec-badge").hidden = false;
   $("rec-goal").hidden = !(retry && retry.exercise && retry.exercise.goalText);
@@ -879,7 +916,7 @@ function finishRec() {
     $("gaze-summary").hidden = false;
     $("gaze-summary").textContent = "Live estimate: you looked at the camera about " + Math.round(liveShareNow * 100) +
       "% of the time your face was visible. The analysis measures it properly.";
-  }
+  } else drawLiveOff();
   const seconds = (performance.now() - recT0) / 1000;
   const type = (recorder.mimeType || "video/webm").split(";")[0];
   const ext = type.includes("mp4") ? ".mp4" : ".webm";
@@ -904,6 +941,7 @@ $("think-opt").addEventListener("change", (e) => store.set("grc_think", String(t
 function beginPrep() {
   if (!stream || prep || isRecording()) return;
   if (!camLive()) return cameraStopped();
+  if (memDeletes && question && question.practice_id) { $("go-hint").textContent = MEM_DELETING_TEXT; return; }
   prep = { t0: performance.now(), thinkS: thinkSeconds(store.get("grc_think")), timer: null };
   $("prep-q").textContent = question && question.question_text
     ? "“" + question.question_text + "”" : "No question: answer whatever you'd like to practice.";
@@ -976,7 +1014,7 @@ function setFile(f, source = "upload", seconds = null) {
   file = null; fileSource = ""; fileSeconds = null;
   $("go").disabled = true;
   $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB and " + MAX_VIDEO_S / 60 + " min";
-  $("go-hint").textContent = "Record or choose a video first.";
+  goHint();
   if (!f) return;
   const ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
   if (!EXT.includes(ext)) return showError("That file type (" + (ext || "none") + ") isn't supported. Use one of " + EXT.join(", ") + ".");
@@ -995,7 +1033,11 @@ function setFile(f, source = "upload", seconds = null) {
   const mb = (f.size / 1048576).toFixed(1) + " MB";
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
   $("go").disabled = false;
-  $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
+  goHint();
+}
+// Analyze's hint when nothing is under way: what it needs first, or what the answer is sent with.
+function goHint() {
+  $("go-hint").textContent = !file ? "Record or choose a video first." : question ? "" : "No question chosen: content won't be graded.";
 }
 // An uploaded video's length in seconds, read from its metadata by a detached <video> (nothing is sent). Resolves
 // null when the browser can't tell (an unknown format, no duration in the file) within DURATION_WAIT_MS: then the
@@ -1485,9 +1527,14 @@ const calNote = () => (cookiesOff() ? CALIBRATION_NEEDS_COOKIES_TEXT : "");
 $("cal-open").addEventListener("click", () => {
   if (isRecording()) return;
   cancelPrep();
-  setCalStatus(calNote()); openCalibration();
+  reopenCalibration();
 });
-$("st-recal").addEventListener("click", () => { setCalStatus(calNote()); openCalibration(); });
+$("st-recal").addEventListener("click", reopenCalibration);
+// Reopened while consent or the camera is awaited: that run goes on, and its status ("Waiting for the camera…") stays.
+function reopenCalibration() {
+  if (calWait) calWait.closed = false; else setCalStatus(calNote());
+  openCalibration();
+}
 // Closed (✕ or Esc) while consent or the camera is awaited: calibrate gives up when they answer.
 $("cal-dialog").addEventListener("close", () => { if (calWait) calWait.closed = true; });
 $("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = true; if (cal.wake) cal.wake(); } });

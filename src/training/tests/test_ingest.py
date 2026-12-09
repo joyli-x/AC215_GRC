@@ -165,3 +165,25 @@ def test_unparseable_app_clip_in_the_base_is_removed(sessions, tmp_path):
     s = ing.ingest(str(sessions), tmp_path / "v3", base=base)
     assert not (tmp_path / "v3" / "frames" / "app_short").exists()
     assert [r["clip"] for r in s["sessions"] if r["status"] == "removed"] == ["app_short"]
+
+
+def test_a_run_that_stops_partway_leaves_no_out_folder(sessions, tmp_path, monkeypatch):
+    """Pruning reads every carried-over clip's consent.json; if one read fails, --out must not hold the
+    unpruned base copy (withdrawn users' features included) for the upload step to pick up."""
+    v2 = tmp_path / "v2"
+    ing.ingest(str(sessions), v2)
+    withdraw(sessions, "good1")
+    real = ing.Store.read_json
+
+    def flaky(self, session, name):
+        if session == "good2":
+            raise OSError("403 Forbidden")
+        return real(self, session, name)
+    monkeypatch.setattr(ing.Store, "read_json", flaky)
+    v3 = tmp_path / "v3"
+    with pytest.raises(OSError):
+        ing.ingest(str(sessions), v3, base=v2)
+    assert not v3.exists() and not (tmp_path / "v3.partial").exists()
+    monkeypatch.setattr(ing.Store, "read_json", real)
+    ing.ingest(str(sessions), v2)                        # a re-run in place still adds to what is there
+    assert (v2 / "ingest_report.json").exists() and list((v2 / "frames").glob("app_*"))

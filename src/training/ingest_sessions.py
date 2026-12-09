@@ -207,6 +207,25 @@ def prune_withdrawn(store: Store, out: Path) -> list[dict]:
 # ---------------------------------------------------------------- main
 
 def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:
+    """Build the inputs in a sibling folder and put it in place of --out only once everything worked: a run
+    that stops partway (a consent.json it can't read while pruning) never leaves withdrawn users' features
+    in --out for the next upload step to pick up."""
+    out = out.resolve()
+    stage = out.with_name(out.name + ".partial")
+    shutil.rmtree(stage, ignore_errors=True)
+    if out.exists():
+        shutil.copytree(out, stage)                      # a re-run adds to what is there
+    try:
+        summary = _build(sessions_root, stage, base)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    shutil.rmtree(out, ignore_errors=True)
+    stage.rename(out)
+    return summary
+
+
+def _build(sessions_root: str, out: Path, base: Path | None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     (out / "labels").mkdir(exist_ok=True)
     (out / "frames").mkdir(exist_ok=True)
