@@ -496,12 +496,24 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
             raise HTTPException(409, "That upload changed while it was being read. Upload the video again.")
     except NotFound:                       # taken (and deleted) by another request meanwhile
         raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
+    except BaseException:
+        # Any other failure: the server may have copied it all the same (only the reply was lost). Nothing
+        # would ever reach that copy (no row, no media to delete): remove it before giving up.
+        try:
+            bucket.blob(target).delete()
+        except Exception:
+            pass
+        raise
     # The copy is ours (the marker says so). Gone already: our own retried delete went through. A newer
-    # generation: someone PUT again meanwhile; analyze() drops that one too, it is never analyzed.
+    # generation: someone PUT again meanwhile; analyze() drops that one too, it is never analyzed. Any other
+    # error: the copy is made, so go on; analyze() tries to drop the staged object again at the end.
     try:
         blob.delete(if_generation_match=blob.generation)
     except (NotFound, PreconditionFailed):
         pass
+    except Exception as exc:
+        print(json.dumps({"severity": "WARNING", "service": "api-service", "stage": "upload_take",
+                          "session_id": session_id, "error": type(exc).__name__}), flush=True)
     return f"gs://{SESSIONS_BUCKET}/{target}", blob.md5_hash or "", blob.size
 
 
@@ -1027,8 +1039,8 @@ async def _analyze(
     except BaseException:                  # no video (expired upload, storage error): no folder either
         if made_folder:
             await asyncio.to_thread(delete_session_files, session_id)
-        elif claimed:                      # a typed id this request claimed: it stays free without a video
-            await asyncio.to_thread(store_delete_quietly, session_id, "owner.json")
+        elif claimed:                      # a typed id this request claimed (its folder was empty): free again
+            await asyncio.to_thread(delete_session_files, session_id)
         raise
     # From here the video is stored: whatever happens next (a failed call, a bug), it is deleted.
     try:

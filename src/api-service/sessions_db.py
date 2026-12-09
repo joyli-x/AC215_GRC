@@ -36,7 +36,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from sqlalchemy import (JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
                         create_engine, delete, insert, select, tuple_)
-from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
 metadata = MetaData()
 
@@ -190,7 +190,21 @@ def _row(r) -> dict:
 
 def record(result: dict, user: str, parent_session_id: str | None = None) -> dict:
     """Save one analyzed answer. A parent that isn't this user's own is dropped, not trusted,
-    and so is a parent equal to the answer itself (a retry can't be its own first attempt)."""
+    and so is a parent equal to the answer itself (a retry can't be its own first attempt).
+    IntegrityError: another browser's row holds this session id."""
+    try:
+        return _record(result, user, parent_session_id)
+    except IntegrityError:
+        # Two answers of this browser under one id at once (Postgres): the other's row went in first.
+        with engine().connect() as conn:
+            owner = conn.execute(select(practice_sessions.c.user_hash)
+                                 .where(practice_sessions.c.session_id == result["session_id"])).scalar()
+        if owner != user:
+            raise
+        return _record(result, user, parent_session_id)
+
+
+def _record(result: dict, user: str, parent_session_id: str | None) -> dict:
     if parent_session_id == result["session_id"]:
         parent_session_id = None
     with engine().begin() as conn:

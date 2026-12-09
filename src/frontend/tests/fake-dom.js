@@ -6,7 +6,12 @@
 // which never reached api-service). A test clears the jar with `env.cookie = false`. With `camera` there is a fake
 // camera and MediaRecorder (`env.endCamera()` ends its tracks, as unplugging it would). `env.every(ms)` runs the
 // page's setInterval callbacks of that period once; `env.fire(ms)` runs its pending setTimeout callbacks of that delay now.
+// With `face` the live hints' model loads (tests/fake-mediapipe.js) and each frame it reads is face() (a Face
+// Landmarker result); without it the model fails to load, as it does offline. `env.fire(100)` runs the next frame.
 import { readFileSync } from "node:fs";
+import { register } from "node:module";
+
+register("./fake-mediapipe.js", import.meta.url);     // live-gaze.js's CDN import goes to the fake model
 
 const IDS = new Set([...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const VIEWS = ["practice", "record", "retry", "drills", "processing", "results", "progress", "settings"];
@@ -82,7 +87,7 @@ let instance = 0;
 // Installs the fake browser and loads a fresh copy of app.js. `route(req)` answers fetch and XHR requests
 // ({path, method, cookie, headers, body}); it may return a promise to hold a reply back. `storage` seeds localStorage.
 export async function loadApp({ cookieEnabled = true, reducedMotion = true, route = () => undefined, storage: seed = {},
-  camera = false } = {}) {
+  camera = false, face = null } = {}) {
   const env = { cookie: false, calls: [], intervals: [], cookieEnabled, recorders: [], tracks: [], objectUrls: new Map() };
   const asksForIdentity = (req) => req.method === "GET" && req.path === "/me" && req.headers["X-GRC-Page"] === "1";
   const reply = (req) => Promise.resolve(route(req)).then((res) => res || defaultRoute(req)).then((res) => {
@@ -98,13 +103,18 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   const nav = NAV.map((v) => { const b = new FakeEl("button"); b.dataset.view = v; return b; });
   const storage = new Map(Object.entries(seed));
   const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  // the live hints' model and what it sees: a 16:9 camera frame, and a plain grey picture for the lighting check
+  set("fakeFace", face);
+  if (face) Object.assign(byId("preview"), { readyState: 4, videoWidth: 1280, videoHeight: 720 });
+  const ctx2d = { drawImage() {}, getImageData: (_x, _y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(128) }) };
+  const createElement = (tag) => { const e = new FakeEl(tag); if (face && tag === "canvas") e.getContext = () => ctx2d; return e; };
 
   set("document", {
     hidden: false, fullscreenElement: null, documentElement: { dataset: {} }, body: new FakeEl("body"),
     getElementById: byId,
     querySelector: (sel) => (sel.startsWith("meta") ? null : new FakeEl()),
     querySelectorAll: (sel) => (sel === "nav button" ? nav : sel === "main > section" ? VIEWS.map((v) => byId("view-" + v)) : []),
-    createElement: (tag) => new FakeEl(tag), createElementNS: (_ns, tag) => new FakeEl(tag),
+    createElement, createElementNS: (_ns, tag) => new FakeEl(tag),
     createTextNode: (text) => ({ textContent: text }),
     addEventListener() {}, exitFullscreen: () => Promise.resolve(),
   });

@@ -524,3 +524,25 @@ def test_an_answer_under_an_id_another_browsers_row_still_holds_says_so(client, 
     sessions_db.record(result("held"), "someone-else")
     r = analyze(client, session_id="held")
     assert r.status_code == 200 and r.json()["history"] == {"saved": False, "reason": "session_id_taken"}
+
+
+def test_two_answers_of_one_browser_under_one_id_at_once_both_count(monkeypatch):
+    """Postgres: the second INSERT meets the first's row (unique key). This browser's own: replace it.
+    Another browser's: refuse (session_id_taken)."""
+    from sqlalchemy.exc import IntegrityError
+    real, raced = sessions_db._record, []
+
+    def first_one_loses(result_, user, parent):
+        if not raced:
+            raced.append(1)
+            real(result_, user, parent)                       # the other answer's row goes in first
+            raise IntegrityError("insert", {}, Exception("duplicate key value"))
+        return real(result_, user, parent)
+    monkeypatch.setattr(sessions_db, "_record", first_one_loses)
+    sessions_db.record(result("both"), "me")
+    assert [r["session_id"] for r in sessions_db.list_for("me")] == ["both"]
+    raced.clear()
+    monkeypatch.setattr(sessions_db, "_record", lambda r_, u, p: (real(r_, "someone-else", p), (_ for _ in ()).throw(
+        IntegrityError("insert", {}, Exception("duplicate key value")))))
+    with pytest.raises(IntegrityError):
+        sessions_db.record(result("theirs"), "me")

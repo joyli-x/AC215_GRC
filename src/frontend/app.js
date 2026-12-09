@@ -507,7 +507,8 @@ function recordRoundAnswer(r) {
 // Returning learners: their saved résumé/JD (GET /learner/memory; 204 = none) and active round.
 // A failed read is not "nothing saved": Settings says it couldn't check, and keeps Delete (memoryUnknown).
 // Only the newest read counts, and none sent before a Delete answered (memorySeq): a late one would bring it back.
-let memorySeq = 0;
+// memDeleteEnd: memorySeq when the last Delete answered, so only a read sent after that clears its status.
+let memorySeq = 0, memDeleteEnd = 0;
 async function loadMemory() {
   const seq = ++memorySeq;
   let m = null, unknown = false;
@@ -518,7 +519,7 @@ async function loadMemory() {
   if (p.job_description && p.resume_text && !$("jd").value && !$("cv").value) {
     $("jd").value = p.job_description; $("cv").value = p.resume_text; $("q-saved").hidden = false;
   }
-  renderMemory();
+  renderMemory(seq > memDeleteEnd);
   return memory;
 }
 async function restoreRound() {
@@ -531,7 +532,7 @@ async function restoreRound() {
     renderRound();
   } catch (e) { if (e.status === 401 || e.status === 404) setRound(null); }
 }
-function renderMemory() {
+function renderMemory(afterDelete = false) {
   const cm = memory && memory.coaching_memory;
   $("mem-delete").hidden = !memory && !memoryUnknown;      // hidden only when GET said 204 (none)
   if (memoryUnknown) {
@@ -540,7 +541,8 @@ function renderMemory() {
     return;
   }
   if (!memory) { $("mem-status").textContent = "Nothing saved. Memory starts when you start a practice round."; return; }
-  if (!memDeletes) $("mem-delete-status").textContent = "";   // a memory saved since: an old "Deleted." no longer holds
+  // found by a read sent after the last Delete (if any) answered: its "Deleted." or "Couldn't delete" no longer holds
+  if (afterDelete && !memDeletes) $("mem-delete-status").textContent = "";
   const weak = ((cm && cm.recurring_weaknesses) || []).map((w) => pretty(w.dimension));
   $("mem-status").textContent = "Saved: your résumé and job description" +
     (cm ? ", " + cm.attempt_count + " graded round answer" + (cm.attempt_count === 1 ? "" : "s") : "") +
@@ -564,7 +566,7 @@ $("mem-delete").addEventListener("click", async () => {
     if (e.status !== 404) { s.textContent = "Couldn't delete: " + e.message; return; }
     text = "There was no practice memory to delete.";
   } finally {
-    memDeletes--;
+    memDeletes--; memDeleteEnd = memorySeq;
     if ($("go-hint").textContent === MEM_DELETING_TEXT) goHint();
   }
   // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does. One
@@ -837,6 +839,7 @@ function drawLiveGaze(u) {
 function liveGazeOn() {
   if (liveGaze || !stream || !gazeWanted()) return;
   $("gaze-summary").hidden = true;
+  recordingGaze = false;           // turned on during a take, they'd see only its end: no "Live estimate" for it
   liveGaze = startLiveGaze($("preview"), drawLiveGaze);
 }
 function liveGazeOff() {

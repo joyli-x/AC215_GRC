@@ -1214,3 +1214,56 @@ def test_a_question_the_bank_no_longer_has_is_graded_by_its_text(calls, monkeypa
     assert r["grading"] == {"status": "done", "reason": None} and r["status"] == "complete"
     assert [("question_id" in a, a.get("question")) for a in asked] == [(True, None),
                                                                       (False, "Tell me about a conflict.")]
+
+
+def test_a_staged_copy_that_fails_late_leaves_no_video_behind(monkeypatch):
+    """The copy can land on the server while the client sees an error: that copy is removed. A staged
+    object that can't be deleted after a good copy doesn't fail the answer (analyze() drops it again)."""
+    class Blob:
+        def __init__(self, store, name):
+            self.store, self.name, self.size, self.md5_hash, self.generation = store, name, 5, "abc==", 7
+
+        def reload(self):
+            pass
+
+        def delete(self, if_generation_match=None):
+            if self.name.startswith("uploads/") and gcs.staged_delete_fails:
+                raise main.GoogleCloudErrorForTest("503 backend error")
+            self.store.pop(self.name, None)
+
+    class Bucket:
+        store, copy_fails, staged_delete_fails = {}, False, False
+
+        def blob(self, name):
+            return Blob(self.store, name)
+
+        def copy_blob(self, blob, bucket, new_name, **preconditions):
+            self.store[new_name] = self.store[blob.name]
+            if self.copy_fails:
+                raise main.GoogleCloudErrorForTest("reply lost after the copy")
+
+    monkeypatch.setattr(main, "GoogleCloudErrorForTest", type("E", (Exception,), {}), raising=False)
+    gcs = Bucket()
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "b")
+    monkeypatch.setattr(main, "_bucket", lambda: gcs)
+    monkeypatch.setattr(main, "bucket_create", lambda name, data: True)
+    monkeypatch.setattr(main, "staged_key", lambda user, upload_id: f"uploads/{user}/{upload_id}")
+    gcs.store = {"uploads/u1/f.webm": b"video"}
+    gcs.copy_fails = True
+    with pytest.raises(main.GoogleCloudErrorForTest):
+        main.take_staged_upload("u1", "f.webm", "s1")
+    assert not [k for k in gcs.store if k.startswith("sessions/")]
+    gcs.copy_fails, gcs.staged_delete_fails = False, True
+    uri, _, _ = main.take_staged_upload("u1", "f.webm", "s2")
+    assert uri[len("gs://b/"):] in gcs.store
+
+
+def test_a_typed_id_claimed_by_a_failed_answer_is_left_empty(calls, bucket, monkeypatch):
+    def landed_then_failed(user, upload_id, session_id):
+        bucket.objects[f"sessions/{session_id}/raw-1234abcd.webm"] = b"video"
+        raise RuntimeError("storage error after the copy")
+    monkeypatch.setattr(main, "take_staged_upload", landed_then_failed)
+    with pytest.raises(RuntimeError):                       # a 500 (the test client re-raises it)
+        browser().post("/analyze", data={"upload_id": "0" * 32 + ".webm", "session_id": "mine2"})
+    assert not [k for k in bucket.objects if k.startswith("sessions/mine2/")]
+    assert upload(session_id="mine2").status_code == 200          # the same browser can use it again

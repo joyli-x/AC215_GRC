@@ -2,6 +2,7 @@
 // refused before an upload, think time and recording, rounds, Settings' memory and the calibration. Run: cd src/frontend && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { loadApp, deferred, settle } from "./fake-dom.js";
 import { SESSION_ID_NEEDS_COOKIES_TEXT, SESSION_ID_RESERVED_TEXT, MULTIPART_MAX_BYTES, UPLOAD_LOST_AGAIN_TEXT,
   FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT, liveHintsOffText } from "../logic.js";
@@ -1657,4 +1658,65 @@ test("live hints that couldn't run: their notice stays through the recording and
     assert.equal(env.$("gaze-summary").hidden, false);
     assert.equal(env.$("gaze-summary").textContent, off);
   } finally { document.createElement = make; env.cleanup(); }
+});
+
+/* ---------- round-12 audit: a failed Delete's reason, live hints turned back on during a take ---------- */
+
+test("Settings: a failed Delete's reason stays when a memory read sent before the Delete answers after it", async () => {
+  const saved = { revision: 1, profile: { job_description: "JD", resume_text: "CV" }, coaching_memory: null };
+  const slow = deferred();
+  let reads = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 500, body: { detail: "Storage is down." } };
+    if (req.path === "/learner/memory") return ++reads === 1 ? { status: 200, body: saved } : slow.promise;
+  } });
+  try {
+    await settle();
+    await env.nav("settings").click(); await settle();             // this read is slow; Delete shows from start-up's
+    await env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete-status").textContent, "Couldn't delete: Storage is down.");
+    slow.resolve({ status: 200, body: saved });                     // the read sent before the Delete answers now
+    await settle();
+    assert.match(env.$("mem-status").textContent, /^Saved: your résumé/);
+    assert.equal(env.$("mem-delete-status").textContent, "Couldn't delete: Storage is down.");
+    await env.nav("practice").click(); await env.nav("settings").click(); await settle();
+    assert.equal(env.$("mem-delete-status").textContent, "");      // a read sent after it answered: the reason goes
+  } finally { env.cleanup(); }
+});
+
+// A Face Landmarker result for a frame of tests/fixtures/gaze_frames.json (live-gaze.js reads the matrix column-major).
+const GAZE = JSON.parse(readFileSync(new URL("./fixtures/gaze_frames.json", import.meta.url)));
+const faceFrame = (name) => {
+  const f = GAZE.frames.find((x) => x.name === name);
+  return { faceLandmarks: [f.landmarks.map(([x, y]) => ({ x, y }))],
+    facialTransformationMatrixes: [{ data: [0, 1, 2, 3].flatMap((j) => [0, 1, 2, 3].map((i) => f.matrix_rows[i][j])) }] };
+};
+
+test("live hints turned off and on during a take: no 'Live estimate', which would cover only the end of the take", async () => {
+  const ON = faceFrame("straight at the camera"), AWAY = faceFrame("eyes look left");
+  let look = ON;
+  const env = await loadApp({ camera: true, storage: { grc_think: "0" }, face: () => look });
+  const frames = async (n) => { for (let i = 0; i < n; i++) env.fire(100); await settle(); };
+  const take = async () => {
+    await env.$("cam-on").click(); await settle();
+    await env.$("rec-start").click();
+    env.advance(4000); await settle(250);
+    assert.equal(env.recorders.at(-1).state, "recording");
+  };
+  const tick = (on) => { env.$("gaze-live").checked = on; return env.$("gaze-live").dispatch("change"); };
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await take();                                                   // hints on all through: the estimate shows
+    await frames(5);
+    await env.$("rec-stop").click(); await settle();
+    assert.equal(env.$("gaze-summary").hidden, false);
+    assert.match(env.$("gaze-summary").textContent, /^Live estimate: you looked at the camera about 100%/);
+    await take();
+    look = AWAY; await frames(5);
+    await tick(false); await tick(true); await settle();            // back on: they see only the rest of the take
+    look = ON; await frames(5);
+    await env.$("rec-stop").click(); await settle();
+    assert.equal(env.$("gaze-summary").hidden, true);
+  } finally { env.cleanup(); }
 });

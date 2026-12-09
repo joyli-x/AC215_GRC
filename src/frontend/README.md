@@ -17,7 +17,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 | `lighting.js` | live lighting: a port of `src/visual/scripts/video_quality.py` (`frame_metrics`), same thresholds, plus the smoothing for the chip, pure |
 | `live-gaze.js` | runs MediaPipe Face Landmarker on the camera preview and feeds `gaze.js` and `lighting.js`; the only file that touches the camera frames |
 | `logo.svg` | the logo |
-| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, an optional fake camera and recorder whose tracks a test can end, and a way to run the page's timers early) |
+| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, an optional fake camera and recorder whose tracks a test can end, an optional fake face model for the live hints (`tests/fake-mediapipe.js`), and a way to run the page's timers early) |
 | `tests/fixtures/` | frames with values computed by the Python code, and the scripts that make them (`make_gaze_fixture.py`, `make_lighting_fixture.py`), so the JavaScript ports are checked against Python |
 
 ## Screens and the API calls behind them
@@ -128,8 +128,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   connection) and recording works as before. If it loaded but 20 frames in a row fail (no WebGL, a lost GPU), the
   hints stop with their own notice that doesn't blame the connection (`live-gaze.js` sends `reason: "load"` or
   `"frames"`, `liveHintsOffText`). The notice stays through a recording and after it (no update comes once the
-  hints give up, so the page keeps it); if they give up during one there is no "Live estimate", which would cover
-  only the part before (`recordingShare`).
+  hints give up, so the page keeps it); if they give up during one, or are turned on during one (say, off and on
+  again), there is no "Live estimate", which would cover only part of the take (`recordingShare`).
   The Calibrate button opens a popup (also opened by Re-calibrate in Settings): a new `cal…` session id of its
   own (never the Session ID field, and never reused by an answer), `POST /sessions/{id}/consent`
   `{training_consent, consent_version}`, then `/calibration`; after consent the popup shows the `withdraw_code` and
@@ -221,13 +221,13 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   deleting it keeps the history; "Nothing saved" and no Delete button only when the read answered 204: when it
   fails, Settings says it couldn't check and keeps Delete, and a Delete answered 404 says there was nothing; only the
   newest read counts, and a read answered after a Delete is ignored, so it can't bring the deleted résumé back;
-  a delete status such as "Deleted." goes once a later read finds a memory again, but "Deleting…" stays until the
-  DELETE answers), `DELETE /sessions` (saved answers and their stored results; the reply's
-  `not_deleted` counts answers that couldn't be deleted now, and the page says how many and to press the button
-  again, never "nothing to delete", `forgetText`), `POST
-  /consent/withdraw` (the button sends `{}` for this browser's cookie, then `{withdraw_code}` once per code in
-  `grc_withdraw_codes`, and reports the total; a refusal such as a 429 is shown with the server's message), or a
-  pasted `{withdraw_code}`, and the browser id from `GET /me`.
+  a delete status such as "Deleted." or "Couldn't delete: …" goes once a read sent after that Delete answered finds a
+  memory again (a slower one sent before it leaves the status), but "Deleting…" stays until the DELETE answers),
+  `DELETE /sessions` (saved answers and their stored results; the reply's `not_deleted` counts answers that
+  couldn't be deleted now, and the page says how many and to press the button again, never "nothing to delete",
+  `forgetText`), `POST /consent/withdraw` (the button sends `{}` for this browser's cookie, then `{withdraw_code}`
+  once per code in `grc_withdraw_codes`, and reports the total; a refusal such as a 429 is shown with the server's
+  message), or a pasted `{withdraw_code}`, and the browser id from `GET /me`.
 
 Look: one colour per skill (content, speech, eye contact) used in Results, Drills and Progress; dark mode follows
 the system and the toggle in the top bar overrides it (localStorage `grc_theme`).

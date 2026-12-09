@@ -8,3 +8,5 @@ job.generated.yaml
 gaze_pipeline.json
 gaze_frames*.csv
 .Rhistory
+# local training inputs (gcloud cp / ingest_sessions.py): app users' pseudonyms, never committed
+inputs_*/
