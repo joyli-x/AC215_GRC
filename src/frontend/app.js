@@ -36,7 +36,7 @@ let retry = null;              // {parent, question, exercise, when} while prepa
 let lastResult = null, resultGoal = null, resultExercise = null;
 const answeredTexts = new Set(); // questions answered in this tab: "Try a different question" skips them
 let homeQs = [];                 // questions shown on Home or fetched for "Try a different question"
-let current = "practice", previous = "practice";   // for the Back buttons on Progress and Settings
+let current = "practice", trail = [];   // the pages behind this one, oldest first: Back on Progress, Settings, Drills
 let resultsFrom = "practice";                       // where Results' Back button goes
 
 function el(tag, cls, text) {
@@ -141,7 +141,13 @@ function show(name) {
   if (["practice", "record", "drills"].includes(name)) leaveRetry();   // a retry lives on its own page
   if (name === "record" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
   if (name === "practice") { showContinue(); if (current !== "practice") rereadRound(); }   // back on Home
-  if (name !== current && name !== "processing") { previous = current; current = name; }
+  // A page already on the trail cuts it back to there (Back retraces the way and never bounces between two pages);
+  // any other puts the page being left on it.
+  if (name !== current && name !== "processing") {
+    const i = trail.indexOf(name);
+    if (i >= 0) trail.length = i; else trail.push(current);
+    current = name;
+  }
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
   const retryTab = retry && retry.drill ? "drills" : "results";
   const tab = name === "processing" ? (retry ? retryTab : "practice") : name === "retry" ? retryTab
@@ -169,9 +175,10 @@ document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click
 // A reply that comes late (a slow server, or held behind the start-up GET /me) may change the screen only while the
 // user is still on the page they clicked from and nothing is recording, counting down or being analyzed.
 const stillOn = (view) => current === view && !job && !prep && !isRecording();
-// Back on Progress and Settings: wherever you were before (never a half-finished upload).
-const backTo = () => previous === "retry" ? (lastResult ? "results" : "practice")
-  : ["processing", current].includes(previous) ? "practice" : previous;
+// Back on Progress, Settings and Drills: the last page on the trail that still applies, else Home. A Follow-up page
+// counts while its retry is set (it comes back with its take); never a half-finished upload.
+const backTo = () => [...trail].reverse().find((v) => !["processing", current].includes(v) && (v !== "retry" || retry))
+  || "practice";
 $("progress-back").addEventListener("click", () => show(backTo()));
 $("settings-back").addEventListener("click", () => show(backTo()));
 $("drills-back").addEventListener("click", () => show(backTo()));
@@ -665,7 +672,9 @@ $("mem-delete").addEventListener("click", async () => {
 // The round is gone (memory deleted, or the server no longer has it): forget it and any question picked from it.
 // The Record page then shows "no question", which is what its next answer sends. True if a round question was picked.
 function dropRoundSelection() {
-  if (retry && retry.round) setRetry(null);          // the round's follow-up, on the follow-up page
+  // The round's follow-up, on the follow-up page: its take goes too, as when the menu leaves that page. Kept, it
+  // would become the answer to Home's own question (memory deleted in Settings, then Record).
+  if (retry && retry.round) leaveRetry();
   const dropped = dropRoundPick();
   if (question && question.practice_id) question = null;   // a retry of a round answer
   setRound(null);

@@ -1596,3 +1596,57 @@ def test_a_withdrawal_code_sent_as_null_is_refused_not_read_as_this_browser(gaze
     stranger = TestClient(main.app)
     for body in ({"withdraw_code": None}, {"client_id": None}, {"withdraw_code": None, "client_id": None}):
         assert stranger.post("/consent/withdraw", json=body).status_code == 422
+
+
+def test_a_no_deletes_calibration_features_already_kept(gaze, tmp_path):
+    """A lost reply, then the box unticked before Upload again: the "no" deletes what was kept even if the
+    upload after it never arrives."""
+    consent("cal-no1")
+    folder = tmp_path / "cal-no1"
+    for name in ("calibration_evaluate.parquet", "gaze_task.json", "visual_shadow.json"):
+        (folder / name).write_bytes(b"kept")
+    assert consent("cal-no1", agree=False).status_code == 200
+    assert sorted(p.name for p in folder.iterdir()) == ["consent.json", "owner.json"]
+
+
+def test_a_no_is_never_refused_for_lack_of_room(gaze):
+    """Only a "yes" (the call before the one-minute task) is refused when places are full: declining must not
+    wait for one."""
+    consent("full2")
+    main._running.update({"*": main.RUNNING_PER_INSTANCE})
+    assert consent("full2", agree=False).status_code == 200
+    assert consent("full2").status_code == 429
+
+
+def test_the_calibration_lock_is_only_taken_by_a_create(gaze, tmp_path, monkeypatch):
+    """A lock released between a failed create and the read is created again, not overwritten; an expired one is
+    deleted only while it is still that one; and a run that ended just before the lock was taken counts."""
+    consent("cal-l1")
+    lock = tmp_path / "cal-l1" / "calibrating.json"
+    real_read = main._lock_held
+    released = {"once": False}
+
+    def released_meanwhile(session_id, name):          # the holder lets go between our create and our read
+        if not released["once"]:
+            released["once"] = True
+            lock.unlink()
+            return None
+        return real_read(session_id, name)
+    lock.write_text(json.dumps({"nonce": "holder", "at": time.time()}))
+    monkeypatch.setattr(main, "_lock_held", released_meanwhile)
+    nonce = main.take_calibration_lock("cal-l1")
+    assert json.loads(lock.read_text())["nonce"] == nonce
+    monkeypatch.setattr(main, "_lock_held", real_read)
+    assert main.delete_lock_if("cal-l1", "calibrating.json", "someone-else") is False and lock.exists()
+    main.release_calibration_lock("cal-l1", nonce)
+    assert not lock.exists()
+
+    # The run before this one kept the features after the first check and before the lock: measured once.
+    real_take = main.take_calibration_lock
+
+    def kept_meanwhile(session_id):
+        (tmp_path / session_id / "calibration_evaluate.parquet").write_bytes(b"kept by the run before")
+        return real_take(session_id)
+    monkeypatch.setattr(main, "take_calibration_lock", kept_meanwhile)
+    r = calibration("cal-l1").json()
+    assert r["already_measured"] is True and not gaze and not lock.exists()

@@ -600,3 +600,20 @@ def test_mock_mode_starts_no_round_so_answers_arent_refused_later(setup, monkeyp
     monkeypatch.setattr(main, "MOCK", True)
     r = client.post("/practice-rounds", json={"resume_text": "Built an API", "job_description": "Backend engineer"})
     assert r.status_code == 503 and "mock mode" in r.json()["detail"] and not seen
+
+
+def test_a_resent_graded_answer_writes_nothing(setup, monkeypatch):
+    """A re-send of a graded answer (a lost reply) costs no rate-limit budget, so it must cost no storage writes."""
+    client, _ = setup
+    pid = create(client)
+    first = answer(client, pid, "q1", attempt_id="a1")
+    assert first.status_code == 200
+    read = lambda: practice.store(main).read(client.cookies[practice.COOKIE])
+    revision = read()["revision"]
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 1)
+    main._hits.clear()
+    for _ in range(5):
+        again = answer(client, pid, "q1", attempt_id="a1")
+        assert again.status_code == 200 and again.json()["evaluation"] == first.json()["evaluation"]
+    assert read()["revision"] == revision
+    assert answer(client, pid, "q1", attempt_id="a1", text="Something else.").status_code == 409

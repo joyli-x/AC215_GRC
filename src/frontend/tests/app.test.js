@@ -1,5 +1,5 @@
 // app.js wiring, in a fake browser (tests/fake-dom.js): start-up order, the menu lock during an analysis, what is
-// refused before an upload, think time and recording, rounds, Settings' memory and the calibration. Run: cd src/frontend && npm test
+// refused before an upload, think time and recording, rounds, Settings' memory, the calibration and the Back buttons. Run: cd src/frontend && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -2763,4 +2763,150 @@ test("a take made on the Follow-up page goes when the menu leaves it (Home, Dril
       assert.equal(env.$("go").disabled, false, via);
     } finally { env.cleanup(); }
   }
+});
+
+// The page on screen, and its own "← Back" pressed (Settings, Progress or Drills): the page it goes to.
+const onScreen = (env) => ["practice", "record", "retry", "drills", "processing", "results", "progress", "settings"]
+  .find((v) => !env.$("view-" + v).hidden);
+async function pressBack(env) {
+  await env.$(onScreen(env) + "-back").click();
+  await settle();
+  return onScreen(env);
+}
+
+test("Back on Settings or Progress returns to a drill page still open, with its take, prompt and goal; the take goes as the drill's answer", async () => {
+  for (const via of ["settings", "progress"]) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/analyze") return { status: 200, body: { ...RESULT, question: { question_id: "", question_text: "A drill prompt" } } };
+    } });
+    try {
+      await settle();
+      await env.nav("drills").click();
+      await env.$("dr-start").click();                                  // no result yet
+      const prompt = env.$("retry-q").textContent, goal = env.$("retry-goal").textContent;
+      await env.chooseFile("drill-take.webm"); await settle();
+      await env.nav(via).click(); await settle();
+      assert.equal(await pressBack(env), "retry", via);
+      assert.equal(env.$("retry-q").textContent, prompt, via);
+      assert.equal(env.$("retry-goal").textContent, goal, via);
+      assert.equal(env.$("retry-back").textContent, "← Back to drills", via);
+      assert.ok(env.$("retry-kit-slot").children.includes(env.$("answer-kit")), via);
+      assert.match(env.$("file-hint").textContent, /^drill-take\.webm/, via);
+      assert.equal(env.$("go").disabled, false, via);
+      await env.$("go").click(); await settle(20);
+      assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "drill-take.webm", via);
+      assert.equal(env.$("results-back").textContent, "← Back to drills", via);   // filed as the drill's answer
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Back on Progress or Settings returns to a Follow-up page still open (not Results or Home), with its take, also through both pages", async () => {
+  for (const via of ["progress", "settings"]) {
+    const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+    try {
+      await settle();
+      await analyzeVideo(env);
+      await env.$("re-retry").click();
+      await env.chooseFile("retry-take.webm"); await settle();
+      await env.nav(via).click(); await settle();
+      assert.equal(await pressBack(env), "retry", via);
+      assert.equal(env.$("retry-q").textContent, "Tell me about a project.", via);
+      assert.match(env.$("file-hint").textContent, /^retry-take\.webm/, via);
+      await env.nav("settings").click(); await env.nav("progress").click(); await settle();
+      assert.deepEqual([await pressBack(env), await pressBack(env)], ["settings", "retry"], via);
+      assert.match(env.$("file-hint").textContent, /^retry-take\.webm/, via);
+      await env.$("go").click(); await settle(20);
+      const sent = env.calls.filter((c) => c.path === "/analyze")[1].body;
+      assert.equal(sent.get("video").name, "retry-take.webm", via);
+      assert.equal(sent.get("parent_session_id"), "s1", via);            // sent as the retry
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Back on Settings returns to the round's follow-up page with its take; once the round is deleted there, Back skips that page", async () => {
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => { if (req.path === "/practice-rounds/p1") return ROUND_P1_FOLLOWUP; } });
+  try {
+    await settle();
+    await answerFollowup(env);
+    assert.equal(env.$("retry-q").textContent, "F1 question");
+    await env.chooseFile("followup-take.webm"); await settle();
+    await env.nav("settings").click(); await settle();
+    assert.equal(await pressBack(env), "retry");
+    assert.equal(env.$("retry-q").textContent, "F1 question");
+    assert.match(env.$("file-hint").textContent, /^followup-take\.webm/);
+    await env.nav("settings").click(); await settle();
+    await env.$("mem-delete").click();                                  // the round, and its follow-up page, are gone
+    assert.equal(await pressBack(env), "practice");
+  } finally { env.cleanup(); }
+});
+
+test("Back on Settings, Progress and Drills retraces the way to the page you started from, and never bounces between two of them", async () => {
+  const env = await loadApp({});
+  try {
+    await settle();
+    await env.$("q-skip").click();                                     // Record, with a take
+    await env.chooseFile("take.webm"); await settle();
+    await env.nav("settings").click(); await env.nav("progress").click(); await settle();
+    assert.deepEqual([await pressBack(env), await pressBack(env)], ["settings", "record"]);
+    await env.nav("drills").click(); await env.nav("settings").click(); await env.nav("progress").click(); await settle();
+    assert.deepEqual([await pressBack(env), await pressBack(env), await pressBack(env)], ["settings", "drills", "record"]);
+    // a page opened again from the menu goes back where it went the first time
+    await env.nav("settings").click(); await env.nav("progress").click(); await env.nav("settings").click(); await settle();
+    assert.equal(await pressBack(env), "record");
+    assert.match(env.$("file-hint").textContent, /^take\.webm/);
+    // from Home: back to Home, never round in a loop
+    await env.nav("practice").click();
+    await env.nav("progress").click(); await env.nav("drills").click(); await env.nav("settings").click(); await settle();
+    assert.deepEqual([await pressBack(env), await pressBack(env), await pressBack(env)], ["drills", "progress", "practice"]);
+  } finally { env.cleanup(); }
+});
+
+test("Back on Settings and Progress never lands on the processing screen, or on a drill page that has been answered", async () => {
+  let broken = true;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return broken ? { status: 500, body: { detail: "Something broke." } } : { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env);                                           // Record, the processing screen, then Record's error
+    assert.equal(onScreen(env), "record");
+    await env.nav("settings").click(); await env.nav("progress").click(); await settle();
+    assert.deepEqual([await pressBack(env), await pressBack(env)], ["settings", "record"]);
+    broken = false;
+    await env.chooseFile("again.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(onScreen(env), "results");
+    await env.nav("progress").click(); await settle();
+    assert.equal(await pressBack(env), "results");
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    await env.chooseFile("drill.webm"); await settle();
+    await env.$("go").click(); await settle(20);                        // the drill's page ends with its result
+    assert.equal(onScreen(env), "results");
+    await env.nav("settings").click(); await env.nav("progress").click(); await settle();
+    assert.deepEqual([await pressBack(env), await pressBack(env)], ["settings", "results"]);
+  } finally { env.cleanup(); }
+});
+
+test("a round follow-up take is dropped with the round, never sent as the answer to Home's own question", async () => {
+  const storage = { grc_round: JSON.stringify({ practice_id: "p1", answered: { q1: { session_id: "s1", mean: 4 } } }) };
+  const round = { status: 200, body: { questions: [{ question_id: "q1", question_text: "Q1" }], progress: {},
+    followup: { question: { question_id: "f1", question_text: "F1 question" }, instruction: "Add one number.",
+      exercise: { area: "specificity", goal: { metric: "scores.specificity", op: ">=", target: 4 }, baseline: 3 } } } };
+  const env = await loadApp({ storage, route: (req) => { if (req.path === "/practice-rounds/p1") return round; } });
+  try {
+    await settle();
+    env.$("own-q").value = "My own question";
+    await env.$("own-q-go").click();
+    await env.nav("practice").click();
+    await env.$("round-followup").children.find((c) => c.id === "round-answer-followup").click();
+    await env.chooseFile("followup-take.webm"); await settle();
+    await env.nav("settings").click(); await settle();
+    await env.$("mem-delete").click(); await settle();
+    await env.$("settings-back").click(); await settle();
+    await env.$("q-continue-go").click(); await settle();
+    assert.equal(env.$("q-chosen-text").textContent, "My own question");
+    assert.doesNotMatch(env.$("file-hint").textContent, /followup-take/);
+    assert.equal(env.$("go").disabled, true);
+  } finally { env.cleanup(); }
 });

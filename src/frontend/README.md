@@ -225,7 +225,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   doesn't change that take's question either (it is sent with the question it was recorded under): it is kept, and
   the next press uses it without asking again. Leaving the page by the menu (Home, Drills, or Results and then its
   "Next question") drops the retry and the take made for it, as its Back does, so that take never becomes another
-  question's answer on the Record page; a take made on the Record page stays.
+  question's answer on the Record page; a take made on the Record page stays. Settings and Progress keep the retry:
+  their Back returns to the Follow-up page with its take, question and goal.
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking
@@ -286,8 +287,11 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 Look: one colour per skill (content, speech, eye contact) used in Results, Drills and Progress; dark mode follows
 the system and the toggle in the top bar overrides it (localStorage `grc_theme`).
 
-Back buttons: Record → Home, Follow-up → Results (or Drills), Drills → the page you came from, Results → Home (or Progress when opened from there),
-Progress and Settings → the page you came from.
+Back buttons: Record → Home, Follow-up → Results (or Drills), Results → Home (or Progress or Drills when opened from
+there), Drills, Progress and Settings → the page you came from. Those three retrace the way you came (Record → Settings →
+Progress: Back, Back is Record), and one opened again from the menu goes back where it went the first time, so Back
+never bounces between two of them. They skip the processing screen, and a Follow-up page whose retry has ended
+(answered, or its round deleted); one still open comes back with its take.
 
 Identity: api-service's HttpOnly cookie `grc_learner` is the only browser identity (history, practice memory,
 rounds, consent and withdrawal). Same-origin requests send it on their own; the page sends no `X-Client-ID` or

@@ -154,9 +154,17 @@ def prepare_answer(gateway, request, practice_id, question_id, attempt_id, diges
     # Namespace video/results paths by the credential digest; never accept a caller's shared storage path.
     session_id = "p" + hashlib.sha256(token.encode()).hexdigest()[:24] + "_" + attempt_id
     existing = document["attempts"].get(session_id)
-    if not existing and charge:
-        charge()
     claim = {"practice_id": practice_id, "question_id": question_id, "answer_digest": digest}
+    if existing:
+        # A re-send of a graded answer (a lost reply): answered from the document already read, with no write.
+        # It costs no rate-limit budget, so it must cost no storage writes either.
+        if any(existing[k] != claim[k] for k in claim):
+            raise HTTPException(409, "attempt_id was already used for a different answer")
+        return {"token": token, "practice": practice, "question": question, "session_id": session_id,
+                "answer_digest": digest, "memory_context": context(document), "existing": existing,
+                "document": document}
+    if charge:
+        charge()
 
     def reserve(current):
         get_round(current, practice_id)
@@ -212,7 +220,8 @@ def record_answer(gateway, prepared, evaluation, answer_text):
         if old and any(old[k] != attempt[k] for k in ("practice_id", "question_id", "answer_digest")):
             raise HTTPException(409, "attempt_id was already used for a different answer")
         document["attempts"].setdefault(attempt["session_id"], attempt)
-    document = mutate(gateway, prepared["token"], save)
+    # A re-send (prepare_answer found the attempt saved): the answer stands, so read it back, don't write.
+    document = prepared["document"] if prepared.get("existing") else mutate(gateway, prepared["token"], save)
     saved = document["attempts"][attempt["session_id"]]
     practice = get_round(document, attempt["practice_id"])
     result = {"practice_id": practice["practice_id"], "session_id": attempt["session_id"],

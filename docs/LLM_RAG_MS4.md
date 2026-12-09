@@ -175,8 +175,9 @@ object generation and uses if_generation_match for writes; conflicting updates r
 and retry. Profile changes also check the caller's revision.
 
 Reserve attempt_id before model calls/upload writes and bind it to the round, question
-and content hash. Identical retries do not count twice; different content under the
-same ID returns 409. Failed submissions can retry the same content/ID; changed content
+and content hash. Identical retries do not count twice, and a retry of an attempt already
+graded is answered from memory with no write (it is not rate-limited, so it costs no storage
+writes either); different content under the same ID returns 409. Failed submissions can retry the same content/ID; changed content
 needs a new ID. Tracked video session_id uses the learner's namespace, irrespective of
 the optional legacy session_id field. Concurrent selection cannot assign the same
 question to two rounds of one learner.

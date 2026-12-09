@@ -1495,8 +1495,10 @@ async def session_consent(session_id: str, request: Request):
     user = current_user(request)
     rate_limit(request, "consent", per_browser=30, per_instance=300)
     # The page sends this right before the one-minute task: a calibration `running` would refuse is refused
-    # now, not after the task (best effort: places can fill during the minute).
-    check_room(request)
+    # now, not after the task (best effort: places can fill during the minute). Never a "no": declining must
+    # not wait for free places.
+    if agree:
+        check_room(request)
     await asyncio.to_thread(claim_session, session_id, user)     # 409 if another browser owns it
     record = {
         "schema_version": CONSENT_SCHEMA,
@@ -1511,6 +1513,10 @@ async def session_consent(session_id: str, request: Request):
     await asyncio.to_thread(store_write, session_id, "consent.json", json.dumps(record, indent=1).encode())
     # and again: a withdrawal running in between found no consent.json yet and dropped the entry
     await asyncio.to_thread(index_consent, user, session_id)
+    if not agree:
+        # A "no" after features were kept (a lost reply, then the box unticked before Upload again) deletes them
+        # now, not only if the next upload gets through. A run still measuring reads consent again at its end.
+        await asyncio.to_thread(drop_calibration_data, session_id)
     print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent", "session_id": session_id,
                       "training_consent": agree, "user": record["user_hash"][:12], "status": "ok"}), flush=True)
     # The withdrawal code is the full pseudonym. Whoever keeps it can withdraw without this
@@ -1566,11 +1572,15 @@ async def _calibrate(session_id: str, request: Request, video: UploadFile, gaze_
     # with the features already kept it gets that answer (a second run that failed would delete them). While
     # another run is still measuring it gets 409: both would share calibration<ext>, and each run's cleanup would
     # delete the other's clip and kept features.
+    measured_already = {"session_id": session_id, "keep_features": True, "completed": bool(task.get("completed")),
+                        "status": "complete", "unavailable": [], "already_measured": True}
     if keep and await asyncio.to_thread(lambda: "calibration_evaluate.parquet" in store_files(session_id)):
-        return {"session_id": session_id, "keep_features": True, "completed": bool(task.get("completed")),
-                "status": "complete", "unavailable": [], "already_measured": True}
+        return measured_already
     nonce = await asyncio.to_thread(take_calibration_lock, session_id)
     try:
+        # Again, holding the lock: a run that ended between the check above and the lock kept them meanwhile.
+        if keep and await asyncio.to_thread(lambda: "calibration_evaluate.parquet" in store_files(session_id)):
+            return measured_already
         return await _measure(session_id, user, video, task, ext, keep, total)
     finally:
         await asyncio.to_thread(release_calibration_lock, session_id, nonce)
@@ -1582,27 +1592,75 @@ CALIBRATING_TEXT = "This calibration is still being measured. Wait a minute, the
 
 
 def take_calibration_lock(session_id: str) -> str:
+    """Only ever taken by a create-only write: two requests can't both hold it."""
     nonce = uuid.uuid4().hex
-    if store_create_json(session_id, CAL_LOCK, {"nonce": nonce, "at": time.time()}):
-        return nonce
-    held = store_read_json(session_id, CAL_LOCK) or {}
-    try:
-        age = time.time() - float(held.get("at") or 0)
-    except (TypeError, ValueError):
-        age = CAL_LOCK_S
-    if age < CAL_LOCK_S:
-        raise HTTPException(409, CALIBRATING_TEXT)
-    store_write(session_id, CAL_LOCK, json.dumps({"nonce": nonce, "at": time.time()}).encode())
-    return nonce
+    for _ in range(4):
+        if store_create_json(session_id, CAL_LOCK, {"nonce": nonce, "at": time.time()}):
+            return nonce
+        held = _lock_held(session_id, CAL_LOCK)
+        if held is None:
+            continue                       # released between the create and this read: create again
+        try:
+            age = time.time() - float(held.get("at") or 0)
+        except (TypeError, ValueError):
+            age = CAL_LOCK_S
+        if age < CAL_LOCK_S:
+            raise HTTPException(409, CALIBRATING_TEXT)
+        # A crashed run's lock: delete exactly that one (a request that took it over first keeps its own), then
+        # create again.
+        delete_lock_if(session_id, CAL_LOCK, held.get("nonce"))
+    raise HTTPException(409, CALIBRATING_TEXT)
 
 
 def release_calibration_lock(session_id: str, nonce: str):
     try:
-        held = store_read_json(session_id, CAL_LOCK)
-        if held and held.get("nonce") == nonce:
-            store_delete(session_id, CAL_LOCK)
+        delete_lock_if(session_id, CAL_LOCK, nonce)
     except Exception as exc:               # a lock left behind expires after CAL_LOCK_S
         log_stage(session_id, "cleanup", time.monotonic(), "error", type(exc).__name__)
+
+
+def _lock_body(raw: bytes | None) -> dict | None:
+    """A lock file's content; {} for one that can't be read (a crashed write), None when there is none."""
+    if raw is None:
+        return None
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _lock_held(session_id: str, name: str) -> dict | None:
+    if SESSIONS_BUCKET:
+        return _lock_body(bucket_read(f"sessions/{session_id}/{name}"))
+    path = SESSIONS_DIR / session_id / name
+    return _lock_body(path.read_bytes() if path.exists() else None)
+
+
+_local_locks = threading.Lock()           # local store: the read and the delete below as one step
+
+
+def delete_lock_if(session_id: str, name: str, nonce) -> bool:
+    """Delete a lock file only while it holds `nonce`, never one another request has taken since."""
+    if SESSIONS_BUCKET:
+        blob = _bucket().get_blob(f"sessions/{session_id}/{name}")
+        if blob is None:
+            return False
+        try:
+            held = _lock_body(blob.download_as_bytes(if_generation_match=blob.generation))
+            if held.get("nonce") != nonce:
+                return False
+            blob.delete(if_generation_match=blob.generation)
+            return True
+        except (NotFound, PreconditionFailed):
+            return False
+    with _local_locks:
+        path = SESSIONS_DIR / session_id / name
+        held = _lock_body(path.read_bytes() if path.exists() else None)
+        if held is None or held.get("nonce") != nonce:
+            return False
+        path.unlink(missing_ok=True)
+        return True
 
 
 async def _measure(session_id: str, user: str, video: UploadFile, task: dict, ext: str, keep: bool, total: float):
