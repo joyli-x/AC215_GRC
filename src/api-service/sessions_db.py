@@ -29,13 +29,14 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, Request
 from sqlalchemy import (JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
                         create_engine, delete, insert, select)
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 metadata = MetaData()
 
@@ -84,29 +85,45 @@ def database_url() -> str:
     return f"sqlite:///{folder / 'sessions.db'}"
 
 
+CONNECT_TIMEOUT_S = 5          # a database that stops answering fails a call in seconds, not minutes
+RETRY_AFTER_S = 10.0           # after a failed first connection, callers fail at once for this long
+_failed_at = None
+
+
 def engine():
-    """The shared engine; creates the tables the first time it connects."""
-    global _engine
+    """The shared engine; creates the tables the first time it connects. While the database is
+    unreachable every caller fails fast instead of queueing behind one slow attempt."""
+    global _engine, _failed_at
     with _lock:
-        if _engine is None:
-            url = database_url()
-            # Cloud SQL's smallest tier allows ~25 connections; keep each instance's pool small.
-            pool = {} if url.startswith("sqlite") else {
-                "pool_size": int(os.environ.get("DB_POOL_SIZE", "3")),
-                "max_overflow": int(os.environ.get("DB_MAX_OVERFLOW", "2")), "pool_recycle": 1800}
-            eng = create_engine(url, pool_pre_ping=True, **pool)
-            metadata.create_all(eng)          # if this fails we retry on the next call
-            _engine = eng
+        if _engine is not None:
+            return _engine
+        if _failed_at is not None and time.monotonic() - _failed_at < RETRY_AFTER_S:
+            raise OperationalError("connect", {}, Exception("history database unreachable; retrying shortly"))
+        url = database_url()
+        # Cloud SQL's smallest tier allows ~25 connections; keep each instance's pool small.
+        pool = {} if url.startswith("sqlite") else {
+            "pool_size": int(os.environ.get("DB_POOL_SIZE", "3")),
+            "max_overflow": int(os.environ.get("DB_MAX_OVERFLOW", "2")), "pool_recycle": 1800,
+            "pool_timeout": CONNECT_TIMEOUT_S, "connect_args": {"connect_timeout": CONNECT_TIMEOUT_S}}
+        eng = create_engine(url, pool_pre_ping=True, **pool)
+        try:
+            metadata.create_all(eng)          # if this fails we retry after RETRY_AFTER_S
+        except Exception:
+            _failed_at = time.monotonic()
+            eng.dispose()
+            raise
+        _engine, _failed_at = eng, None
         return _engine
 
 
 def reset():
     """Forget the engine (tests point DATABASE_URL somewhere new)."""
     global _engine
+    global _failed_at
     with _lock:
         if _engine is not None:
             _engine.dispose()
-        _engine = None
+        _engine, _failed_at = None, None
 
 
 def ping():

@@ -6,9 +6,10 @@ import {
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
-  errorDetail, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
+  fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
+  noIdentity, identityText,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
-  uploadRoute, NEEDS_COOKIES_TEXT, uploadLost, uploadAlreadyAnalyzed, analysisFailure, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
+  uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "./logic.js";
 import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
@@ -59,22 +60,42 @@ try { localStorage.removeItem("grc_client_id"); } catch { /* no storage */ }   /
 const cookiesOff = () => navigator.cookieEnabled === false;
 const randomId = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "")
   : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""));
-async function loadMe() {
-  try { const j = await request("/me"); $("client-id-short").textContent = (j && j.id) || "—"; }
-  catch { $("client-id-short").textContent = "unavailable"; }
-}
-// The start-up GET /me (see "start" below). Every later API call waits for it to settle, answered or not, Settings'
-// own GET /me too: on a first visit a call sent before it returns goes without the cookie it sets (and is refused as
-// "cookies are off"), and a second cookieless /me would be given a second cookie.
+const ok = (status) => status >= 200 && status < 300;
+const showMe = ({ status, body }) => { $("client-id-short").textContent = ok(status) ? (body && body.id) || "—" : "unavailable"; };
+async function loadMe() { showMe(await call("/me")); }      // Settings: after the start-up one (call waits for it)
+// Every API call waits for the start-up GET /me to settle, answered or not, Settings' own GET /me too: on a first
+// visit a call sent before it returns goes without the cookie it sets (and is refused as "cookies are off"), and a
+// second cookieless /me would be given a second cookie. A failed one (no answer, or Cloud Run's own 429/503, which
+// sets no cookie) is tried again, three tries in about 4 s, so one blip at load doesn't leave the whole tab without it.
 let meReady = null;
+const ME_WAITS_MS = [1000, 3000];
+async function startIdentity() {
+  let r = await fetchApi("/me");
+  for (const ms of ME_WAITS_MS) {
+    if (ok(r.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    r = await fetchApi("/me");
+  }
+  showMe(r);
+}
+// The safety net: a reply shows no cookie came although cookies are on (a 403 "Cookies are off…", or an answer kept
+// as "no_cookie"): the start-up tries all failed, or this site's cookies were cleared. One GET /me asks for one again;
+// calls made meanwhile wait for it (meReady), so they go with it. Resolves true when /me was answered.
+let meAgain = null;
+function identify() {
+  if (!meAgain) {
+    meAgain = fetchApi("/me").then((r) => { showMe(r); meAgain = null; return ok(r.status); });
+    meReady = meAgain;
+  }
+  return meAgain;
+}
 // api-service gives a new cookie only to a GET /me with this header: a link or form from another site can't add
 // one, so it can't make the browser swap its cookie. Sent on every API call (fetch and XHR to /api), never to storage.
 const PAGE_HEADERS = { "X-GRC-Page": "1" };
 
 // One API call: {status, body}; status 0 when the server can't be reached (or the call was aborted).
-// A 204 or an empty reply has body null.
-async function call(path, opts = {}) {
-  await meReady;                   // still null while the start-up /me itself goes out
+// A 204 or an empty reply has body null. fetchApi doesn't wait for meReady: only the GET /me calls above use it.
+async function fetchApi(path, opts = {}) {
   let r;
   try { r = await fetch(api(path), { ...opts, headers: { ...opts.headers, ...PAGE_HEADERS } }); }
   catch { return { status: 0, body: null }; }
@@ -82,12 +103,20 @@ async function call(path, opts = {}) {
   if (r.status !== 204) { try { body = await r.json(); } catch { /* empty or not JSON */ } }
   return { status: r.status, body };
 }
+async function call(path, opts = {}) {
+  await meReady;
+  const r = await fetchApi(path, opts);
+  // Refused for want of the cookie although cookies are on: GET /me, then the same request once more. Safe: api-service
+  // refuses these before doing anything (rounds, POST /uploads, consent, calibration). /analyze doesn't come here.
+  if (cookiesOff() || !noIdentity(r.status, r.body) || !(await identify())) return r;
+  return fetchApi(path, opts);
+}
 // The same, throwing an Error with the server's message (and .status, .body) unless it's a 2xx.
 async function request(path, opts = {}) {
   const { status, body } = await call(path, opts);
   if (!status) throw new Error("Couldn't reach the server. Check that the app is running and try again.");
   if (status < 200 || status >= 300) {
-    const e = new Error(errorDetail(body, status));
+    const e = new Error(identityText(status, body, navigator.cookieEnabled));   // never "cookies are off" when they're on
     e.status = status; e.body = body;
     throw e;
   }
@@ -265,7 +294,7 @@ $("q-go").addEventListener("click", async () => {
         return;
       } catch (e) {
         if (!fallsBackToQuestions(e.status, e.body)) throw e;   // a problem with the inputs: say so, don't fall back
-        note = roundFallbackNote(e.status, e.body);             // the server's reason (403: needs cookies), if any
+        note = roundFallbackNote(e.status, e.body, navigator.cookieEnabled);   // the server's reason (403: no cookie), if any
       }
     }
     // 2. no round (cookies off or refused, RAG down or out of questions, mock mode, older api-service): untracked questions
@@ -553,7 +582,7 @@ $("retry-back").addEventListener("click", () => {
 
 /* "Answer a different question": same exercise and goal, a new question (written or suggested). */
 function useRetryQuestion(q, label) {
-  if (!retry) return;
+  if (!retry || isRecording()) return;      // never relabel a recording in progress (as pickQuestion)
   retry.question = q; question = q;
   if (retry.exercise) retry.exercise = { ...retry.exercise, followup: null };
   $("retry-q-label").textContent = label;
@@ -568,32 +597,36 @@ $("retry-own-go").addEventListener("click", () => {
   useRetryQuestion({ question_id: "", question_text: text }, "Your question");
 });
 $("retry-regen").addEventListener("click", async () => {
-  if (!retry) return;
+  const mine = retry;
+  if (!mine || isRecording()) return;
   const status = $("retry-alt-status"), btn = $("retry-regen");
-  const now = retry.question ? retry.question.question_text : "";
-  const seen = new Set([now, ...(retry.suggested || [])]);
-  if (retry.drill) {                     // a drill has its own prompts: take the next one
-    const d = drillById(retry.drill);
-    retry.promptIndex = (retry.promptIndex || 0) + 1;
-    return useRetryQuestion(drillExercise(d, retry.promptIndex, null, drillPool).question, "Drill prompt");
+  const now = mine.question ? mine.question.question_text : "";
+  const seen = new Set([now, ...(mine.suggested || [])]);
+  if (mine.drill) {                      // a drill has its own prompts: take the next one
+    const d = drillById(mine.drill);
+    mine.promptIndex = (mine.promptIndex || 0) + 1;
+    return useRetryQuestion(drillExercise(d, mine.promptIndex, null, drillPool).question, "Drill prompt");
   }
   const jd = $("jd").value.trim(), cv = $("cv").value.trim();
   btn.disabled = true;
   try {
     if (jd && cv) {                      // the role from Home: ask the bank again, skip what we've shown
       status.textContent = "Finding a question… about a minute";
+      let q = null;
       try {
         const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
             company_specific: $("company-mode").checked, company: $("company").value }) });
-        const q = (j.questions || []).find((x) => x.question_text && !seen.has(x.question_text));
-        if (q) { retry.suggested = [...seen, q.question_text]; return useRetryQuestion(q, "A new question for your role"); }
+        q = (j.questions || []).find((x) => x.question_text && !seen.has(x.question_text));
       } catch { /* fall through to the follow-up */ }
+      // That can take a minute: give up unless this retry is still open and nothing records, counts down or analyzes.
+      if (retry !== mine || isRecording() || prep || job) return;
+      if (q) { mine.suggested = [...seen, q.question_text]; return useRetryQuestion(q, "A new question for your role"); }
     }
-    const g = retry.result ? graded(retry.result) : null;
+    const g = mine.result ? graded(mine.result) : null;
     const follow = g && g.recommended_follow_up;
     if (follow && !seen.has(follow)) {   // what an interviewer would ask next about this answer
-      retry.suggested = [...seen, follow];
+      mine.suggested = [...seen, follow];
       return useRetryQuestion({ question_id: "", question_text: follow }, "The interviewer's follow-up");
     }
     status.textContent = jd && cv ? "No other questions matched. Write your own above."
@@ -1002,9 +1035,10 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
 // storage when api-service offers it (POST /uploads, then a PUT to the URL it signed), and /analyze gets only
 // its upload_id. Without a direct upload (404: local compose) or when it fails, a small enough file goes to
 // /analyze itself (logic.js uploadStep). With cookies off, /analyze can't find a direct upload (each call is a new
-// browser to the server), so a small file skips POST /uploads and a big one is refused (stage "cookies"); an
-// upload /analyze can't find is sent once more as multipart when it fits (else "Try the upload again" sends it
-// anew). Resolves {status, body, stage, direct}; stage says which call answered.
+// browser to the server), so a small file skips POST /uploads and a big one is refused (stage "cookies"). With cookies
+// on, a POST /uploads refused for want of the cookie (403) is asked once more after a GET /me (call()). An upload
+// /analyze can't find is sent once more as multipart when it fits (else "Try the upload again" sends it anew, once:
+// analysisFailed). Resolves {status, body, stage, direct}; stage says which call answered.
 async function runAnalysis(me, f, fields, ui) {
   const route = uploadRoute(f.size, navigator.cookieEnabled);
   if (route === "needs_cookies") return { status: 0, body: null, stage: "cookies" };
@@ -1045,6 +1079,7 @@ async function runAnalysis(me, f, fields, ui) {
 }
 
 let checkingLength = false;
+let lostFile = null;              // the video whose direct upload /analyze couldn't find on the last try
 async function analyze() {
   // Not during think time or a recording: the recorder would start (or keep going) behind the processing page.
   if (!file || job || checkingLength || prep || isRecording()) return;
@@ -1108,15 +1143,20 @@ async function analyze() {
   runAnalysis(me, f, fields, ui).then((out) => {
     clearInterval(stageTimer); clearInterval(tipTimer);
     if (me.cancelled) { release(); return show(retry ? "retry" : "record"); }
+    // No cookie came with the answer although cookies are on: ask for one now, so the next calls go with it.
+    // The answer itself isn't sent again (it was analyzed, or refused only after the whole upload).
+    const noCookie = noIdentity(out.status, out.body) || (out.body && out.body.history && out.body.history.reason === "no_cookie");
+    if (out.stage === "analyze" && noCookie && !cookiesOff()) identify();
     if (out.stage === "analyze" && out.status === 200 && out.body) {
+      lostFile = null;
       // a short beat with every step checked off, so the finish is visible
       drawSteps(analysisProgress({ finished: true, hasQuestion }));
       return setTimeout(() => { release(); onResult(out.body, sid, f); }, REDUCED_MOTION ? 0 : 450);
     }
-    analysisFailed(me, out, q, sid).finally(release);
+    analysisFailed(me, out, q, sid, f).finally(release);
   });
 }
-async function analysisFailed(me, out, q, sid) {
+async function analysisFailed(me, out, q, sid, f) {
   const { status, stage, body } = out, practiceId = (q && q.practice_id) || "";
   // A round answer refused as 401/404: is the round itself gone (memory deleted, another browser identity)?
   // The menu waits for this check, so Cancel can stop it: the failure is then shown as is.
@@ -1128,8 +1168,13 @@ async function analysisFailed(me, out, q, sid) {
   }
   // "try again" sends a fresh attempt_id; not for an upload analyzed before, which is no attempt_id clash
   if (stage === "analyze" && practiceId && status === 409 && !uploadAlreadyAnalyzed(status, body)) attemptFor = null;
+  // A direct upload /analyze couldn't find: "Try the upload again" once, after asking GET /me again in case the cookie
+  // changed between the calls; lost again, a final message instead of sending the same video over and over.
+  const lost = stage === "analyze" && !!out.direct && uploadNotFound(status, body), lostAgain = lost && lostFile === f;
+  lostFile = lost ? f : null;
+  if (lost && !lostAgain && !cookiesOff()) identify();
   // the message, with "Try the upload again" only where trying again can help (logic.js analysisFailure)
-  const { msg, canRetry } = analysisFailure(out, { practiceId, sid });
+  const { msg, canRetry } = analysisFailure(out, { practiceId, sid, cookieEnabled: navigator.cookieEnabled, lostAgain });
   fail(msg, canRetry);
 }
 function fail(msg, canRetry) { show(retry ? "retry" : "record"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
@@ -1379,7 +1424,7 @@ function renderResults(r) {
     note("Some feedback is unavailable for this answer: " + missing.map((s) => names[s] || s).join(", ") + ". The rest is below." +
       (missing.includes("audio") && questionOf(r) ? " Grading needs the transcript, so the content wasn't graded." : ""));
   }
-  const unsaved = historyNote(r.history);          // history down, or no cookie (nothing kept)
+  const unsaved = historyNote(r.history, navigator.cookieEnabled);   // history down, or no cookie (nothing kept)
   if (unsaved) note(unsaved, true);
   const pr = r.practice;
   if (pr && pr.memory_updated === false) {
@@ -1951,6 +1996,9 @@ $("re-retry").addEventListener("click", () => { if (lastResult) startRetry(lastR
 // answer; otherwise Home's "Type a question" card.
 async function anotherQuestion() {
   const r = lastResult, btn = $("re-another"), status = $("re-another-status");
+  // Only from this result's page with nothing under way: POST /questions can take a minute, and by then the user may
+  // be recording, in think time or analyzing elsewhere. Then its questions stay in homeQs for the next press.
+  const stillHere = () => lastResult === r && current === "results" && !job && !prep && !isRecording();
   const seen = new Set(answeredTexts);
   const cur = r && questionOf(r);
   if (cur) seen.add(cur.question_text);
@@ -1968,8 +2016,8 @@ async function anotherQuestion() {
       if (q) label = "A new question for your role";
     } catch { /* fall through */ }
     finally { btn.disabled = false; status.textContent = ""; }
-    if (lastResult !== r) return;
   }
+  if (!stillHere()) return;
   if (!q) {
     const g = r ? graded(r) : null, follow = g && g.recommended_follow_up;
     if (follow && !seen.has(follow)) { q = { question_id: "", question_text: follow }; label = "The interviewer's follow-up"; }
@@ -2287,5 +2335,5 @@ if (cookiesOff()) $("q-go").textContent = "✓ Find questions";   // no round wi
 show("practice");
 // GET /me first: on a first visit it sets the browser's cookie, so the calls after it all share that one identity.
 // That includes the user's own (Start a round, Calibrate, Analyze, Settings): call() waits for meReady.
-meReady = loadMe().catch(() => { /* settled is enough: the calls go on either way */ });
+meReady = startIdentity();
 meReady.then(() => { startHealth(); loadCompanies(); loadMemory(); restoreRound(); });

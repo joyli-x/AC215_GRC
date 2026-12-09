@@ -6,7 +6,7 @@ import {
   localFollowups, goalCheck, metricOf, goalText, fromFollowup, verdict, STAR, TIPS, prepPhase, thinkSeconds, reviewMoments,
   paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText,
   errorDetail, sentence, fromRag, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT,
-  historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary,
+  historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary, noIdentity, identityText, UPLOAD_LOST_AGAIN_TEXT,
   uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey,
   uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
@@ -395,7 +395,7 @@ test("cookies off: rounds and calibration say they need cookies; an answer sent 
   assert.match(ROUNDS_NEED_COOKIES_TEXT, /^Practice rounds need cookies/);
   assert.match(ROUNDS_NEED_COOKIES_TEXT, /résumé and job description aren't saved/);
   assert.match(CALIBRATION_NEEDS_COOKIES_TEXT, /^The calibration needs cookies/);
-  const noCookie = historyNote({ saved: false, reason: "no_cookie" });
+  const noCookie = historyNote({ saved: false, reason: "no_cookie" }, false);
   assert.match(noCookie, /^This answer wasn't saved to your history: history needs cookies/);
   assert.match(noCookie, /Turn cookies on for this site/);
   assert.equal(historyNote({ saved: false, reason: "history_unavailable" }),
@@ -403,6 +403,34 @@ test("cookies off: rounds and calibration say they need cookies; an answer sent 
   assert.equal(historyNote({ saved: true, parent_session_id: null }), "");
   assert.equal(historyNote({ saved: false, reason: "graded_earlier" }), "");
   assert.equal(historyNote(undefined), "");
+});
+
+test("no cookie came although cookies are on: never 'cookies are off', but the server couldn't set up this browser", () => {
+  const rounds = { detail: "Cookies are off in this browser, so practice rounds can't be kept. Turn cookies on for this site and try again." };
+  const upload = { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." };
+  assert.equal(noIdentity(403, rounds), true);
+  assert.equal(noIdentity(403, { detail: "Not your session." }), false);
+  assert.equal(noIdentity(401, rounds), false);
+  assert.equal(identityText(403, rounds, false), rounds.detail);                     // cookies off: the server's words
+  for (const on of [true, undefined]) {
+    const t = identityText(403, rounds, on);
+    assert.match(t, /^The server couldn't set up this browser, so practice rounds can't be kept\. Reload the page/);
+    assert.doesNotMatch(t, /Cookies are off/);
+  }
+  assert.equal(identityText(404, { detail: "Not Found" }, true), "Not Found");       // anything else as before
+  assert.match(roundFallbackNote(403, rounds, true), /^The server couldn't set up this browser, .* These questions aren't part of a round/);
+  assert.match(roundFallbackNote(403, rounds, false), /^Cookies are off in this browser/);
+  const note = historyNote({ saved: false, reason: "no_cookie" }, true);
+  assert.match(note, /^This answer wasn't saved to your history: the server couldn't set up this browser/);
+  assert.match(note, /reload the page/);
+  assert.doesNotMatch(note, /cookies are off|Turn cookies on/i);
+  // POST /uploads refused for want of the cookie (after the page asked GET /me again): said so, no retry
+  const ticket = analysisFailure({ status: 403, body: upload, stage: "ticket" }, { cookieEnabled: true });
+  assert.match(ticket.msg, /^The server couldn't set up this browser, so a direct upload can't be kept\. Reload the page/);
+  assert.equal(ticket.canRetry, false);
+  assert.equal(analysisFailure({ status: 403, body: upload, stage: "ticket" }, { cookieEnabled: false }).msg, upload.detail);
+  assert.match(analysisFailure({ status: 403, body: rounds, stage: "analyze" }, { practiceId: "p1", cookieEnabled: true }).msg,
+    /^The server couldn't set up this browser, so practice rounds/);
 });
 
 test("Delete my history: answers that couldn't be deleted are counted, never 'nothing to delete'", () => {
@@ -499,6 +527,11 @@ test("a failed answer: the message, and 'Try the upload again' only where it can
   // a lost direct upload too big to resend as multipart: retryable (the retry uploads it anew)
   assert.deepEqual(analysisFailure({ status: 422, body: lost, stage: "analyze", direct: true }), { msg: lost.detail, canRetry: true });
   assert.equal(analysisFailure({ status: 422, body: lost, stage: "analyze", direct: false }).canRetry, false);
+  // lost again on "Try the upload again": a final message, no endless loop
+  assert.deepEqual(analysisFailure({ status: 422, body: lost, stage: "analyze", direct: true }, { lostAgain: true }),
+    { msg: UPLOAD_LOST_AGAIN_TEXT, canRetry: false });
+  assert.deepEqual(analysisFailure({ status: 0, body: null, stage: "analyze", direct: true }, { lostAgain: true }),
+    { msg: "Couldn't reach the server. Check that the app is running, then try again.", canRetry: true });   // only for a lost upload
   // the gateway never answers 404/410 for a lost upload: no retry for those
   assert.equal(analysisFailure({ status: 404, body: { detail: "Not Found" }, stage: "analyze", direct: true }).canRetry, false);
   assert.equal(analysisFailure({ status: 410, body: null, stage: "analyze", direct: true }).canRetry, false);

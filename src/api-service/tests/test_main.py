@@ -1015,3 +1015,12 @@ def test_a_withdrawal_during_consent_keeps_the_index_entry(gaze, monkeypatch, tm
     monkeypatch.setattr(main, "store_write", withdraw_first)
     assert consent("s1").status_code == 200
     assert main.indexed_consents(user) == ["s1"]
+
+
+def test_a_cookieless_request_gets_no_upload_url(calls, bucket, monkeypatch):
+    """Without the cookie, /analyze would run as another identity and never find the upload: 403 before
+    anything is signed (the page then sends small files to /analyze itself)."""
+    signed = []
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: signed.append(key) or "https://signed/x")
+    r = TestClient(main.app).post("/uploads", json={"filename": "a.webm", "content_type": "video/webm", "size": 40 << 20})
+    assert r.status_code == 403 and r.json()["detail"].startswith("Cookies are off") and signed == []

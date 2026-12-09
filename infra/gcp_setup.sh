@@ -89,7 +89,13 @@ echo "== Cloud SQL: $SQL_INSTANCE (Postgres 16, db-f1-micro, ~\$9/month) for sav
 if ! gcloud sql instances describe "$SQL_INSTANCE" >/dev/null 2>&1; then
   gcloud sql instances create "$SQL_INSTANCE" --database-version POSTGRES_16 --edition ENTERPRISE \
     --tier db-f1-micro --region "$REGION" --availability-type zonal --storage-type HDD --storage-size 10 \
-    --no-storage-auto-increase --backup-start-time 08:00
+    --no-storage-auto-increase --backup-start-time 08:00 --retained-backups-count 1 --retained-transaction-log-days 1
+fi
+# Like the buckets' soft delete: "Delete my history" removes rows, and backups would keep them. One daily backup
+# (the fewest Cloud SQL allows) bounds that to about a day; point-in-time recovery stays off.
+if [ "$(gcloud sql instances describe "$SQL_INSTANCE" \
+      --format 'value(settings.backupConfiguration.backupRetentionSettings.retainedBackups)')" != 1 ]; then
+  gcloud sql instances patch "$SQL_INSTANCE" --retained-backups-count 1 --retained-transaction-log-days 1 --quiet
 fi
 gcloud sql databases describe grc --instance "$SQL_INSTANCE" >/dev/null 2>&1 ||
   gcloud sql databases create grc --instance "$SQL_INSTANCE"
@@ -160,7 +166,7 @@ fi
 
 echo "== Budget alert ($BUDGET_USD USD, 50/90/100%)"
 BA=$(gcloud billing projects describe "$PROJECT" --format 'value(billingAccountName)')
-if gcloud billing budgets list --billing-account "$BA" --format 'value(displayName)' 2>/dev/null | grep -qx "ac215-grc"; then
+if grep -qx "ac215-grc" < <(gcloud billing budgets list --billing-account "$BA" --format 'value(displayName)' 2>/dev/null); then
   echo "budget exists"
 else
   gcloud billing budgets create --billing-account "$BA" --display-name ac215-grc \

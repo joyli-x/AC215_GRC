@@ -2,7 +2,9 @@
 // Elements are plain objects; the ids are index.html's, so a lookup of an id the page doesn't have fails like it would
 // in a browser. fetch and XMLHttpRequest go to a route function the test controls, with a one-cookie jar: a request
 // carries the cookie only if an earlier reply set it, and only a reply to GET /me sent with "X-GRC-Page: 1" sets it
-// (as api-service's middleware does), unless cookies are off. With `camera` there is a fake camera and MediaRecorder.
+// (as api-service's middleware does), unless cookies are off or the reply says `noCookie` (Cloud Run's own 429/503,
+// which never reached api-service). A test clears the jar with `env.cookie = false`. With `camera` there is a fake
+// camera and MediaRecorder.
 import { readFileSync } from "node:fs";
 
 const IDS = new Set([...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
@@ -74,7 +76,7 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   const env = { cookie: false, calls: [], intervals: [], cookieEnabled, recorders: [], tracks: [], objectUrls: new Map() };
   const asksForIdentity = (req) => req.method === "GET" && req.path === "/me" && req.headers["X-GRC-Page"] === "1";
   const reply = (req) => Promise.resolve(route(req)).then((res) => res || defaultRoute(req)).then((res) => {
-    if (cookieEnabled && asksForIdentity(req)) env.cookie = true;   // only the page's own GET /me gets a cookie
+    if (cookieEnabled && asksForIdentity(req) && !res.noCookie) env.cookie = true;   // only the page's own GET /me gets a cookie
     return res;
   });
   const els = new Map();

@@ -453,9 +453,10 @@ export const fromRag = (body) =>
 // e.g. no unused question left for this role), for a 403 (no cookie) and for outages.
 export const fallsBackToQuestions = (status, body) => status !== 422 || fromRag(body);
 // The note above those untracked questions: the server's own reason when it gave one (a 403 says rounds need
-// cookies; the question service's says why it had no round), else that rounds are unavailable.
-export function roundFallbackNote(status, body) {
-  if (status === 403) return sentence(errorDetail(body, status)) + " " + UNTRACKED_TEXT;
+// cookies, or with cookies on that the server couldn't set up this browser; the question service's says why it had
+// no round), else that rounds are unavailable.
+export function roundFallbackNote(status, body, cookieEnabled) {
+  if (status === 403) return sentence(identityText(status, body, cookieEnabled)) + " " + UNTRACKED_TEXT;
   if (fromRag(body)) return sentence(errorDetail(body, status)) + " These questions aren't part of a round, and some may repeat ones you've answered.";
   return "Practice rounds are unavailable right now, so these answers won't count toward a round.";
 }
@@ -486,10 +487,28 @@ export function sessionIdProblem(sid, cookieEnabled) {
     : "Session ID must start with a letter or digit and use only letters, digits, - and _ (max 64).";
 }
 
+// A 403 from api-service's identity.require ("Cookies are off in this browser, so … can't be kept. …"): the request
+// came without its cookie. With cookies on, the server never set one up for this tab (the start-up GET /me failed,
+// or this site's cookies were cleared), so app.js asks GET /me again and repeats the request once.
+export const noIdentity = (status, body) => status === 403 && /^Cookies are off in this browser\b/.test(errorDetail(body, status));
+const RELOAD_TEXT = "Reload the page and try again. If this keeps happening, check that cookies aren't blocked for this site.";
+// An error reply's message, but never "Cookies are off" when they're on: then the server couldn't set up this browser.
+export function identityText(status, body, cookieEnabled) {
+  const detail = errorDetail(body, status);
+  if (cookieEnabled === false || !noIdentity(status, body)) return detail;
+  const what = (detail.match(/^Cookies are off in this browser, so (.+?) can['’]t be kept/) || [])[1];
+  return "The server couldn't set up this browser" + (what ? ", so " + what + " can't be kept" : "") + ". " + RELOAD_TEXT;
+}
+
 // Why an answer isn't in the history (the result's `history`), or "" when it is or there's nothing to say.
 // "no_cookie": the request came without api-service's cookie, so nothing was kept.
-export function historyNote(h) {
+export function historyNote(h, cookieEnabled) {
   if (!h || h.saved !== false) return "";
+  if (h.reason === "no_cookie" && cookieEnabled !== false) {
+    return "This answer wasn't saved to your history: the server couldn't set up this browser, so no cookie came with it. " +
+      "Download the JSON to keep this one, and reload the page so your next answers are kept. If this keeps happening, " +
+      "check that cookies aren't blocked for this site.";
+  }
   if (h.reason === "no_cookie") {
     return "This answer wasn't saved to your history: history needs cookies, and this browser didn't send one (cookies are " +
       "off or blocked for this site). Turn cookies on for this site to keep your answers. Download the JSON to keep this one.";
@@ -586,22 +605,28 @@ export const NEEDS_COOKIES_TEXT = "Videos over 30 MB need cookies, and cookies a
 // expired): api-service says so with a 422, its only answer for a lost upload.
 export const uploadNotFound = (status, body) => status === 422 && /upload wasn['’]t found/i.test(errorDetail(body, status));
 // Then a file small enough for /analyze itself is sent once more, as multipart; a bigger one gets "Try the upload
-// again" (analysisFailure), which uploads it anew.
+// again" (analysisFailure), which uploads it anew, once: lost again, it gets this instead.
 export const uploadLost = (status, body, size) => size <= MULTIPART_MAX_BYTES && uploadNotFound(status, body);
+export const UPLOAD_LOST_AGAIN_TEXT = "The server lost this upload again, so sending it once more won't help. Reload the " +
+  "page and try again, or send a shorter or compressed video (30 MB or less).";
 // POST /analyze refuses an upload_id it has analyzed before (409 "That upload was already analyzed."). That is not
 // a Session ID or attempt_id clash, and sending the same upload again can't help: its message, no retry.
 export const uploadAlreadyAnalyzed = (status, body) => status === 409 && /upload was already analyzed/i.test(errorDetail(body, status));
 
 // The answer couldn't be analyzed ({status, body, stage, direct} from app.js runAnalysis): the message, and whether
 // "Try the upload again" can help: no answer, busy (429), a server error, a round answer's 409, or a direct upload
-// /analyze couldn't find (any size). Any other 4xx, such as the 422 for a video over 10 minutes, is the server
-// refusing this video: its message, and no retry. api-service's only 502 from /analyze (both services failed)
-// carries a string detail; any other 502 is nginx or the platform not getting an answer from api-service.
-export function analysisFailure({ status, body, stage, direct }, { practiceId = "", sid = "" } = {}) {
-  const detail = errorDetail(body, status);
+// /analyze couldn't find (any size; `lostAgain`: it was lost on the try before too, so not again). Any other 4xx,
+// such as the 422 for a video over 10 minutes or a 403 for no cookie, is the server refusing this video: its
+// message, and no retry. api-service's only 502 from /analyze (both services failed) carries a string detail; any
+// other 502 is nginx or the platform not getting an answer from api-service.
+export function analysisFailure({ status, body, stage, direct }, { practiceId = "", sid = "", cookieEnabled, lostAgain = false } = {}) {
+  const detail = identityText(status, body, cookieEnabled);
   const analyzed = stage === "analyze" && uploadAlreadyAnalyzed(status, body);
+  const lost = stage === "analyze" && !!direct && uploadNotFound(status, body), again = lost && lostAgain;
   const bothFailed = status === 502 && !!body && typeof body.detail === "string" && !!body.detail.trim();
   const msg = stage === "cookies" ? NEEDS_COOKIES_TEXT
+    : again ? UPLOAD_LOST_AGAIN_TEXT
+    : noIdentity(status, body) ? detail
     : stage === "ticket" || stage === "put" ? uploadErrorText(stage, status, body)
     : !status ? "Couldn't reach the server. Check that the app is running, then try again."
     : bothFailed ? "Both speech and face analysis failed for this video (" + detail + "). Try again in a moment."
@@ -609,10 +634,10 @@ export function analysisFailure({ status, body, stage, direct }, { practiceId = 
     : status === 413 ? TOO_LARGE_TEXT
     : status === 409 && sid && !practiceId && !analyzed ? detail + " Clear the Session ID under Advanced, or choose another."
     : detail;
-  const canRetry = stage === "cookies" || analyzed ? false
+  const canRetry = stage === "cookies" || analyzed || again ? false
     : stage === "ticket" ? !status || status === 429 || status >= 500 || (status >= 200 && status < 300)
     : stage === "put" || !status || status === 429 || status >= 500
-      || (!!practiceId && status === 409) || (!!direct && uploadNotFound(status, body));
+      || (!!practiceId && status === 409) || lost;
   return { msg, canRetry };
 }
 

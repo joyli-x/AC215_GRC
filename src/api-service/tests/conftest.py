@@ -15,6 +15,7 @@ def fresh_gateway_state():
     main._health.update(at=-1e9, states=None, task=None)
     main._busy["n"] = 0
     main._consent_index["built_for"] = None
+    main._history_check.update(at=None, state=None, task=None)
     yield
 
 

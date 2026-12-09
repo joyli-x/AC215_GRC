@@ -299,4 +299,37 @@ def test_health_says_down_when_the_database_stops_answering(client, monkeypatch)
     def broken():
         raise OperationalError("select 1", {}, Exception("gone"))
     monkeypatch.setattr(sessions_db, "ping", broken)
+    assert client.get("/health").json()["history"] == sessions_db.backend_name()   # checked < 30 s ago
+    main._history_check["at"] -= main.HISTORY_CHECK_S
     assert client.get("/health").json()["history"] == "down"
+
+
+def test_a_result_that_cant_be_stored_still_comes_back_and_keeps_its_row(client, monkeypatch):
+    """The analysis is done: a storage error on result.json must not turn it into a 500. The row stays,
+    so "Delete my history" can still reach the answer's folder."""
+    def broken(session_id, result):
+        raise OSError("disk full")
+    monkeypatch.setattr(main, "save_result", broken)
+    r = analyze(client, session_id="r1")
+    assert r.status_code == 200
+    assert r.json()["history"] == {"saved": True, "parent_session_id": None, "result_stored": False}
+    assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == ["r1"]
+
+
+def test_an_unreachable_database_is_tried_once_then_fails_fast(monkeypatch):
+    """A database that stops answering must not hold every caller for minutes: a short connect timeout,
+    and for RETRY_AFTER_S after a failure, callers fail at once."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@127.0.0.1:1/db")
+    sessions_db.reset()
+    made = []
+    real = sessions_db.create_engine
+    monkeypatch.setattr(sessions_db, "create_engine", lambda *a, **k: made.append(k) or real(*a, **k))
+    try:
+        for _ in range(3):
+            with pytest.raises(OperationalError):
+                sessions_db.engine()
+        assert len(made) == 1
+        assert made[0]["connect_args"] == {"connect_timeout": sessions_db.CONNECT_TIMEOUT_S}
+        assert made[0]["pool_timeout"] == sessions_db.CONNECT_TIMEOUT_S
+    finally:
+        sessions_db.reset()

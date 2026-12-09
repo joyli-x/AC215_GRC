@@ -38,8 +38,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `GET /learner/memory` (204 = no memory), so Settings is current. A saved résumé/JD pre-fills the card; each is
   checked against the server's 18,000-character limit before sending. If rounds are unavailable (RAG down, or mock
   mode, where the endpoint returns 502), the question service has no unused question left (a 4xx with
-  `detail: {message, rag}`) or the request had no cookie (403), the page falls back to untracked `POST /questions`
-  and says why, with the server's own message when it gave one (`roundFallbackNote`); api-service's own 422s (bad
+  `detail: {message, rag}`) or the request had no cookie (403, after the identity safety net below), the page falls
+  back to untracked `POST /questions` and says why, with the server's own message when it gave one
+  (`roundFallbackNote`; with cookies on, that the server couldn't set up this browser and to reload, never "cookies
+  are off"); api-service's own 422s (bad
   inputs) are shown instead. With cookies off no round is started at all (the button reads "Find questions", Home
   says rounds need cookies, and the résumé and JD go only to the untracked `POST /questions`, which keeps nothing).
   If a round answer comes back 401/404 and `GET /practice-rounds/{id}` confirms the round is
@@ -56,8 +58,13 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   if `/uploads` or the PUT fails, a file of 30 MiB or less falls back to multipart, a larger one gets an error:
   "check your connection" only when nothing came back, otherwise the server's own reason (e.g. a 429 or 503
   detail, `uploadErrorText`), with "Try the upload again" (which re-runs the whole sequence) when that can help.
+  `POST /uploads` answers 403 when the request had no cookie (it couldn't be found again): the page asks `GET /me`
+  and asks for the ticket once more; still refused, a file of 30 MiB or less goes as multipart and a larger one
+  says the server couldn't set up this browser (reload), without "Try the upload again".
   If `/analyze` answers 422 "upload wasn't found" and the file is 30 MiB or less, it is sent once more as
-  multipart (`uploadLost`); a larger one gets "Try the upload again" (`analysisFailure`). With cookies off (`navigator.cookieEnabled === false`) `/analyze` can't find a direct
+  multipart (`uploadLost`); a larger one gets "Try the upload again" (`analysisFailure`) once, after a `GET /me`
+  in case the cookie changed; lost again, a final message says sending it again won't help (reload, or send 30 MB
+  or less; `UPLOAD_LOST_AGAIN_TEXT`). With cookies off (`navigator.cookieEnabled === false`) `/analyze` can't find a direct
   upload, so a file of 30 MiB or less skips `/uploads` and goes as multipart, and a larger one is refused with a
   message that big videos need cookies (`uploadRoute`). **Length**: every hop times out after 900 s; measured on
   Cloud Run, analysis takes about half to two thirds of the video's length (docs/evidence/ms3), so the limit is
@@ -131,7 +138,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   tips and "last time" on the right. "Answer a different question" keeps the exercise and lets you write a
   question or get one suggested (`POST /questions` again with the Home page's JD + résumé, else the grader's
   `recommended_follow_up`). It is still a retry; its result checks the goal against the new answer and shows a
-  first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`).
+  first-attempt vs this-attempt table from `GET /sessions/{id}` (`attempts`). Neither way changes the question of a
+  recording in progress, and a suggestion that arrives after the user left this retry, or started recording, think
+  time or an analysis, is dropped.
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking
@@ -140,7 +149,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   transcript next to the fillers; it's a word list, so the page calls it worth noticing, not a score.
   **Try a different question** (Results header): goes straight to Record with a question you haven't answered in
   this tab: the rest of Home's list, else a new one for the role (`POST /questions` with Home's JD + résumé), else
-  the grader's `recommended_follow_up`; with none of those it opens Home's "Type a question". Hidden for practice-round
+  the grader's `recommended_follow_up`; with none of those it opens Home's "Type a question". A new one for the role
+  can take a minute: it is used only if Results is still on screen and nothing is recording, counting down or being
+  analyzed; otherwise the page stays as it is and the questions are kept for the next press. Hidden for practice-round
   answers, which have their own "Next question".
   **Review your video with timestamps** (optional, closed until clicked): the video of the answer just analyzed
   (kept as an object URL in this tab only; reopened past answers and the sample have no video) with a strip and a
@@ -153,7 +164,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   change (`qualityTips` in `logic.js`).
   States: "Eye-contact feedback unavailable for this answer" (visual down), "We couldn't see your face"
   (no visible windows, never "0%"), "We didn't hear an answer", grading unavailable, not saved to history (history
-  storage down, or `history.reason: "no_cookie"`: the request had no cookie, so nothing was kept; `historyNote`).
+  storage down, or `history.reason: "no_cookie"`: the request had no cookie, so nothing was kept; `historyNote`
+  says cookies are off only when they are, else that the server couldn't set up this browser).
 - **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
   (past answers; Open → `GET /sessions/{id}`). Empty and "history unavailable" states.
 - **Drills** (nav): single-skill drills in three tracks (STAR structure, Delivery, Presence). Each has a weak vs
@@ -188,9 +200,16 @@ rounds, consent and withdrawal). Same-origin requests send it on their own; the 
 the PUT to storage) sends `X-GRC-Page: 1`: api-service gives a new cookie only to a `GET /me` with it, which a link or
 form from another site can't send. On start the page calls `GET /me` first, and
 every later API call waits until it has answered (or failed), the user's own included (starting a round, the
-calibration, Analyze, Settings' own `GET /me`), so a first visit gets one cookie before any other call.
+calibration, Analyze, Settings' own `GET /me`), so a first visit gets one cookie before any other call. A start-up
+`GET /me` that fails (no answer, or Cloud Run's own 429/503, which sets no cookie) is tried again after 1 s and 3 s.
+Safety net, with cookies on (the tries all failed, or the site's cookies were cleared mid-tab): a 403 "Cookies are
+off in this browser…" makes the page send one more `GET /me` (calls made meanwhile wait for it) and repeat the
+refused request once (`call()`: rounds, `POST /uploads`, consent, calibration; api-service refuses these before
+doing anything). An `/analyze` refused that way, or answered with `history.reason: "no_cookie"`, also triggers the
+`GET /me`, but is never sent again. A no-cookie refusal shown with cookies on says the server couldn't set up this
+browser and to reload (`identityText`), not that cookies are off.
 api-service keeps nothing for a request without its cookie: `/analyze` still answers, with `history: {saved: false, reason: "no_cookie"}` (Results says so), and practice rounds,
-`PUT /learner/memory`, consent and calibration answer 403 with a message the page shows. With cookies off
+`PUT /learner/memory`, `POST /uploads`, consent and calibration answer 403 with a message the page shows. With cookies off
 (`navigator.cookieEnabled === false`) Home, Settings, Progress and Advanced say what needs cookies (history, practice
 rounds and memory, calibration, videos over 30 MB, a Session ID), and the page doesn't start a round or a calibration
 or send a Session ID.

@@ -41,7 +41,7 @@ HttpOnly `grc_learner` cookie (below); none takes a user id.
 | `GET /sample` | a saved real result (`static/sample.json`), for demos without uploading |
 | `POST /questions` | JSON `{job_description, resume_text, num_questions}` → RAG question selection |
 | `GET /companies` | Proxies RAG's supported company practice catalog |
-| `POST /uploads` | JSON `{filename, content_type, size}` → `{upload_id, url, method: "PUT", headers, max_bytes, expires_in}`: a V4 signed URL (30 min, up to 500 MB) into `uploads/<pseudonym>/` in the sessions bucket. Only with `SESSIONS_BUCKET` (Cloud Run); otherwise `404` and the page sends the file to `/analyze`. `413` over 500 MB, `422` bad type/size |
+| `POST /uploads` | JSON `{filename, content_type, size}` → `{upload_id, url, method: "PUT", headers, max_bytes, expires_in}`: a V4 signed URL (30 min, up to 500 MB) into `uploads/<pseudonym>/` in the sessions bucket. Only with `SESSIONS_BUCKET` (Cloud Run); otherwise `404` and the page sends the file to `/analyze`. `403` without the identity cookie (the next `/analyze` could never find the upload), `413` over 500 MB, `422` bad type/size |
 | `POST /analyze` | multipart: `video` **or** `upload_id` (from `/uploads`; only this browser's own uploads are found); optional `session_id`, `question_id`, `question_text`, `parent_session_id`, `company_specific`, `company`; tracked rounds add `practice_id`, `attempt_id` |
 
 `POST /analyze` response:
@@ -96,7 +96,7 @@ a new, empty identity (consent can still be withdrawn with the withdraw code, be
 A request that sends **no** cookie (cookies off, or a script without a jar) is a new browser every time, so nothing it
 saved could be found or deleted again. Such a request keeps nothing: `/analyze` still answers, with
 `history: {"saved": false, "reason": "no_cookie"}`, and stores no result; a typed Session ID, practice rounds,
-`PUT /learner/memory`, consent and calibration are `403` ("Cookies are off in this browser ..."). The page calls
+`PUT /learner/memory`, `POST /uploads`, consent and calibration are `403` ("Cookies are off in this browser ..."). The page calls
 `GET /me` when it opens, so its later requests carry the cookie. Only that call gets a new cookie: a link or form from
 another site arrives without the `SameSite=Strict` cookie even when the browser has one, and setting a new one then
 would cut the browser off from its history (a custom header can't be sent cross-site without a CORS preflight, which
@@ -120,7 +120,7 @@ use; there are no migrations to run.
 
 | Request | What it does |
 |---|---|
-| `POST /analyze` | after the analysis, saves a row for this browser: question, rubric scores + mean, weakest dimension, words/min, fillers/min, pauses, long pauses, eye contact, face visible, time. The response gains `history: {"saved": true, "parent_session_id": ...}`, or `{"saved": false, "reason": "history_unavailable" \| "no_cookie"}`. A database outage never fails the analysis. The full result (`result.json`) is stored only with a saved row: "Delete my history" finds an answer's files through its row |
+| `POST /analyze` | after the analysis, saves a row for this browser: question, rubric scores + mean, weakest dimension, words/min, fillers/min, pauses, long pauses, eye contact, face visible, time. The response gains `history: {"saved": true, "parent_session_id": ...}`, or `{"saved": false, "reason": "history_unavailable" \| "no_cookie"}`. A database outage never fails the analysis. The full result (`result.json`) is stored only with a saved row: "Delete my history" finds an answer's files through its row. If storing `result.json` fails, the answer still comes back and its row stays, with `history.result_stored: false` |
 | `POST /analyze` with `parent_session_id` | marks the answer as a retry of that session (ignored unless it belongs to the same browser) |
 | `GET /sessions` | this browser's saved answers, newest first: `{"sessions": [row, ...]}` |
 | `GET /sessions/{id}` | `{"session": row, "result": <full /analyze result>, "attempts": [first, ..., this], "retries": [...]}`; 404 for another browser's session. `result` is `null` if the folder now belongs to another browser (files deleted earlier, row kept, id claimed again) |
@@ -128,7 +128,9 @@ use; there are no migrations to run.
 | `DELETE /sessions` | deletes this browser's rows **and** each answer's stored files (`result.json`, audio/visual outputs), locally or in the bucket: `{"deleted": n}`, plus `"not_deleted": m` when some files couldn't be deleted now (their rows stay, so pressing again retries). A folder another browser now owns is left alone. Consented calibration data stays (it has its own withdrawal, below), and so does `owner.json` while it does. Practice memory is separate: `DELETE /learner/memory` |
 
 A browser only ever sees its own rows. Database down → 503 `"Session history is unavailable right now."`;
-`/health` reports `history: "postgres" | "sqlite" | "down"`.
+`/health` reports `history: "postgres" | "sqlite" | "down"`, checked at most every 30 s on two threads of its own.
+Connections time out after 5 s, and after a failed first connection callers fail at once for 10 s, so a
+database that stops answering can't hold the threads uploads and storage use.
 
 Python helpers for retries: `sessions_db.first_attempt(session_id, user)`, `sessions_db.attempt_chain(...)`,
 `sessions_db.get(...)`, where `user = main.current_user(request)`.

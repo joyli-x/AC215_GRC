@@ -43,13 +43,14 @@ import sys
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
-from google.api_core.exceptions import GoogleAPICallError, NotFound, PreconditionFailed
+from google.api_core.exceptions import NotFound, PreconditionFailed
 
 import identity
 import practice
@@ -138,6 +139,7 @@ def current_user(request: Request) -> str:
 # ---- rate limit: requests that spend model time ----
 
 _hits: dict[str, collections.deque] = {}
+_hits_lock = threading.Lock()        # rate_limit also runs in worker threads (sync routes, asyncio.to_thread)
 
 
 def rate_limit(request: Request, kind: str = "model", per_browser: int | None = None,
@@ -151,6 +153,12 @@ def rate_limit(request: Request, kind: str = "model", per_browser: int | None = 
     if who is None:
         who = "new-browser" if getattr(request.state, "browser_fresh", True) else current_user(request)
     limits = ((f"{kind}:{who}", per_browser or RATE_PER_BROWSER), (f"{kind}:*", per_instance or RATE_PER_INSTANCE))
+    with _hits_lock:
+        _count(now, limits)
+
+
+def _count(now: float, limits):
+    """rate_limit's check and count; the caller holds _hits_lock."""
     if len(_hits) > 10000:                                   # forget idle browsers, before any 429 too
         for key in [k for k, q in _hits.items() if not k.endswith(":*") and (not q or now - q[-1] > RATE_WINDOW_S)]:
             del _hits[key]
@@ -597,7 +605,27 @@ async def health():
     names = ("audio", "visual", "rag")
     states = ("mock",) * 3 if MOCK else await downstream_states()
     return {"ok": True, "mock": MOCK, "storage": f"gs://{SESSIONS_BUCKET}" if SESSIONS_BUCKET else str(SESSIONS_DIR),
-            "history": await asyncio.to_thread(history_status), "services": dict(zip(names, states))}
+            "history": await cached_history_status(), "services": dict(zip(names, states))}
+
+
+HISTORY_CHECK_S = 30.0
+_history_check = {"at": None, "state": None, "task": None}
+_db_threads = ThreadPoolExecutor(max_workers=2, thread_name_prefix="health-db")
+
+
+async def cached_history_status() -> str:
+    """history_status at most every HISTORY_CHECK_S, one check at a time, on threads of its own: every
+    open tab polls /health, and a database that hangs must not take the threads uploads and storage use."""
+    now = time.monotonic()
+    if _history_check["at"] is not None and now - _history_check["at"] < HISTORY_CHECK_S:
+        return _history_check["state"]
+    task = _history_check["task"]
+    if task is None or task.done():
+        task = asyncio.get_running_loop().run_in_executor(_db_threads, history_status)
+        _history_check["task"] = task
+    state = await asyncio.shield(task)
+    _history_check.update(at=time.monotonic(), state=state)
+    return state
 
 
 def history_status() -> str:
@@ -682,6 +710,8 @@ async def create_upload(request: Request):
     (docker compose): the page then sends the file to /analyze as before."""
     if not SESSIONS_BUCKET or MOCK:
         raise HTTPException(404, "Direct upload isn't available here; send the video to /analyze.")
+    # Without the cookie the next /analyze would run as another identity and never find this upload.
+    identity.require(request, "a direct upload")
     try:
         body = await request.json()
     except ValueError:
@@ -942,7 +972,7 @@ async def _analyze(
             result["evaluation"] = result["practice"]["evaluation"]
         except HTTPException as exc:
             result["practice"] = {"practice_id": practice_id, "memory_updated": False, "error": exc.detail}
-        except (OSError, GoogleAPICallError) as exc:
+        except Exception as exc:          # storage, retry deadline or credential errors alike
             log_stage(session_id, "memory", total, "error", type(exc).__name__)
             result["practice"] = {"practice_id": practice_id, "memory_updated": False,
                                   "error": "Memory storage unavailable; retry with the same attempt_id"}
@@ -974,7 +1004,11 @@ def keep_answer(result: dict, user: str, parent_session_id: str, made_folder: bo
     else:
         remember(result, user, parent_session_id)
     if result["history"]["saved"]:
-        save_result(result["session_id"], result)
+        try:
+            save_result(result["session_id"], result)
+        except Exception as exc:          # the row stays, so "Delete my history" still reaches the folder
+            result["history"]["result_stored"] = False
+            log_stage(result["session_id"], "result", time.monotonic(), "error", type(exc).__name__)
     elif made_folder:                      # made for this answer: only owner.json is there now
         delete_session_files(result["session_id"])
 

@@ -501,3 +501,19 @@ def test_memory_writes_are_rate_limited(setup, monkeypatch):
         assert r.status_code == 200, r.text
         revision = r.json()["revision"]
     assert client.put("/learner/memory", json={"resume_text": "again", "revision": revision}).status_code == 429
+
+
+def test_a_memory_store_retry_deadline_still_returns_the_result(setup, monkeypatch):
+    """GCS's retry deadline (RetryError) is not a GoogleAPICallError: it must not turn a finished
+    analysis into a 500."""
+    from google.api_core.exceptions import RetryError
+    client, _ = setup
+    pid = create(client)
+
+    def deadline(*a, **k):
+        raise RetryError("deadline exceeded", None)
+    monkeypatch.setattr(practice, "record_answer", deadline)
+    r = client.post("/analyze", data={"practice_id": pid, "question_id": "q1", "attempt_id": "deadline"},
+                    files={"video": ("answer.webm", b"recording")})
+    assert r.status_code == 200, r.text
+    assert r.json()["practice"]["memory_updated"] is False and r.json()["history"]["saved"] is True
