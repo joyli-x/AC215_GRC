@@ -156,9 +156,18 @@ for s in training pipeline; do
 done
 
 echo "== Secret: salt for the pseudonymous user id in consent.json (docs/gaze_training_data.md)"
-if ! gcloud secrets describe gaze-user-hash-salt >/dev/null 2>&1; then
-  gcloud secrets create gaze-user-hash-salt --replication-policy automatic
-  openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add gaze-user-hash-salt --data-file=-
+# As database-url: only NOT_FOUND counts as missing, and a secret with no enabled version (a run stopped after
+# creating it) gets one, so the next run repairs it. Never a second version while one is enabled: a new salt
+# would cut every browser off from its history and consents.
+salt_version=""
+if ! describe=$(gcloud secrets describe gaze-user-hash-salt 2>&1); then
+  grep -q NOT_FOUND <<<"$describe" || { echo "$describe" >&2; exit 1; }
+  gcloud secrets create gaze-user-hash-salt --replication-policy automatic >/dev/null
+else
+  salt_version=$(gcloud secrets versions list gaze-user-hash-salt --filter 'state=ENABLED' --limit 1 --format 'value(name)')
+fi
+if [ -z "$salt_version" ]; then
+  openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add gaze-user-hash-salt --data-file=- >/dev/null
 fi
 gcloud secrets add-iam-policy-binding gaze-user-hash-salt --member "$(sa api-service)" --role roles/secretmanager.secretAccessor >/dev/null
 

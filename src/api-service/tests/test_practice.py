@@ -684,3 +684,27 @@ def test_memory_documents_are_capped_and_an_oversized_one_can_still_be_deleted(s
     assert client.delete("/learner/memory").status_code == 200
     monkeypatch.setattr(learner_store, "MAX_READ_BYTES", 8 * 1024 * 1024)
     assert read()["deleted"] is True
+
+
+def test_a_failed_run_never_wipes_a_practice_folder_another_run_still_uses(tmp_path, monkeypatch):
+    """Audit: Cancel, then Analyze again sends the same attempt_id, so two runs share one folder. The run that made
+    it failed and deleted everything in it: the other run's stored video (its analysis then read nothing) or its
+    saved result (its history row then showed no result)."""
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "")
+    sid = "p" + "a" * 24 + "_same"
+    folder = tmp_path / sid
+    folder.mkdir()
+    (folder / "owner.json").write_text("{}")
+    (folder / "raw-0000beef.webm").write_bytes(b"the other run's video")
+    main.give_back(sid, made_folder=True, claimed=False)
+    assert sorted(p.name for p in folder.iterdir()) == ["owner.json", "raw-0000beef.webm"]
+    (folder / "raw-0000beef.webm").unlink()
+    (folder / "result.json").write_text('{"by": "the other run"}')
+    main.drop_own_result(sid, '{"by": "this run"}')                    # not ours any more: stays
+    main.give_back(sid, made_folder=True, claimed=False)
+    assert sorted(p.name for p in folder.iterdir()) == ["owner.json", "result.json"]
+    main.drop_own_result(sid, '{"by": "the other run"}')               # ours: goes, and then the folder is free
+    (folder / "visual_shadow.json").write_text("{}")
+    main.give_back(sid, made_folder=True, claimed=False)
+    assert not list(folder.iterdir())

@@ -545,13 +545,30 @@ def save_upload(session_id: str, ext: str, fileobj) -> str:
     return str(media_path)
 
 
-def save_result(session_id: str, result: dict):
+def save_result(session_id: str, result: dict) -> str:
+    """Write result.json; returns the text written."""
     text = json.dumps(result, indent=1)
     if SESSIONS_BUCKET:
         bucket_write(f"sessions/{session_id}/result.json", text.encode())
     else:
         (SESSIONS_DIR / session_id).mkdir(parents=True, exist_ok=True)
         (SESSIONS_DIR / session_id / "result.json").write_text(text)
+    return text
+
+
+def drop_own_result(session_id: str, written: str | None):
+    """Delete result.json only while it is the one this run wrote: in a practice folder another run of the same
+    attempt may have saved its own since."""
+    try:
+        if SESSIONS_BUCKET:
+            stored = bucket_read(f"sessions/{session_id}/result.json")
+        else:
+            path = SESSIONS_DIR / session_id / "result.json"
+            stored = path.read_bytes() if path.exists() else None
+        if written is not None and stored == written.encode():
+            store_delete_quietly(session_id, "result.json")
+    except Exception as exc:
+        log_stage(session_id, "cleanup", time.monotonic(), "error", type(exc).__name__)
 
 
 # ---- direct uploads: browser -> signed URL -> uploads/<user>/<upload_id>, then /analyze ----
@@ -1343,7 +1360,7 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
     files in place, so none are left behind. A result.json without a row could never be deleted, so when the row
     isn't written its files go too; the same goes for a request without a cookie (an identity nobody holds).
     On the event loop: the database wait uses threads of its own (remember), never those uploads and storage use."""
-    sid = result["session_id"]
+    sid, written = result["session_id"], None
     if fresh:
         result["history"] = {"saved": False, "reason": "no_cookie"}
     elif not made_folder and (ours := await asyncio.to_thread(ours_or_unknown, sid, user)) is not True:
@@ -1355,7 +1372,7 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
     else:
         stored = True
         try:
-            await asyncio.to_thread(save_result, sid, result)
+            written = await asyncio.to_thread(save_result, sid, result)
         except Exception as exc:          # the row still goes in, so "Delete my history" reaches the folder
             stored = False
             log_stage(sid, "result", time.monotonic(), "error", type(exc).__name__)
@@ -1367,6 +1384,8 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
     if not made_folder:                   # a typed id's folder, kept without a row: no delete would reach these
         for name in ("result.json", "visual_shadow.json"):
             await asyncio.to_thread(store_delete_quietly, sid, name)
+    elif PRACTICE_ID.fullmatch(sid) and not fresh:
+        await asyncio.to_thread(drop_own_result, sid, written)
     # A folder made for this answer goes (owner.json, result.json, what visual wrote); a typed id it claimed is free.
     await asyncio.to_thread(give_back, sid, made_folder, claimed)
 
@@ -1381,12 +1400,25 @@ def give_back(session_id: str, made_folder: bool, claimed: bool):
     """An answer that keeps nothing: drop the folder it made, or free the typed id it claimed. Best effort:
     a storage error here must not turn the answer's own reply (a 422, a 502, a finished analysis) into a 500."""
     try:
-        if made_folder:
+        if made_folder and PRACTICE_ID.fullmatch(session_id):
+            free_practice_folder(session_id)
+        elif made_folder:
             delete_session_files(session_id)
         elif claimed:                      # free again, unless another answer of this browser uses the folder
             release_claim(session_id)
     except Exception as exc:
         log_stage(session_id, "cleanup", time.monotonic(), "error", type(exc).__name__)
+
+
+def free_practice_folder(session_id: str):
+    """A practice folder is shared by every run of one attempt (Cancel, then Analyze again sends the same
+    attempt_id). The run that made it frees it only when no other run uses it: no video still being analyzed,
+    no saved result. Then it deletes only what it listed, never a video stored after."""
+    files = store_files(session_id)
+    if "result.json" in files or any(name.startswith("raw-") for name in files):
+        return
+    for name in files:
+        store_delete_quietly(session_id, name)
 
 
 def ours_or_unknown(session_id: str, user: str) -> bool | None:

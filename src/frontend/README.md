@@ -67,7 +67,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   (`roundFallbackNote`; with cookies on, that the server couldn't set up this browser and to reload, never "cookies
   are off"); api-service's own 422s (bad
   inputs) are shown instead, and so is its 413 for a practice memory too large to load or save (`memoryTooLarge`:
-  `reason: "memory_too_large"`, or that text from an older api-service), which says to delete it in Settings. With cookies off no round is started at all (the button reads "Find questions", Home
+  `reason: "memory_too_large"`, or that text from an older api-service), which says to delete it in Settings; a Delete
+  that goes through (or answers 404) clears that advice wherever it is still shown (Home's error, Record's, the
+  follow-up's, one kept with a Record take set aside for an exercise), and no other error. With cookies off no round is started at all (the button reads "Find questions", Home
   says rounds need cookies, and the résumé and JD go only to the untracked `POST /questions`, which keeps nothing).
   If a round answer comes back 401/404 and `GET /practice-rounds/{id}` confirms the round is
   gone, the page drops the round and returns Home, keeping the recording (a round follow-up's take goes with its
@@ -86,8 +88,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   recording and Analyze on a round question wait (so no round answer is being analyzed when it answers), and
   Delete itself is refused during think time or a recording. "Start a new
   round", and a new round, drop a question picked from the old one too (no continue strip, no "question i of N"),
-  unless an answer to it is under way (think time, a recording, a take or chosen video waiting for Analyze, or its
-  analysis, with the pick as the question: a drill or retry under way doesn't keep it): that answer still counts for
+  unless an answer to it is under way (think time, a recording, a take or chosen video waiting for Analyze, also one
+  set aside while a drill or retry runs, or its analysis, with the pick as the question; a drill or retry's own answer
+  doesn't keep it): that answer still counts for
   the old round, which the server keeps, and its result clears the pick, so the next answer starts the new round.
   `GET /companies` fills the company list.
 - **Record**: the chosen question, then record in the browser (MediaRecorder, webcam + mic, capped at
@@ -165,7 +168,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   and the text under the preview goes back to its usual wording (not "access was blocked" from an earlier refusal). The camera turns off when the analysis starts, and Results' "Review your video" plays
   the file that was analyzed. "Hide video" covers the live
   preview while the camera keeps recording (remembered in localStorage `grc_hide_video`). If the upload fails, the
-  recording is kept and a "Try the upload again" button appears. Recording needs https or localhost; on plain
+  recording is kept and a "Try the upload again" button appears, also through a drill, retry or follow-up started
+  meanwhile (see Follow-up). Recording needs https or localhost; on plain
   http the page says so.
   **Think time**: "Start recording" first shows the question with time to think ("I'm ready" skips it, Cancel or
   Esc goes back), then a 3-2-1, then the recorder starts (`prepPhase` in `logic.js`). The "Think time" choice
@@ -249,7 +253,11 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   doesn't change that take's question either (it is sent with the question it was recorded under): it is kept, and
   the next press uses it without asking again. Leaving the page by the menu (Home, Drills, or Results and then its
   "Next question") drops the retry and the take made for it, as its Back does, so that take never becomes another
-  question's answer on the Record page; a take made on the Record page stays. Settings and Progress keep the retry:
+  question's answer on the Record page. A take waiting on the Record page is set aside when an exercise starts (a retry,
+  a drill, a round follow-up), which always starts with no take and never sends it, and comes back to the Record page
+  when the exercise ends (its Back, the menu, or its own result) with its player and "Live estimate", its `attempt_id`
+  and its error with "Try the upload again", so Home's Continue shows it again (`keepRecordTake`, `restoreRecordTake`). Recording or
+  choosing another on the Record page replaces it as usual. Settings and Progress keep the retry:
   their Back returns to the Follow-up page with its take, question and goal, also when one of them was already behind
   it (Progress → Open → an exercise → Progress).
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
@@ -262,7 +270,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   this tab: the rest of Home's list, else a new one for the role (`POST /questions` with Home's JD + résumé), else
   the grader's `recommended_follow_up`; with none of those it opens Home's "Type a question". A new one for the role
   can take a minute: it is used only if Results is still on screen and nothing is recording, counting down or being
-  analyzed; otherwise the page stays as it is and the questions are kept for the next press. Hidden for practice-round
+  analyzed; otherwise the page stays as it is and the questions are kept for the next press. A take waiting on the
+  Record page stays, now under that question, as when a question is picked on Home. Hidden for practice-round
   answers, which have their own "Next question".
   **Review your video with timestamps** (optional, closed until clicked): the video of the answer just analyzed
   (kept as an object URL in this tab only; reopened past answers and the sample have no video) with a strip and a
@@ -300,7 +309,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 - **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`, re-read whenever Settings opens;
   deleting it keeps the history; "Nothing saved" and no Delete button only when the read answered 204: when it
   fails, Settings says it couldn't check and keeps Delete (a 413 for a memory too large to load shows the server's
-  text, to delete it), and a Delete answered 404 says there was nothing; only the
+  text, to delete it; a Delete that goes through clears that advice on Home and Record too), and a Delete answered
+  404 says there was nothing; only the
   newest read counts, and a read answered after a Delete is ignored, so it can't bring the deleted résumé back;
   a delete status such as "Deleted." or "Couldn't delete: …" goes once a read sent after that Delete answered finds a
   memory again (a slower one sent before it leaves the status), but "Deleting…" stays until the DELETE answers),

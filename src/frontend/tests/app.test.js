@@ -3557,3 +3557,300 @@ test("calibration: closed and reopened while consent is being saved, a consent r
     } finally { env.cleanup(); }
   }
 });
+
+const SERVICE_DOWN = { status: 503, body: { detail: "The speech service is down." } };   // an upload "Try again" can fix
+
+// "Delete practice memory" that went through clears the server's advice to delete it, wherever it is still shown.
+test("practice memory too large: after Delete practice memory, its advice goes from Record and Home (a take set aside for a drill too)", async () => {
+  for (const where of ["Record", "Home", "Record, set aside for a drill"]) {
+    let deleted = false;
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/practice-rounds") return where === "Home" ? MEMORY_FULL : ROUND;
+      if (req.path === "/analyze") return MEMORY_FULL;
+      if (req.path === "/learner/memory" && req.method === "GET") return deleted ? { status: 204 } : MEMORY_FULL;
+      if (req.path === "/learner/memory" && req.method === "DELETE") { deleted = true; return { status: 200, body: { deleted: true } }; }
+    } });
+    try {
+      await settle();
+      env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+      await env.$("q-go").click();
+      if (where === "Home") assert.equal(env.$("q-err").textContent, MEMORY_FULL.body.detail, where);
+      else {
+        await env.$("re-round-next").click();                       // the round's first question, on Record
+        await env.chooseFile("answer.webm"); await settle();
+        await env.$("go").click(); await settle(20);
+        assert.equal(env.$("err-text").textContent, MEMORY_FULL.body.detail, where);
+        if (where !== "Record") { await env.nav("drills").click(); await env.$("dr-start").click(); }
+      }
+      await env.nav("settings").click(); await settle();
+      await env.$("mem-delete").click(); await settle();
+      assert.equal(env.$("mem-delete-status").textContent, "Deleted.", where);
+      await env.$("settings-back").click(); await settle();
+      if (where === "Home") {
+        assert.equal(onScreen(env), "practice", where);
+        assert.equal(env.$("q-err").hidden, true, where);
+        continue;
+      }
+      if (where !== "Record") {                                     // the drill page, then Home's Continue
+        assert.equal(onScreen(env), "retry", where);
+        await env.$("retry-back").click();
+        await env.nav("practice").click();
+        await env.$("q-continue-go").click();
+      }
+      assert.equal(onScreen(env), "record", where);
+      assert.match(env.$("q-chosen-text").textContent, /^Your practice round is gone/, where);
+      assert.match(env.$("file-hint").textContent, /^answer\.webm/, where);   // the take stays
+      assert.equal(env.$("err").hidden, true, where);
+      assert.equal(env.$("err-text").textContent, "", where);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Delete practice memory leaves other errors alone: Home's own, and Record's failed upload with 'Try the upload again'", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return SERVICE_DOWN;
+    if (req.path === "/learner/memory" && req.method === "GET") return MEMORY_FULL;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 404, body: { detail: "Not Found" } };
+  } });
+  try {
+    await settle();
+    await env.$("q-go").click();                                    // no job description or résumé
+    const homeErr = env.$("q-err").textContent;
+    assert.match(homeErr, /^Paste both/);
+    env.$("own-q").value = "My own question";
+    await env.$("own-q-go").click();
+    await env.chooseFile("mine.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.$("err-text").textContent, SERVICE_DOWN.body.detail);
+    await env.nav("settings").click(); await settle();
+    await env.$("mem-delete").click(); await settle();
+    assert.equal(env.$("mem-delete-status").textContent, "There was no practice memory to delete.");
+    assert.equal(await pressBack(env), "record");
+    assert.equal(env.$("err-text").textContent, SERVICE_DOWN.body.detail);
+    assert.equal(env.$("err-actions").hidden, false);
+    await env.$("record-back").click();
+    assert.equal(env.$("q-err").hidden, false);
+    assert.equal(env.$("q-err").textContent, homeErr);
+  } finally { env.cleanup(); }
+});
+
+// A take waiting on the Record page is set aside while an exercise (drill, retry, round follow-up) runs: the exercise
+// starts with no take and never sends it, and it is back on Record, with its error and retry, once the exercise ends.
+
+test("a take whose upload failed on Record is set aside for a drill: back on Record (by the drill's Back or the menu) with 'Try the upload again'", async () => {
+  for (const via of ["the drill's Back", "the menu"]) {
+    const videos = [];
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/analyze") { videos.push(req.body.get("video").name); return videos.length === 1 ? SERVICE_DOWN : { status: 200, body: RESULT }; }
+    } });
+    try {
+      await settle();
+      env.$("own-q").value = "My own question";
+      await env.$("own-q-go").click();
+      await env.chooseFile("mine.webm"); await settle();
+      await env.$("go").click(); await settle(20);
+      assert.equal(env.$("err-text").textContent, SERVICE_DOWN.body.detail, via);
+      assert.equal(env.$("err-actions").hidden, false, via);
+      await env.nav("drills").click();
+      await env.$("dr-start").click();                              // the drill starts with no take
+      assert.match(env.$("file-hint").textContent, /^No answer yet/, via);
+      assert.equal(env.$("go").disabled, true, via);
+      assert.equal(env.$("err").hidden, true, via);
+      await env.$("go").click(); await settle(20);
+      assert.deepEqual(videos, ["mine.webm"], via);                 // nothing sent for the drill
+      if (via === "the menu") await env.nav("practice").click();
+      else { await env.$("retry-back").click(); await env.nav("practice").click(); }
+      assert.equal(env.$("q-continue").hidden, false, via);
+      await env.$("q-continue-go").click();
+      assert.equal(onScreen(env), "record", via);
+      assert.equal(env.$("q-chosen-text").textContent, "My own question", via);
+      assert.match(env.$("file-hint").textContent, /^mine\.webm/, via);
+      assert.equal(env.$("go").disabled, false, via);
+      assert.equal(env.$("err-text").textContent, SERVICE_DOWN.body.detail, via);
+      assert.equal(env.$("err-actions").hidden, false, via);
+      await env.$("err-retry").click(); await settle(20);
+      assert.deepEqual(videos, ["mine.webm", "mine.webm"], via);
+      assert.equal(env.calls.filter((c) => c.path === "/analyze")[1].body.get("question_text"), "My own question", via);
+      assert.equal(onScreen(env), "results", via);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("'Retry this question' with a newer take waiting on Record: the retry starts with no take, its analysis never sends that take, and the take is back after", async () => {
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  const sent = () => env.calls.filter((c) => c.path === "/analyze").map((c) => c.body);
+  try {
+    await settle();
+    env.$("own-q").value = "First question";
+    await env.$("own-q-go").click();
+    await env.chooseFile("first.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(onScreen(env), "results");
+    await env.nav("practice").click();
+    env.$("own-q").value = "Second question";
+    await env.$("own-q-go").click();
+    await env.chooseFile("second.webm"); await settle();            // a newer take, waiting on Record
+    await env.nav("results").click();
+    await env.$("re-retry").click();
+    assert.equal(onScreen(env), "retry");
+    assert.match(env.$("file-hint").textContent, /^No answer yet/);
+    assert.equal(env.$("go").disabled, true);
+    await env.$("go").click(); await settle(20);
+    assert.equal(sent().length, 1);
+    await env.chooseFile("retry.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(onScreen(env), "results");
+    assert.deepEqual(sent().map((b) => b.get("video").name), ["first.webm", "retry.webm"]);
+    assert.equal(sent()[1].get("parent_session_id"), "s1");          // the retry's own answer
+    await env.nav("practice").click();
+    await env.$("q-continue-go").click();
+    assert.equal(env.$("q-chosen-text").textContent, "Second question");
+    assert.match(env.$("file-hint").textContent, /^second\.webm/);
+    assert.equal(env.$("err").hidden, true);
+    // a take recorded or chosen on Record replaces it: the next exercise sets that one aside, never the old one
+    await env.chooseFile("third.webm"); await settle();
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    await env.$("retry-back").click();
+    await env.nav("practice").click();
+    await env.$("q-continue-go").click();
+    assert.match(env.$("file-hint").textContent, /^third\.webm/);
+    await env.$("go").click(); await settle(20);
+    assert.deepEqual(sent().map((b) => b.get("video").name), ["first.webm", "retry.webm", "third.webm"]);
+    assert.equal(sent()[2].get("question_text"), "Second question");
+    assert.equal(sent()[2].has("parent_session_id"), false);
+  } finally { env.cleanup(); }
+});
+
+test("a recorded round answer whose upload failed keeps its player and attempt_id through a drill and the drill's own result", async () => {
+  let n = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/practice-rounds") return ROUND;
+    if (req.path === "/analyze") return ++n === 1 ? SERVICE_DOWN : { status: 200, body: RESULT };
+  } });
+  const sent = () => env.calls.filter((c) => c.path === "/analyze").map((c) => c.body);
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();
+    await env.$("re-round-next").click();                           // Q1 of the round, on Record
+    await startRecording(env);
+    await env.$("rec-stop").click(); await settle();
+    const url = env.$("playback").src;
+    assert.ok(env.objectUrls.get(url));
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.$("err-actions").hidden, false);
+    const attempt = sent()[0].get("attempt_id");
+    assert.ok(attempt);
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    assert.equal(env.$("playback").hidden, true);                   // the drill page shows no take
+    await env.chooseFile("drill.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(onScreen(env), "results");
+    assert.equal(sent()[1].get("video").name, "drill.webm");
+    assert.equal(sent()[1].has("practice_id"), false);
+    await env.nav("practice").click();
+    await env.$("q-continue-go").click();
+    assert.equal(env.$("q-chosen-text").textContent, "Q1");
+    assert.match(env.$("file-hint").textContent, /^Recorded answer/);
+    assert.equal(env.$("playback").src, url);                        // its player, with the same video
+    assert.equal(env.$("playback").hidden, false);
+    assert.equal(env.$("rec-redo").hidden, false);
+    assert.equal(env.$("err-actions").hidden, false);
+    await env.$("err-retry").click(); await settle(20);
+    assert.equal(sent()[2].get("practice_id"), "p1");
+    assert.equal(sent()[2].get("attempt_id"), attempt);              // the same attempt, so the round counts it once
+    assert.match(sent()[2].get("video").name, /^answer-/);
+  } finally { env.cleanup(); }
+});
+
+test("a new round that arrives while a drill runs keeps the old round's pick for the take set aside on Record", async () => {
+  const second = deferred();
+  let n = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/practice-rounds") return ++n === 1 ? ROUND : second.promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();                                    // round p1
+    await env.$("re-round-next").click();
+    await env.chooseFile("q1.webm"); await settle();                // a take for p1's Q1, waiting on Record
+    await env.$("record-back").click();
+    const asked = env.$("q-go").click();                            // a second round, answered late
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    second.resolve({ status: 200, body: { practice_id: "p2", questions: [{ question_id: "b1", question_text: "B1" }], progress: {} } });
+    await asked;
+    await env.$("retry-back").click();
+    await env.nav("practice").click();
+    assert.equal(env.$("q-continue").hidden, false);
+    await env.$("q-continue-go").click();
+    assert.equal(env.$("q-chosen-text").textContent, "Q1");
+    assert.match(env.$("file-hint").textContent, /^q1\.webm/);
+    await env.$("go").click(); await settle(20);
+    const sent = env.calls.find((c) => c.path === "/analyze").body;
+    assert.equal(sent.get("practice_id"), "p1");
+    assert.equal(sent.get("question_id"), "q1");
+    await env.nav("practice").click();
+    await env.$("re-round-next").click();                           // the next answer starts the new round
+    assert.equal(env.$("q-chosen-text").textContent, "B1");
+  } finally { env.cleanup(); }
+});
+
+test("'Try a different question' with a take waiting on Record keeps that take, as a question picked on Home does", async () => {
+  const followUp = "What would you change next time?";
+  const result = { ...RESULT, evaluation: { evaluation: { ...RESULT.evaluation.evaluation, recommended_follow_up: followUp } } };
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return { status: 200, body: result }; } });
+  try {
+    await settle();
+    env.$("own-q").value = "First question";
+    await env.$("own-q-go").click();
+    await env.chooseFile("first.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    await env.nav("practice").click();
+    env.$("own-q").value = "Second question";
+    await env.$("own-q-go").click();
+    await env.chooseFile("second.webm"); await settle();
+    await env.nav("results").click();
+    await env.$("re-another").click(); await settle();
+    assert.equal(onScreen(env), "record");
+    assert.equal(env.$("q-chosen-text").textContent, followUp);
+    assert.match(env.$("file-hint").textContent, /^second\.webm/);
+    assert.equal(env.$("go").disabled, false);
+  } finally { env.cleanup(); }
+});
+
+test("a recording set aside for a drill comes back with its own 'Live estimate', never the drill take's", async () => {
+  const ON = faceFrame("straight at the camera"), AWAY = faceFrame("eyes look left");
+  let look = ON;
+  const env = await loadApp({ camera: true, storage: { grc_think: "0" }, face: () => look });
+  const frames = async (n) => { for (let i = 0; i < n; i++) env.fire(100); await settle(); };
+  const take = async () => {
+    await env.$("cam-on").click(); await settle();
+    await env.$("rec-start").click();
+    env.advance(4000); await settle(250);
+    await frames(5);
+    await env.$("rec-stop").click(); await settle();
+  };
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await take();                                                   // Record's take, looking at the camera
+    const mine = env.$("gaze-summary").textContent;
+    assert.match(mine, /^Live estimate: you looked at the camera about 100%/);
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    look = AWAY;
+    await take();                                                   // the drill's take, looking away
+    assert.ok(env.$("gaze-summary").hidden || env.$("gaze-summary").textContent !== mine);
+    await env.$("retry-back").click();
+    await env.nav("practice").click();
+    await env.$("q-continue-go").click();
+    assert.match(env.$("file-hint").textContent, /^Recorded answer/);
+    assert.equal(env.$("gaze-summary").hidden, false);
+    assert.equal(env.$("gaze-summary").textContent, mine);
+  } finally { env.cleanup(); }
+});

@@ -376,7 +376,7 @@ $("q-go").addEventListener("click", async () => {
       body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4, company_specific: prefs.company_specific, company: $("company").value }) });
     drawQuestionList(j.questions || [], (j.mock ? "Mock mode: the API returns a fixed example question. " : "") + note);
   } catch (e) {
-    err.textContent = e.status === 502 ? "The question bank is unavailable right now. Type your own question instead, or skip." : e.message;
+    err.textContent = e.status === 502 ? "The question bank is unavailable right now. Type your own question instead, or skip." : sayTooBig(e);
     err.hidden = false;
   } finally { $("q-go").disabled = false; $("q-status").hidden = true; }
 });
@@ -392,6 +392,10 @@ let restoring = false;            // that read is out: one at a time
 let memory = null;                // GET /learner/memory, or null when there is none
 let memoryUnknown = false;        // the last GET /learner/memory failed: there may be a memory we couldn't read
 let memoryTooBig = "";            // its failure was the 413 for a memory too large to load (the server's text), or ""
+// The server's texts for a memory too large to load or save, as shown in Record's error, Home's and the follow-up's:
+// they say to delete it in Settings, so a Delete that goes through clears them there, and no other error.
+const tooBigSaid = new Set();
+const sayTooBig = (e, text = e.message) => { if (memoryTooLarge(e.status, e.body)) tooBigSaid.add(text); return text; };
 
 // A 409 for a stale revision re-reads the memory and goes once more. Not when the memory was deleted meanwhile (the
 // server's 409 says so, or a Delete was sent from this page since: memDeletesSent): a retry would save the deleted
@@ -523,7 +527,7 @@ async function loadRoundFollowup() {
     // the 409 that carries the round's progress: some answers have no valid scores yet
     const ungraded = e.status === 409 && e.body && e.body.detail && typeof e.body.detail === "object" && !Array.isArray(e.body.detail);
     followupError = { practice_id: id, text: ungraded ? "Some answers in this round weren't graded yet. Answer them again, then try this."
-      : e.status === 404 && fromRag(e.body) ? FOLLOWUP_BANK_CHANGED_TEXT : e.message };
+      : e.status === 404 && fromRag(e.body) ? FOLLOWUP_BANK_CHANGED_TEXT : sayTooBig(e) };
   }
   renderRound();                                                  // the message goes under the button on Home now
   // Results' round box, for the result Results shows: shown only if that is one of this round's answers (never
@@ -538,10 +542,7 @@ function startRoundFollowup() {
   const x = fromFollowup({ ...f.exercise }, {});
   Object.assign(x, { kind: "Practice round follow-up", title: "Strengthen " + pretty(f.exercise.area) + " on a new question",
     text: f.instruction || f.exercise.instruction || "", question: q, followup: null, optional: false, round: true });
-  resetAnswer();
-  question = q;
-  setRetry({ parent: "", exercise: x, result: null, question: q, attempt: 1, when: "", round: true });
-  show("retry");
+  openExercise({ parent: "", exercise: x, result: null, question: q, attempt: 1, when: "", round: true });
 }
 // Results: where the round stands, and the next step.
 function showRoundStatus(r) {
@@ -568,8 +569,9 @@ $("re-round-next").addEventListener("click", () => {
 // A new round, or none ("Start a new round"): a question picked from the old one goes with it (no continue strip, no
 // "question i of N"). Not while an answer to it is under way (think time, a recording, a take or video waiting for
 // Analyze, its analysis): that answer still counts for the old round, which the server keeps. Its result clears the
-// pick (onResult), so the next answer starts the new round. A drill or retry under way is no answer to the pick.
-const answeringPick = () => !retry && !!picked && question === picked && !!(isRecording() || prep || job || file);
+// pick (onResult), so the next answer starts the new round. A drill or retry's own answer is no answer to the pick;
+// the Record take set aside while it runs (recordTake, made for the pick) is.
+const answeringPick = () => !!picked && (retry ? !!recordTake : question === picked && !!(isRecording() || prep || job || file));
 function newRound(r) {
   if (!answeringPick() && dropRoundPick(r && r.practice_id)) drawChosen();
   setRound(r);
@@ -714,6 +716,11 @@ $("mem-delete").addEventListener("click", async () => {
   prefilled = null;
   $("q-saved").hidden = true;
   drillPool = []; try { localStorage.removeItem("grc_drill_pool"); } catch { /* no storage */ }   // it came from the résumé
+  // The advice to delete it goes wherever it is still shown, also with a Record take set aside for an exercise
+  if (tooBigSaid.has($("err-text").textContent)) showError("");
+  if (tooBigSaid.has($("q-err").textContent)) $("q-err").hidden = true;
+  if (followupError && tooBigSaid.has(followupError.text)) followupError = null;
+  if (recordTake && tooBigSaid.has(recordTake.err)) recordTake.err = "";
   s.textContent = text;
 });
 // The round is gone (memory deleted, or the server no longer has it): forget it and any question picked from it.
@@ -737,12 +744,14 @@ function dropRoundPick(keep = null) {
 }
 
 /* ---------- retries ---------- */
+// Ending one (null) puts the Record page's own take back (restoreRecordTake): callers drop the retry's take first.
 function setRetry(r) {
-  if (!r && retry) question = picked;      // back to the Practice page's own question
+  const ended = !r && !!retry;
+  if (ended) question = picked;            // back to the Practice page's own question
   retry = r;
   $("rec-goal").hidden = true; $("rec-limit").textContent = "";
   $("retry-alt").open = false; $("retry-alt-status").textContent = ""; $("retry-own").value = "";
-  if (!r) return;
+  if (!r) { if (ended) restoreRecordTake(); return; }
   const x = r.exercise || {};
   $("retry-kind").textContent = x.kind ? x.kind + " exercise" : "Retry";
   $("retry-title").textContent = x.title || "Retry this question";
@@ -770,10 +779,44 @@ function recLimit() {
   if (!g || !retry.exercise.metric || retry.exercise.metric.key !== "duration_s") return null;
   return Array.isArray(g.target) ? g.target[1] : num(g.target);
 }
+// The Record page's own take, set aside while an exercise (retry, drill, round follow-up) has the answer kit, so it
+// is never sent as the exercise's answer. It comes back when the exercise ends (its Back, the menu, its result), with
+// its player and "Live estimate", attempt_id and error with "Try the upload again", as the Record page left it.
+// One at a time.
+let recordTake = null;
+function keepRecordTake() {
+  if (retry || !file || recordTake) return;          // a take while a retry is set is the retry's
+  recordTake = { file, source: fileSource, seconds: fileSeconds, url: playbackUrl, attemptId, attemptFor, lostFile, identityFile,
+    err: $("err").hidden ? "" : $("err-text").textContent, canRetry: !$("err-actions").hidden,
+    gaze: $("gaze-summary").hidden ? "" : $("gaze-summary").textContent };
+  playbackUrl = null;                                 // resetAnswer drops its player, not the video it plays
+}
+function restoreRecordTake() {
+  const k = recordTake;
+  recordTake = null;
+  if (!k) return;
+  setFile(k.file, k.source, k.seconds);
+  if (k.url) {                                        // a recording: its player again, as finishRec left it
+    playbackUrl = k.url; $("playback").src = k.url;
+    $("playback").hidden = false; $("preview").hidden = true; $("cam-empty").hidden = true; $("rec-redo").hidden = false;
+  }
+  $("gaze-summary").textContent = k.gaze; $("gaze-summary").hidden = !k.gaze;   // never the exercise take's estimate
+  attemptId = k.attemptId; attemptFor = k.attemptFor;  // "Try the upload again" keeps its attempt_id
+  lostFile = k.lostFile; identityFile = k.identityFile;
+  showError(k.err, k.canRetry);
+}
+// The Follow-up page for exercise `r` (startRetry, startRoundFollowup, startDrill). It starts with no take: the Record
+// page's own is set aside first.
+function openExercise(r) {
+  keepRecordTake();
+  resetAnswer();
+  question = r.question;
+  setRetry(r);
+  show("retry");
+}
 // A retry left by the menu (or by Results' "Next question" after the menu went there): it goes with the take made
 // for it, as with its Back, so that take isn't sent as another question's answer. Every retry starts with no take
-// (startRetry, startRoundFollowup, startDrill), so any take while one is set is the retry's; without one, the Record
-// page's take stays.
+// (openExercise), so any take while one is set is the retry's; the Record page's take comes back (setRetry).
 function leaveRetry() {
   if (!retry) return;
   resetAnswer(); setRetry(null);
@@ -873,11 +916,8 @@ function renderLastTime(result, x) {
 function startRetry(result, exercise) {
   const q = exercise && exercise.question !== undefined ? exercise.question : questionOf(result);
   const shown = $("re-attempt").hidden ? 1 : parseInt($("re-attempt").textContent.replace(/\D/g, ""), 10) || 1;
-  resetAnswer();
-  question = q || null;
-  setRetry({ parent: result.sample ? "" : result.session_id, exercise, result, question: q || null, attempt: shown + 1,
+  openExercise({ parent: result.sample ? "" : result.session_id, exercise, result, question: q || null, attempt: shown + 1,
     when: result.sample ? "" : when(result._created_at) });
-  show("retry");
 }
 
 /* ================= Practice: step 2, record or upload ================= */
@@ -1485,7 +1525,7 @@ async function analysisFailed(me, out, q, sid, f, asked = null) {
   if (lost && !lostAgain && !cookiesOff()) identify();
   // the message, with "Try the upload again" only where trying again can help (logic.js analysisFailure)
   const { msg, canRetry } = analysisFailure(out, { practiceId, sid, cookieEnabled: navigator.cookieEnabled, lostAgain, identified });
-  fail(msg, canRetry);
+  fail(sayTooBig(out, msg), canRetry);
 }
 function fail(msg, canRetry) { show(retry ? "retry" : "record"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
 // The practice round this answer (or the follow-up request) was for no longer exists: back to Home. A Record-page
@@ -1529,8 +1569,8 @@ function onResult(r, sentSid = "", f = file) {
   const from = retry && retry.drill ? "drills" : "practice";
   const wasHomePick = !retry;             // the question picked on Home was just answered
   if (sentSid && $("sid").value.trim() === sentSid) $("sid").value = "";   // a typed Session ID names one answer
+  resetAnswer();                          // first: an exercise's end then puts the Record page's own take back (setRetry)
   setRetry(null);
-  resetAnswer();
   // Home no longer offers it as "ready", and Record's box no longer names it: the next answer goes without it
   if (wasHomePick) { chosen = false; picked = null; question = null; drawChosen(); }
   openResult(r, null, from);
@@ -2438,8 +2478,7 @@ async function anotherQuestion() {
     if (follow && !seen.has(follow)) { q = { question_id: "", question_text: follow }; label = "The interviewer's follow-up"; }
   }
   if (q) {
-    resetAnswer();
-    pickQuestion(q);
+    pickQuestion(q);                         // a take waiting on Record stays, as with a question picked on Home
     if (label) $("q-chosen-label").textContent = label;
     return;
   }
@@ -2490,10 +2529,7 @@ function startDrill(drill, promptIndex = 0) {
   if (!drill) return;
   const last = (drillProgress()[drill.id] || {}).last;
   const x = drillExercise(drill, promptIndex, last, drillPool);
-  resetAnswer();
-  question = x.question;
-  setRetry({ parent: "", exercise: x, result: null, question: x.question, attempt: 1, when: "", drill: drill.id, promptIndex });
-  show("retry");
+  openExercise({ parent: "", exercise: x, result: null, question: x.question, attempt: 1, when: "", drill: drill.id, promptIndex });
 }
 function renderDrills() {
   const progress = drillProgress(), sugg = suggestedDrills();
