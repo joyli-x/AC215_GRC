@@ -2033,7 +2033,11 @@ def withdraw_consents(h: str) -> list[str]:
         if changed:                        # a second withdrawal reports 0, not the same sessions again
             withdrawn.append(sid)
         # Withdrawn and cleaned: off the index, so a later withdrawal doesn't read and list it all over again. A
-        # consent given again meanwhile (session_consent writes consent.json, then its index entry) keeps it.
+        # consent given again meanwhile (session_consent writes consent.json, then its index entry) keeps it. So
+        # does a calibration's lock: visual may still write features (a run whose api-service died can't drop them
+        # at its end), and only a later withdrawal reaches them.
+        if CAL_LOCK in store_files(sid):
+            continue
         unindex_consent(h, sid)
         again = store_read_json(sid, "consent.json")
         if again and again.get("user_hash") == h and not again.get("withdrawn_at"):

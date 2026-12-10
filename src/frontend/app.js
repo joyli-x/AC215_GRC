@@ -769,6 +769,7 @@ function setRetry(r) {
   drawResultsBack();                       // a Delete's answer can end a round follow-up under Results
   $("rec-goal").hidden = true; $("rec-limit").textContent = "";
   $("retry-alt").open = false; $("retry-alt-status").textContent = ""; $("retry-own").value = "";
+  $("retry-regen").disabled = !!r && regenFor === r;     // busy only for the exercise still asking
   if (!r) { if (ended) restoreRecordTake(); return; }
   const x = r.exercise || {};
   $("retry-kind").textContent = x.kind ? x.kind + " exercise" : "Retry";
@@ -867,6 +868,7 @@ $("retry-own-go").addEventListener("click", () => {
   if (!text) { $("retry-own").focus(); return; }
   useRetryQuestion({ question_id: "", question_text: text }, "Your question");
 });
+let regenFor = null;                       // the exercise whose "Suggest a new question" is still asking the server
 $("retry-regen").addEventListener("click", async () => {
   const mine = retry, take = file;
   if (!mine || isRecording()) return;
@@ -880,7 +882,7 @@ $("retry-regen").addEventListener("click", async () => {
     return useRetryQuestion(drillExercise(d, mine.promptIndex, null, drillPool).question, "Drill prompt");
   }
   const jd = $("jd").value.trim(), cv = $("cv").value.trim();
-  btn.disabled = true;
+  btn.disabled = true; regenFor = mine;
   try {
     if (jd && cv) {                      // the role from Home: ask the bank again, skip what we've shown
       // one that came too late on the press before (below) goes first, without asking again
@@ -911,7 +913,11 @@ $("retry-regen").addEventListener("click", async () => {
     }
     status.textContent = jd && cv ? "No other questions matched. Write your own above."
       : "To get suggestions, paste a job description and résumé on Home, or write your own above.";
-  } finally { btn.disabled = false; if (status.textContent.startsWith("Finding")) status.textContent = ""; }
+  } finally {
+    if (regenFor === mine) regenFor = null;
+    // another exercise opened meanwhile has its own button and status (setRetry)
+    if (retry === mine) { btn.disabled = false; if (status.textContent.startsWith("Finding")) status.textContent = ""; }
+  }
 });
 
 // "Last time": the evidence for this exercise, or a summary of the previous answer for a plain retry.
@@ -1942,7 +1948,8 @@ function renderResults(r, saved = null) {
   $("re-q").hidden = !q; $("re-q").textContent = q ? q.question_text : "";
   $("re-retry").textContent = q ? "Retry this question" : "Record another";
   $("re-another").hidden = !!r.practice;            // a practice round has its own "Next question"
-  $("re-another-status").textContent = "";
+  $("re-another").disabled = anotherFor === r;       // busy only for the result still asking
+  $("re-another-status").textContent = anotherFor === r ? $("re-another-status").textContent : "";
 
   // notices: partial results, nothing heard, not saved
   const notices = $("re-notices"); notices.replaceChildren();
@@ -2544,6 +2551,7 @@ $("re-retry").addEventListener("click", () => { if (lastResult) startRetry(lastR
 // "Try a different question": a new question you haven't answered in this tab, straight to Record. In order:
 // the rest of Home's list, a new one for the role (JD + résumé on Home), the interviewer's follow-up to this
 // answer; otherwise Home's "Type a question" card.
+let anotherFor = null;                     // the result whose "Try a different question" is still asking the server
 async function anotherQuestion() {
   const r = lastResult, btn = $("re-another"), status = $("re-another-status");
   // Only from this result's page with nothing under way: POST /questions can take a minute, and by then the user may
@@ -2556,7 +2564,7 @@ async function anotherQuestion() {
   let q = fresh(homeQs), label = "";
   const jd = $("jd").value.trim(), cv = $("cv").value.trim();
   if (!q && jd && cv) {
-    btn.disabled = true; status.textContent = "Finding a question for your role… this can take a minute";
+    btn.disabled = true; anotherFor = r; status.textContent = "Finding a question for your role… this can take a minute";
     try {
       const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
@@ -2565,7 +2573,10 @@ async function anotherQuestion() {
       q = fresh(j.questions || []);
       if (q) label = "A new question for your role";
     } catch { /* fall through */ }
-    finally { btn.disabled = false; status.textContent = ""; }
+    finally {
+      if (anotherFor === r) anotherFor = null;
+      if (lastResult === r) { btn.disabled = false; status.textContent = ""; }   // another result has its own
+    }
   }
   if (!stillHere()) return;
   if (!q) {

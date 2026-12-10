@@ -875,6 +875,20 @@ def test_a_withdrawn_session_leaves_the_index_so_withdrawing_again_costs_nothing
     assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 1
 
 
+def test_a_session_still_being_measured_stays_indexed_so_late_features_are_withdrawn_too(gaze, tmp_path):
+    """Audit: a calibration whose api-service process died leaves its lock while visual may still write the
+    features; a withdrawal meanwhile dropped the index entry, so withdrawing again never reached them."""
+    consent("s1")
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    (tmp_path / "s1" / "calibrating.json").write_text("{}")           # a run still measuring (or one that crashed)
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 1
+    assert main.indexed_consents(user) == ["s1"]
+    (tmp_path / "s1" / "calibration_evaluate.parquet").write_bytes(b"features")   # visual writes late
+    (tmp_path / "s1" / "calibrating.json").unlink()
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 1
+    assert not (tmp_path / "s1" / "calibration_evaluate.parquet").exists() and main.indexed_consents(user) == []
+
+
 def test_a_consent_given_again_while_its_entry_is_dropped_stays_indexed(gaze, monkeypatch, tmp_path):
     """The entry goes only while consent.json still holds the withdrawal: a new consent written meanwhile (its own
     index write may have come before the drop) keeps it, or its withdrawal would never find it."""

@@ -5189,3 +5189,61 @@ test("upload step: 'Done' only once /analyze has the whole answer (a direct uplo
     } finally { env.cleanup(); }
   }
 });
+
+// Round 38: a suggestion still being asked for one exercise or result doesn't grey out the next one's button.
+test("'Suggest a new question' still asking for an exercise that was left: the next exercise's button works", async () => {
+  const reply = deferred(), next = deferred();
+  let asks = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/questions") return (asks++ ? next : reply).promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await onRetryPage(env);
+    const suggested = env.$("retry-regen").click();
+    await settle();
+    assert.equal(env.$("retry-regen").disabled, true);
+    await env.$("retry-back").click(); await settle();
+    await env.$("re-retry").click();                             // another exercise, opened afresh
+    assert.equal(env.$("retry-regen").disabled, false);
+    const own = env.$("retry-regen").click();                    // this exercise's own ask, still out when the old one ends
+    await settle();
+    reply.resolve(NEW_QUESTION);
+    await suggested;
+    assert.equal(env.$("retry-regen").disabled, true);
+    assert.equal(env.$("retry-q").textContent, "Tell me about a project.");   // the old ask changes nothing here
+    next.resolve({ questions: [] });
+    await own;
+    assert.equal(env.$("retry-regen").disabled, false);
+  } finally { env.cleanup(); }
+});
+
+test("'Try a different question' still asking for one result: the next result's button works", async () => {
+  const reply = deferred(), next = deferred();
+  let asks = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/questions") return (asks++ ? next : reply).promise;
+    if (req.path === "/analyze") return { status: 200, body: { ...RESULT } };   // each reply its own, as a real one
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await analyzeVideo(env);
+    const asked = env.$("re-another").click();
+    await settle();
+    assert.equal(env.$("re-another").disabled, true);
+    await env.nav("practice").click();
+    await analyzeVideo(env);                                     // a new result on Results
+    assert.equal(env.$("re-another").disabled, false);
+    assert.equal(env.$("re-another-status").textContent, "");
+    const own = env.$("re-another").click();                     // this result's own ask, still out when the old one ends
+    await settle();
+    reply.resolve(NEW_QUESTION);
+    await asked;
+    assert.equal(env.$("re-another").disabled, true);
+    assert.match(env.$("re-another-status").textContent, /^Finding/);
+    next.resolve({ questions: [] });
+    await own;
+    assert.equal(env.$("re-another").disabled, false);
+  } finally { env.cleanup(); }
+});
