@@ -20,7 +20,9 @@ BATCH = 200
 
 
 def collection_name(bank_metadata: dict[str, Any]) -> str:
-    return f"interview-{bank_metadata['version']}"  # e.g. interview-questions-v1
+    base = f"interview-{bank_metadata['version']}"
+    suffix = os.environ.get("CHROMA_COLLECTION_SUFFIX", "")
+    return f"{base}-{suffix}" if suffix else base
 
 
 def client_from_env():

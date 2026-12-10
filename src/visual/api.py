@@ -2,7 +2,7 @@
 
 Same interface as the audio service: the backend saves the upload, then calls POST /analyze with
 the session id and where the video is. Returns visual.json (see scripts/aggregate.py), which is
-always the rule's answer.
+the rule's answer by default, or the approved trained model's answer in model serving mode.
 
   media_uri      gs://<bucket>/sessions/<id>/raw.webm (Cloud Run) or a local path (Docker Compose)
   media_path     the older name for a local path; still accepted
@@ -18,6 +18,10 @@ Shadow mode: with GAZE_SHADOW_MODEL set (see shadow.py), the promoted gaze model
 every frame. Its result is logged (stage "shadow") and, for gs:// uploads, saved next to the video
 as visual_shadow.json, but never returned: users keep seeing the rule until the model is switched
 on deliberately.
+
+Primary model serving: GAZE_SERVING_MODE=model and GAZE_MODEL_MANIFEST=<immutable release.json>.
+/ready rejects invalid releases; /health stays available for liveness. Per-video inference failures
+are returned as an explicit rule fallback so deployment smoke tests can reject the rollout.
 """
 from __future__ import annotations
 
@@ -35,10 +39,19 @@ from pydantic import BaseModel, Field, model_validator
 import mock
 import pipeline
 import shadow
+import serving
 
 SERVICE = "visual"
 _shadow: dict = {"model": None, "error": None, "loaded": False, "tried_at": 0.0}
 SHADOW_RETRY_S = 60      # a failed load (e.g. a permission that hasn't propagated yet) is retried
+_serving = None
+
+
+def model_server():
+    global _serving
+    if _serving is None:
+        _serving = serving.ModelServer()
+    return _serving
 
 
 def log(session_id: str | None, stage: str, status: str, duration_ms: int | None = None,
@@ -72,6 +85,7 @@ def shadow_model():
 @asynccontextmanager
 async def lifespan(_app):
     if not mock.enabled():  # MOCK=1 (CI) needs no model
+        model_server()
         shadow_model()          # load at startup, so the first request isn't slowed down
     yield
 
@@ -102,7 +116,15 @@ def health():
     if mock.enabled():
         return {"ok": True, "mock": True}
     m = shadow_model()
-    return {"ok": True, "shadow_model": m.version if m else None, "shadow_error": _shadow["error"]}
+    return {"ok": True, "serving": model_server().status(), "shadow_model": m.version if m else None, "shadow_error": _shadow["error"]}
+
+
+@app.get("/ready")
+def ready():
+    status = {"ready": True, "mode": "mock"} if mock.enabled() else model_server().status()
+    if not status["ready"]:
+        raise HTTPException(503, status)
+    return status
 
 
 def fetch(uri: str, workdir: Path) -> Path:
@@ -184,6 +206,7 @@ def analyze(req: AnalyzeRequest):
         result = pipeline.main(str(video), force_all=True, out_dir=out_dir, session_id=req.session_id,
                                log=stage_log)
         run_shadow(req, out_dir)
+        result = model_server().apply(result, out_dir)
         t_keep = time.perf_counter()
         kept = keep_features(req, video, out_dir)
         if kept:

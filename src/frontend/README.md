@@ -59,7 +59,10 @@ nginx forwards `/api/*` to api-service (see `nginx.conf`), so the page only ever
   so the server steps are estimates that never reach 100% before the answer arrives.
 - **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended" from `POST /sessions/{id}/followups`
   (items `{kind, area, instruction, goal: {metric, op, target}, baseline}`; a list, `{followups: [...]}` or a
-  single item are all accepted). `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
+  single item are all accepted). The gateway implements this endpoint from the saved result and checks
+  `X-Client-ID` ownership. It returns measurable retries and, when available, the grader's answerable
+  follow-up question (free text with no inherited bank ID). Answers go through `/analyze` again;
+  `parent_session_id` links the before/after history. `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
   `duration_s`, `speaking_rate_wpm`, `long_pause_count`, `gaze_on_camera`, `score_mean`) or a rubric dimension
   (`specificity`, `scores.specificity`, or `score` with `area`); `op` is `<`, `<=`, `>`, `>=`, `==` (or
   `lt`/`le`/`gt`/`ge`/`eq`) or `between` with `[low, high]`. If the endpoint fails or returns nothing, the page
@@ -114,6 +117,13 @@ Progress and Settings → the page you came from.
 
 History calls send the browser id in the `X-Client-ID` header.
 
+**Ask Pavlos** (header and Results): a lighthearted guidance dialog showing a fictional $100/session
+price. Choose a topic to prepare a `mailto:` draft to Pavlos Protopapas at the address on his
+[Harvard faculty profile](https://seas.harvard.edu/person/pavlos-protopapas). The user sends it from
+their email app; no answer data is attached automatically and there is no booking or payment flow.
+The independent classic script `pavlos.js` lets this dialog work in a direct `file://` preview too.
+The interview app itself uses ES modules and `/api`, so run it over HTTP as described below.
+
 ## Run it
 
 With the whole stack: `docker compose up`, then open http://localhost:3000.
@@ -134,3 +144,7 @@ cd src/frontend && npm install && npm run lint && npm test
 ```
 
 Browser tests for the whole flow are in `tests/system/test_user_flows.py` (see docs/TESTING.md).
+The `test_real_session_followups_and_retry_evaluation` and `test_real_round_related_question_and_evaluation`
+regressions use the real gateway without stubbing business API routes; downstream inference is mocked.
+For a local run without Docker, run `tests/run_backend_smoke.py --browser` with pytest-playwright and
+httpx in the invoking Python environment and Chrome installed. It uses a local proxy in place of nginx.

@@ -17,6 +17,7 @@ its salted HMAC (main.user_hash, the same pseudonym consent.json uses) is stored
 Endpoints (installed by install()):
   GET    /sessions               this browser's saved answers, newest first
   GET    /sessions/{session_id}  one saved answer: summary row, full result, retry chain
+  POST   /sessions/{session_id}/followups  retry goals and an optional new question
   GET    /progress               per-metric series across sessions, first vs latest
   DELETE /sessions               forget this browser's history
 The browser id goes in the X-Client-ID header (or ?client_id= for quick curl checks).
@@ -34,6 +35,8 @@ from fastapi import HTTPException, Request
 from sqlalchemy import (JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
                         create_engine, delete, insert, select)
 from sqlalchemy.exc import SQLAlchemyError
+
+from followups import exercises
 
 metadata = MetaData()
 
@@ -271,6 +274,14 @@ def install(app, gateway):
             raise unavailable(exc) from exc
         return {"session": row, "result": gateway.store_read_json(session_id, "result.json"),
                 "attempts": chain, "retries": retries}
+
+    @app.post("/sessions/{session_id}/followups")
+    def sessions_followups(session_id: str, request: Request):
+        """Exercises and an optional answerable follow-up, private to this browser's saved result."""
+        saved = sessions_get(session_id, request)
+        if saved["result"] is None:
+            raise HTTPException(404, "The saved analysis for this session is no longer available.")
+        return {"followups": exercises(saved["result"], saved["session"])}
 
     @app.get("/progress")
     def sessions_progress(request: Request):

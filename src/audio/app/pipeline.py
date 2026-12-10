@@ -98,9 +98,9 @@ def media_duration_s(prep: dict, offset: float) -> float:
 
 # ---------- main entry point ----------
 
-def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG) -> dict:
+def run_pipeline(session_id: str, media_path: str, config: AudioConfig = CONFIG, *, work_root: Path | None = None) -> dict:
     _session_id.set(session_id)
-    out_dir = SESSIONS_DIR / session_id
+    out_dir = (work_root or SESSIONS_DIR) / session_id
 
     prep = _stage("s0_prep", prep_audio, media_path, out_dir)
     offset = audio_offset_s(prep)

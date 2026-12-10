@@ -1,0 +1,7 @@
+FROM node:22-alpine
+WORKDIR /app
+COPY package.json ./
+RUN npm install --no-audit --no-fund
+# Tests are mounted by CI: the production .dockerignore intentionally excludes them.
+COPY *.js ./
+CMD ["npm", "run", "test:coverage"]

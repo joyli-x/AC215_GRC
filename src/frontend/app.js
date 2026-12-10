@@ -1103,6 +1103,9 @@ function renderResults(r) {
     const c = pr.comparison;
     note(pretty(c.target_dimension) + ": " + c.baseline + " → " + c.current + " / 5 compared with your weakest round answer. " + (c.notice || ""), true);
   }
+  const gazeModel = v && v.gaze_model;
+  if (gazeModel && gazeModel.error) note("Eye-contact model feedback was unavailable; this answer uses the baseline camera rule.");
+  else if (gazeModel && gazeModel.mode === "model") note("Eye contact was evaluated with the trained model. The live preview uses a simpler camera rule, so the two may differ.", true);
 
   renderContent(r);
 

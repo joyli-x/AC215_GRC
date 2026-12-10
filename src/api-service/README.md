@@ -72,6 +72,7 @@ only its salted HMAC (the same pseudonym `consent.json` uses) is stored.
 | `POST /analyze` with `parent_session_id` | marks the answer as a retry of that session (ignored unless it belongs to the same browser) |
 | `GET /sessions` | this browser's saved answers, newest first: `{"sessions": [row, ...]}` |
 | `GET /sessions/{id}` | `{"session": row, "result": <full /analyze result>, "attempts": [first, ..., this], "retries": [...]}`; 404 for another browser's session |
+| `POST /sessions/{id}/followups` | `{"followups": [...]}` from the saved analysis: measurable retry goals plus the grader's optional new question. Same browser ownership check; no additional model call. Submit the answer through `/analyze` with `parent_session_id` to get fresh scores and a comparison. |
 | `GET /progress` | `{"session_count": n, "metrics": {"score_mean" \| "speaking_rate_wpm" \| "fillers_per_min" \| "long_pause_count" \| "gaze_on_camera": {"better": "higher" \| "lower" \| "target", "series": [{session_id, created_at, value}], "first", "latest", "change"}}}` |
 | `DELETE /sessions` | forgets this browser's history: `{"deleted": n}` |
 

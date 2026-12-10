@@ -41,8 +41,8 @@ Python 3.12 and uv are required. From the repository root:
 ~~~bash
 uv run --project src/api-service --frozen --with pytest-cov pytest \
   src/api-service/tests \
-  --cov=main --cov=practice --cov=learner_store --cov=learner_memory \
-  --cov-report=term-missing --cov-report=xml --cov-fail-under=50
+  --cov=main --cov=practice --cov=learner_store --cov=learner_memory --cov=sessions_db --cov=followups \
+  --cov-report=term-missing --cov-report=xml --cov-fail-under=70
 ~~~
 
 For service tests, running from each service folder is the simplest way to ensure
@@ -52,8 +52,8 @@ pytest uses that service's module path:
 cd src/api-service
 uv sync --frozen
 uv run --with pytest-cov pytest \
-  --cov=main --cov=practice --cov=learner_store --cov=learner_memory \
-  --cov-report=term-missing --cov-report=xml --cov-fail-under=50
+  --cov=main --cov=practice --cov=learner_store --cov=learner_memory --cov=sessions_db --cov=followups \
+  --cov-report=term-missing --cov-report=xml --cov-fail-under=70
 ~~~
 
 ~~~bash
@@ -61,7 +61,7 @@ cd src/interview-rag
 uv sync --frozen
 uv run --with pytest-cov pytest \
   --cov=main --cov=selection --cov=vector_store --cov=observability --cov=mock \
-  --cov=personalization --cov-report=term-missing --cov-report=xml --cov-fail-under=50
+  --cov=personalization --cov=bank_workflow --cov-report=term-missing --cov-report=xml --cov-fail-under=70
 ~~~
 
 From the repository root, lint Python with:
@@ -91,7 +91,12 @@ Without Node, the two frontend hooks print a notice and skip; CI still runs them
 
 The optional pipeline compilation test uses pytest.importorskip when kfp is absent.
 To exercise it locally, sync the pipeline group in interview-rag as well.
-Coverage includes all new runtime modules; no new module is excluded to inflate results.
+The exact coverage sources are declared in `infra/ci/unit.sh`. Visual coverage includes the
+previously unmeasured `scripts/` processing package. Cloud deployment scripts, Vertex submission
+wrappers and exploratory/one-off data-science scripts are outside the service coverage denominator;
+Vertex compilation and Kubernetes schema validation are separate checks. See the current
+[module/function gap inventory](evidence/ms5/coverage-gaps.md), rather than treating coverage as
+proof of live model quality or successful cloud deployment.
 
 ## HTTP backend flow without Docker
 
@@ -140,16 +145,18 @@ uv run --with pytest --with pytest-playwright --with httpx \
 .github/workflows/ci.yml runs on every push and pull request:
 
 1. Ruff, ESLint and the frontend unit tests (with a coverage report).
-2. Service-specific pytest jobs, coverage XML artifacts and a 50% minimum per service.
-   New API memory/round modules and RAG personalization are explicitly in coverage.
+2. Every Python service runs pytest inside its own image on every PR/push, with a 70% line-coverage
+   minimum per service. Runtime sources include API follow-ups, visual numeric scripts and model
+   serving, RAG bank validation, and training preparation/release. Frontend tests use a Node image.
+   PostgreSQL and Chroma are third-party dependencies checked through integration/health tests.
 3. Docker builds.
 4. Real gateway plus mocked downstream Compose stack: HTTP integration and backend
    system tests, then the Playwright browser tests. A missing browser test file fails
    the build instead of being skipped.
 
-Main/milestone4 pushes run every service. PRs use the existing changed-service filter;
-a shared CI/Compose change runs all services. Test output appears in job logs.
-Coverage XML is uploaded per service. Browser screenshots and test results are uploaded
+All PRs and pushes run all first-party services; the changed-service filter has been removed.
+Kubernetes schemas, deployment shell syntax and infrastructure regressions are also checked.
+Coverage XML and uncovered-line/function inventories are uploaded per service. Browser screenshots and test results are uploaded
 on every run; container logs are printed and saved when a step fails.
 
 ## Manual acceptance after frontend integration
@@ -164,3 +171,11 @@ next selection uses it. Test deletion and another browser's isolation.
 Save a frontend screenshot or short demo showing this full user flow for the course.
 Do not represent fixture scores or a cross-question score difference as evidence of
 real coaching accuracy or measured learning.
+
+## MS5 live acceptance and model delivery
+
+See [MS5](MS5.md) for GKE, automatic code/model rollout and scaling. `infra/k8s/smoke.py` uses a
+real speaking clip, rejects mocked inference, checks a freshly graded retry and its persisted
+comparison, and can reuse its own random test identity across replica changes. Cloud runs and
+held-out model metrics are separate from deterministic unit/browser results. Current locally
+measured results and remaining evidence are in [the MS5 evidence index](evidence/ms5/README.md).

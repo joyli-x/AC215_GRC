@@ -238,3 +238,9 @@ sessions/
 
 # Playwright screenshots (uploaded as a CI artifact)
 tests/system/screenshots/
+
+# Frontend development dependencies
+node_modules/
+
+# Short-lived credentials written by google-github-actions/auth
+gha-creds-*.json

@@ -14,6 +14,7 @@ this directly: it checks for uncommitted changes, builds and pushes the image, t
 """
 # no `from __future__ import annotations`: kfp reads the component signatures' real types
 import argparse
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -56,7 +57,7 @@ def make_pipeline(image: str, configs: list[str], wandb_secret: str, wandb_entit
                     t.set_env_variable(k, v)
             t.set_caching_options(False)
             trains.append(t)
-        promotion_gate(run_root=run_root, registry=registry).after(*trains).set_display_name("promotion gate")
+        promotion_gate(run_root=run_root, registry=registry).after(*trains).set_display_name("promotion gate").set_env_variable("GIT_COMMIT", git_commit)
 
     return gaze_pipeline
 
@@ -76,6 +77,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", type=Path, default=Path("gaze_pipeline.json"))
     ap.add_argument("--compile-only", action="store_true")
     ap.add_argument("--submit", action="store_true")
+    ap.add_argument("--wait", action="store_true", help="Wait for terminal success; failed runs exit nonzero")
+    ap.add_argument("--run-info", type=Path, help="Write this invocation's job, run ID and manifest URI")
     args = ap.parse_args(argv)
 
     pipeline = make_pipeline(args.image, args.configs, args.wandb_secret, args.wandb_entity, args.git_commit)
@@ -97,9 +100,15 @@ def main(argv: list[str] | None = None) -> None:
                                  pipeline_root=f"gs://{args.bucket}/pipelines/gaze", parameter_values=params,
                                  enable_caching=False)
     job.submit(service_account=args.service_account)
+    if args.run_info:
+        args.run_info.write_text(json.dumps({"job": job.resource_name, "run_id": tag, "image": args.image,
+            "run_root": params["run_root"].replace("/gcs/", "gs://"), "git_commit": args.git_commit,
+            "release_uri": (params["run_root"] + "/release.json").replace("/gcs/", "gs://")}, indent=2))
     print("submitted:", job.resource_name)
     print("run folder:", params["run_root"].replace("/gcs/", "gs://"))
     print(f"console:    https://console.cloud.google.com/vertex-ai/pipelines?project={args.project}")
+    if args.wait:
+        job.wait()
 
 
 if __name__ == "__main__":

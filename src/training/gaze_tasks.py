@@ -31,6 +31,7 @@ import yaml
 import gate
 import make_gaze_table
 import train
+import release
 
 
 def log(stage: str, **fields) -> None:
@@ -92,6 +93,8 @@ def run_gate(run_root: Path, configs: list[Path], rules: Path, registry: Path | 
     (out / "decision.json").write_text(json.dumps(decision, indent=2, default=str) + "\n")
     gate.print_decision(decision)
     dest = gate.register(decision, registry) if registry else None
+    manifest = release.make_release(decision, dest, run_root, os.environ.get("GIT_COMMIT", ""))
+    (run_root / "release.json").write_text(json.dumps(manifest, indent=2) + "\n")
     log("promotion_gate", status="ok", promoted=decision["promoted"], registered=str(dest) if dest else None,
         passed=[c.get("run_name") for c in decision["candidates"] if c["passed"]])
     return decision

@@ -93,8 +93,8 @@ class ShadowModel:
         self.features = list(cfg["features"])
 
     @classmethod
-    def from_env(cls) -> "ShadowModel | None":
-        spec = os.environ.get("GAZE_SHADOW_MODEL", "").strip()
+    def from_env(cls, spec=None) -> "ShadowModel | None":
+        spec = os.environ.get("GAZE_SHADOW_MODEL", "").strip() if spec is None else spec
         if not spec:
             return None
         import joblib

@@ -14,7 +14,9 @@ Works on local folders and on /gcs/... paths (how Vertex AI Pipelines mounts Clo
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,14 +35,20 @@ def evaluate_run(metrics: dict, rules: dict) -> dict:
     cv = metrics.get("cv") or {}
     folds = cv.get("folds") or []
     checks = []
+    def finite(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+    def accuracy(value):
+        return finite(value) and 0 <= value <= 1
 
     checks.append(check("people", len(folds), rules["min_people"], len(folds) >= rules["min_people"]))
 
     beat = [f for f in folds if "baseline" in f
-            and f["model"].get("balanced_accuracy") is not None and f["baseline"].get("balanced_accuracy") is not None
-            and f["model"]["balanced_accuracy"] == f["model"]["balanced_accuracy"]          # not NaN
+            and accuracy(f["model"].get("balanced_accuracy")) and accuracy(f["baseline"].get("balanced_accuracy"))
             and f["model"]["balanced_accuracy"] >= f["baseline"]["balanced_accuracy"]]
-    scored = [f for f in folds if "baseline" in f and f["model"].get("balanced_accuracy") == f["model"].get("balanced_accuracy")]
+    scored = [f for f in folds if "baseline" in f and accuracy(f["model"].get("balanced_accuracy"))
+              and accuracy(f["baseline"].get("balanced_accuracy"))]
+    checks.append(check("valid_fold_metrics", len(scored), len(folds), len(scored) == len(folds) and bool(folds)))
     share = round(len(beat) / len(scored), 3) if scored else None
     checks.append(check("share_of_people_beating_rule", share, rules["min_share_people_beating_rule"],
                         share is not None and share >= rules["min_share_people_beating_rule"]))
@@ -49,21 +57,22 @@ def evaluate_run(metrics: dict, rules: dict) -> dict:
     ho = op.get("held_out_choice") or {}
     ff, recall = ho.get("false_flags_per_min"), ho.get("recall")
     checks.append(check("held_out_false_flags_per_min", ff, rules["max_false_flags_per_min"],
-                        ff is not None and ff <= rules["max_false_flags_per_min"],
+                        finite(ff) and 0 <= ff <= rules["max_false_flags_per_min"],
                         "" if ho else "no operating point: rerun with the current train.py on a table with looks"))
 
     covered, total = ho.get("people_with_setting"), ho.get("people_total")
     checks.append(check("people_with_a_held_out_setting", f"{covered}/{total}" if total else None,
-                        "all", total is not None and covered == total,
+                        "all", total == len(folds) and covered == total and bool(total),
                         "" if covered == total else "no setting met the false-flag limit on the other people "
                                                     "for some held-out people; recall and false flags above "
                                                     "exclude them"))
 
     limit = rules["max_false_flags_per_min"]
     rule_rows = [r for r in (op.get("rule") or [])
-                 if r.get("false_flags_per_min") is not None and r["false_flags_per_min"] <= limit and r.get("recall") is not None]
+                 if finite(r.get("false_flags_per_min")) and 0 <= r["false_flags_per_min"] <= limit
+                 and finite(r.get("recall")) and 0 <= r["recall"] <= 1]
     rule_recall = max((r["recall"] for r in rule_rows), default=None)
-    gain = round(recall - rule_recall, 3) if recall is not None and rule_recall is not None else None
+    gain = round(recall - rule_recall, 3) if finite(recall) and 0 <= recall <= 1 and rule_recall is not None else None
     checks.append(check("held_out_recall_gain_over_rule", gain, rules["min_recall_gain_over_rule"],
                         gain is not None and gain >= rules["min_recall_gain_over_rule"],
                         f"model {recall} vs rule {rule_recall}" if gain is not None else "missing recall"))
@@ -78,9 +87,9 @@ def decide(run_dirs: list[Path], rules: dict) -> dict:
     candidates = []
     for d in run_dirs:
         mpath = Path(d) / "metrics.json"
-        if not mpath.exists():
+        if not all((Path(d) / name).is_file() for name in ("metrics.json", "model.joblib", "run_info.json")):
             candidates.append({"run": str(d), "passed": False,
-                               "checks": [check("metrics.json present", False, True, False)]})
+                               "checks": [check("required artifacts present", False, True, False)]})
             continue
         info = json.loads((Path(d) / "run_info.json").read_text()) if (Path(d) / "run_info.json").exists() else {}
         candidates.append({"run": str(d), "run_name": info.get("run_name"), "git_commit": info.get("git_commit"),
@@ -99,11 +108,18 @@ def register(decision: dict, registry: Path) -> Path | None:
     src = Path(decision["promoted"])
     winner = next(c for c in decision["candidates"] if c["run"] == decision["promoted"])
     name = winner.get("run_name") or src.name
-    dest = registry / "candidates" / name
+    digest = hashlib.sha256()
+    for filename in ("model.joblib", "metrics.json", "run_info.json"):
+        digest.update(filename.encode() + (src / filename).read_bytes())
+    dest = registry / "candidates" / (Path(name).name + "-" + digest.hexdigest())
     dest.mkdir(parents=True, exist_ok=True)
     for f in MODEL_FILES:
         if (src / f).exists():
-            shutil.copy2(src / f, dest / f)
+            if (dest / f).exists():
+                if (dest / f).read_bytes() != (src / f).read_bytes():
+                    raise ValueError("Refusing to overwrite an immutable registered artifact")
+            else:
+                shutil.copy2(src / f, dest / f)
     chosen = winner.get("chosen") or {}
     pointer = {"model_dir": str(dest), "run_name": name, "source_run": str(src),
                "git_commit": winner.get("git_commit"), "data_sha256": winner.get("data_sha256"),

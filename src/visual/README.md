@@ -1,5 +1,12 @@
 # Visual Component: Face and Body Language Analysis
 
+MS5 adds optional primary model serving in `serving.py`. Set `GAZE_SERVING_MODE=model` and
+`GAZE_MODEL_MANIFEST` to an immutable, gate-approved `release.json`. The service checks artifact
+hashes/library compatibility before `/ready` succeeds, then returns model-based window ratios
+with `gaze_model` provenance. A per-video model failure is labelled as a rule fallback. Rule mode
+remains the default; the existing `GAZE_SHADOW_MODEL` only compares predictions in parallel.
+See [MS5](../../docs/MS5.md) for rollout, live acceptance and rollback.
+
 Analyzes an input face video with MediaPipe's Face Landmarker. Each video is decoded at a fixed fps, run through the landmarker, turned into features (face visibility, gaze, head pose, expression).
 
 ## Structure

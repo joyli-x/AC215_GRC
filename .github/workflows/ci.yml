@@ -1,7 +1,7 @@
 name: CI
 
-# Every push and every pull request. No secrets are used anywhere: all jobs run
-# with MOCK=1 (see docker-compose.ci.yml), so forks and fresh clones work too.
+# Every push and every pull request. No secrets are used: unit tests control external
+# calls and the Compose integration stack uses mocked inference, including on forks.
 on:
   push:
   pull_request:
@@ -27,6 +27,16 @@ jobs:
           enable-cache: true
       - name: ruff (Python, whole repo)
         run: uvx ruff check .
+      - name: Validate Kubernetes schemas and deployment scripts
+        run: |
+          uv run --no-project --with kubernetes-validate==1.37.0 python infra/ci/validate_manifests.py
+          uv run --no-project --with pytest pytest tests/unit -q
+          for file in infra/k8s/*.sh infra/ci/*.sh; do bash -n "$file"; done
+      - name: Compile the Vertex training pipeline (no cloud submission)
+        run: |
+          uv run --no-project --python 3.12 --with kfp --with google-cloud-aiplatform \
+            python src/training/gaze_pipeline.py --image example/training:ci \
+            --git-commit "$GITHUB_SHA" --compile-only --out /tmp/gaze-pipeline.json
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -40,50 +50,13 @@ jobs:
           cd src/frontend
           npm run test:coverage
 
-  # ------------------------------------------------- which services changed
-  # Pushes to main / milestone4 test everything; other pushes and PRs test only
-  # the services whose files changed.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      services: ${{ steps.pick.outputs.services }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: pick
-        shell: bash
-        run: |
-          ALL='["api-service","audio","visual","interview-rag","training"]'
-          if [[ "${{ github.event_name }}" == "push" && ( "${{ github.ref_name }}" == "main" || "${{ github.ref_name }}" == "milestone4" ) ]]; then
-            echo "services=$ALL" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            BASE="origin/${{ github.base_ref }}"
-          else
-            BASE="origin/main"
-          fi
-          FILES=$(git diff --name-only "$BASE"...HEAD || true)
-          # a change to shared files (CI, compose, templates, root config) runs everything
-          if echo "$FILES" | grep -qE '^(\.github/|docker-compose|templates/|ruff\.toml|pyproject\.toml)'; then
-            echo "services=$ALL" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          OUT=()
-          for s in api-service audio visual interview-rag training; do
-            if echo "$FILES" | grep -q "^src/$s/"; then OUT+=("\"$s\""); fi
-          done
-          echo "services=[$(IFS=,; echo "${OUT[*]}")]" >> "$GITHUB_OUTPUT"
-
-  # ------------------------------------------------------------------ test
+  # Every PR tests every first-party service inside its own image.
   test:
-    needs: changes
-    if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        service: ${{ fromJSON(needs.changes.outputs.services) }}
-    # api-service's history tests also run against a real Postgres (TEST_DATABASE_URL below)
+        service: [api-service, audio, visual, interview-rag, training]
     services:
       postgres:
         image: postgres:16-alpine
@@ -91,41 +64,59 @@ jobs:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: ci
-        ports:
-          - 5432:5432
+        ports: [5432:5432]
         options: --health-cmd "pg_isready -U ci -d ci" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
         with:
-          enable-cache: true
-      - name: Install dependencies (uv)
-        working-directory: src/${{ matrix.service }}
-        run: uv sync --locked
-      - name: pytest + coverage (unit tests; integration/system run in the system job)
-        working-directory: src/${{ matrix.service }}
-        env:
-          TEST_DATABASE_URL: ${{ matrix.service == 'api-service' && 'postgresql+psycopg://ci:ci@localhost:5432/ci' || '' }}
-        # --cov target: the service's code package. Adjust here if a folder is named differently.
+          context: src/${{ matrix.service }}
+          load: true
+          tags: grc-unit:${{ matrix.service }}
+          build-args: BAKE_MODELS=0
+          cache-from: type=gha,scope=unit-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=unit-${{ matrix.service }}
+      - name: Unit tests in the service container (70% line coverage)
         run: |
-          # the service's own code; one-off scripts and notebooks-style tools are not counted
-          case "${{ matrix.service }}" in
-            api-service)   COV="--cov=main --cov=practice --cov=learner_store --cov=learner_memory --cov=sessions_db" ;;
-            audio)         COV="--cov=app" ;;
-            visual)        COV="--cov=api --cov=pipeline --cov=config --cov=shadow --cov=mock" ;;
-            interview-rag) COV="--cov=main --cov=selection --cov=vector_store --cov=observability --cov=mock --cov=personalization" ;;
-            training)      COV="--cov=train --cov=gate --cov=ingest_sessions --cov=gaze_tasks --cov=make_gaze_table" ;;
-          esac
-          printf '[run]\nomit =\n    .venv/*\n    tests/*\n    test*.py\n    */test_*.py\n' > .coveragerc
-          uv run --with pytest-cov pytest -m "not integration and not system" \
-            $COV --cov-config=.coveragerc --cov-report=term-missing --cov-report=xml \
-            --cov-fail-under=50
+          mkdir -p reports && chmod 777 reports
+          FIXTURES=()
+          if [ '${{ matrix.service }}' = audio ]; then
+            # Evaluation tests consume tracked measurements/JD text excluded from runtime images.
+            FIXTURES+=(-v "$PWD/src/audio/eval/aligned:/app/eval/aligned:ro")
+            FIXTURES+=(-v "$PWD/src/interview-rag/examples:/interview-rag/examples:ro")
+          fi
+          docker run --rm --user 0 --network host --entrypoint /bin/bash \
+            -e TEST_DATABASE_URL=postgresql+psycopg://ci:ci@localhost:5432/ci \
+            -e MOCK_TEMPLATES=/templates \
+            -v "$PWD/src/${{ matrix.service }}/tests:/app/tests:ro" \
+            -v "$PWD/templates:/templates:ro" \
+            -v "$PWD/infra/ci:/checks:ro" -v "$PWD/reports:/reports" \
+            "${FIXTURES[@]}" \
+            grc-unit:${{ matrix.service }} /checks/unit.sh '${{ matrix.service }}'
+      - name: Document uncovered modules and functions
+        if: always()
+        run: |
+          if [ -f reports/coverage.xml ]; then
+            python infra/ci/coverage_gaps.py reports/coverage.xml --root 'src/${{ matrix.service }}' --out reports/coverage-gaps.md
+            cat reports/coverage-gaps.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: coverage-${{ matrix.service }}
-          path: src/${{ matrix.service }}/coverage.xml
-          if-no-files-found: ignore
+          path: reports/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  frontend-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Frontend unit tests in Node container
+        run: |
+          docker build -f src/frontend/Dockerfile.test -t grc-frontend-test src/frontend
+          docker run --rm -v "$PWD/src/frontend/tests:/app/tests:ro" grc-frontend-test
 
   # ----------------------------------------------------------------- build
   build:
@@ -145,7 +136,7 @@ jobs:
 
   # ---------------------------------------------------------------- system
   system:
-    needs: [lint, build]
+    needs: [lint, build, test, frontend-test]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

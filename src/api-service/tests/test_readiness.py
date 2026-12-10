@@ -1,0 +1,30 @@
+"""Kubernetes must never silently serve history from pod-local SQLite."""
+from fastapi.testclient import TestClient
+import pytest
+
+import main
+
+
+@pytest.mark.parametrize("database,bucket,salt", [
+    ("", "shared", "a" * 64), ("sqlite:///local", "shared", "a" * 64),
+    ("postgresql+psycopg://db", "", "a" * 64),
+    ("postgresql+psycopg://db", "shared", "dev-salt-not-for-production"),
+])
+def test_kubernetes_requires_shared_state(monkeypatch, database, bucket, salt):
+    monkeypatch.setenv("RUNTIME_ENV", "kubernetes")
+    monkeypatch.setenv("DATABASE_URL", database)
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", bucket)
+    monkeypatch.setattr(main, "GAZE_USER_HASH_SALT", salt)
+    client = TestClient(main.app)
+    assert client.get("/ready").status_code == 503
+    assert client.get("/live").status_code == 200
+
+
+def test_database_outage_and_pod_identity(monkeypatch):
+    monkeypatch.delenv("RUNTIME_ENV", raising=False)
+    monkeypatch.setattr(main, "history_status", lambda: "down")
+    client = TestClient(main.app)
+    assert client.get("/ready").status_code == 503
+    monkeypatch.setattr(main, "history_status", lambda: "postgres")
+    monkeypatch.setenv("HOSTNAME", "api-pod-two")
+    assert client.get("/ready").json() == {"ready": True, "history": "postgres", "pod": "api-pod-two"}

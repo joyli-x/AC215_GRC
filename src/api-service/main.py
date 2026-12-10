@@ -307,6 +307,22 @@ async def health():
             "history": await asyncio.to_thread(history_status), "services": dict(zip(names, states))}
 
 
+@app.get("/live")
+def live():
+    return {"ok": True}
+
+
+@app.get("/ready")
+def ready():
+    if os.environ.get("RUNTIME_ENV") == "kubernetes":
+        if not os.environ.get("DATABASE_URL", "").startswith("postgresql") or not SESSIONS_BUCKET or GAZE_USER_HASH_SALT == "dev-salt-not-for-production":
+            raise HTTPException(503, "Kubernetes requires Postgres, shared GCS storage and a shared non-default salt")
+    backend = history_status()
+    if backend == "down":
+        raise HTTPException(503, "Session history is unavailable")
+    return {"ready": True, "history": backend, "pod": os.environ.get("HOSTNAME", "local")}
+
+
 def history_status() -> str:
     try:
         sessions_db.engine()

@@ -1,5 +1,12 @@
 # Training (Vertex AI custom jobs, tracked in W&B)
 
+MS5 automation is documented in [the delivery runbook](../../docs/MS5.md): `prepare_inputs.py`
+creates consent-checked content-addressed inputs; `gaze_pipeline.py --wait --run-info <file>`
+waits for training/evaluation; `release.py` writes/verifies this run's approved or rejected release.
+The GitHub workflow promotes only approved immutable artifacts and validates actual serving.
+The historical real-model results below remain unchanged; synthetic approval tests do not mean a
+new real-data model passed the existing gate.
+
 One trainer for every training run in the project, driven by a YAML config. The first run
 is the **gaze classifier**: it learns from labelled recordings when a person is looking at
 the camera, and is compared with the current fixed rule in

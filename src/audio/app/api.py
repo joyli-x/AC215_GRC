@@ -4,6 +4,9 @@ The api-service calls POST /analyze with a session id and the path of
 the uploaded recording in shared storage. Interface: schemas/README.md section 6.
 """
 import logging
+import os
+from pathlib import Path
+import tempfile
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -47,6 +50,9 @@ def analyze(req: AnalyzeRequest):
     if not uri:
         raise HTTPException(status_code=422, detail={"error": "media_uri is required", "stage": "request"})
     try:
+        if os.environ.get("RUNTIME_ENV") == "kubernetes" and uri.startswith("gs://"):
+            with tempfile.TemporaryDirectory(prefix="audio-") as folder:
+                return run_pipeline(req.session_id, uri, work_root=Path(folder))
         return run_pipeline(req.session_id, uri)
     except StageError as e:
         bad_input = e.stage == "s0_prep" and isinstance(e.original, (FileNotFoundError, ValueError, NotFound))

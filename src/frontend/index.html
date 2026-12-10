@@ -46,6 +46,7 @@
     <button type="button" data-view="settings">Settings</button>
   </nav>
   <div class="row" style="gap:8px">
+    <button type="button" class="btn small-btn" data-pavlos>Ask Pavlos ↗</button>
     <div class="pill" id="pill" role="status"><span class="dot"></span><span id="pill-text">API · checking</span></div>
     <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false" title="Dark mode">
       <svg class="icon-moon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -594,6 +595,14 @@
         <p class="small muted">Picked from your weakest areas. Each one is a retry: we compare it with this answer.</p>
       </div>
       <div class="exercises" id="re-exercises"></div>
+      <div class="pavlos-card stack">
+        <span class="eyebrow">The professor is in</span>
+        <h3>Want the human perspective?</h3>
+        <p class="small muted">Talk through your interview answers with Pavlos Protopapas.</p>
+        <div class="row"><strong class="mono">$100 <span class="small muted">/ session</span></strong>
+          <button type="button" class="btn small-btn" data-pavlos>Ask Pavlos ↗</button></div>
+        <span class="small muted">Class project special · demo price</span>
+      </div>
     </section>
   </aside>
   </div>
@@ -684,6 +693,31 @@
 
 </main>
 
+<!-- A playful contact option; drafting an email never sends it or books a session. -->
+<dialog id="pavlos-dialog" aria-labelledby="pavlos-h" aria-describedby="pavlos-demo">
+  <div class="stack" style="gap:18px">
+    <div class="row" style="justify-content:space-between">
+      <span class="eyebrow">Office hours, interview edition</span>
+      <button type="button" class="btn link" id="pavlos-close" aria-label="Close Pavlos guidance">✕</button>
+    </div>
+    <div class="stack" style="gap:8px">
+      <h2 id="pavlos-h">Bring in Pavlos.</h2>
+      <p>Get a human perspective on your interview story, technical explanations and next steps from our professor, <strong>Pavlos Protopapas</strong>.</p>
+    </div>
+    <div class="pavlos-price"><strong>$100</strong><span>/ guidance session</span><span class="chip soft small">Demo special</span></div>
+    <label for="pavlos-topic">What would you like help with?</label>
+    <select id="pavlos-topic">
+      <option>Behavioral interview answers</option>
+      <option>Technical interview explanations</option>
+      <option>Presenting my research and projects</option>
+      <option>General interview strategy</option>
+    </select>
+    <p class="small muted" id="pavlos-demo">A playful class-project feature. The $100 price is fictional; this is not a real paid offering or a booking. Open a draft below and decide whether to send it yourself.</p>
+    <a class="btn primary" id="pavlos-email" href="mailto:pavlos@seas.harvard.edu">Open email draft ↗</a>
+    <span class="small muted">Email app not opening? <a href="mailto:pavlos@seas.harvard.edu">pavlos@seas.harvard.edu</a> · <a href="https://seas.harvard.edu/person/pavlos-protopapas" target="_blank" rel="noopener noreferrer">Faculty profile</a></span>
+  </div>
+</dialog>
+
 <!-- Calibration popup (opened from the Record page and from Settings) -->
 <dialog id="cal-dialog" aria-labelledby="cal-dialog-h">
   <form method="dialog" class="stack" style="gap:14px">
@@ -722,6 +756,7 @@
   </div>
 </div>
 
+<script src="pavlos.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
