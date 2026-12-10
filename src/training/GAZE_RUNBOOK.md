@@ -409,7 +409,9 @@ To turn consented sessions into a new pipeline input version, keeping the team's
 ```zsh
 rm -rf inputs_team_v1 && mkdir inputs_team_v1 &&
   gcloud storage rsync -r gs://$BUCKET/training/gaze/inputs/v1 inputs_team_v1 &&
-  uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 &&
+  gcloud storage cp gs://$BUCKET/training/gaze/automation/approved_sessions.json . &&
+  uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 \
+    --approved approved_sessions.json &&
   gcloud storage cp -r inputs_v2/* gs://$BUCKET/training/gaze/inputs/v2/ &&
   ./run_pipeline.sh v2
 ```

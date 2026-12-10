@@ -13,18 +13,20 @@ contract (consent.json, gaze_task.json, calibration_evaluate.parquet) is in
 docs/gaze_training_data.md.
 
   uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions \\
-      --base inputs_team_v1 --out inputs_v2
+      --base inputs_team_v1 --out inputs_v2 --approved approved_sessions.json
   gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/
 
 Anyone can send a consented calibration with step labels of their choosing, so only reviewed sessions train
 automatically: --write-approval lists this run's accepted sessions with hashes of their labels and features;
 keep the ones you can vouch for (people you recruited, who told you their session id) and upload it as
-gs://ac215-grc-ml/training/gaze/automation/approved_sessions.json. --approved takes the same file here.
+gs://ac215-grc-ml/training/gaze/automation/approved_sessions.json. --approved takes the same file here; without
+--approved or --write-approval, the command line wants --unreviewed (local experiments, never uploaded).
 
 --base copies an existing input folder (e.g. the team's own recordings) into --out first, so one
-pipeline run trains on both. Sessions already in --base are skipped. App clips carried over from
---base are re-checked against their session's consent.json: if consent was withdrawn (or the
-consent.json is gone), their frames and labels are dropped from --out and reported as "removed".
+pipeline run trains on both. App clips carried over from --base (or already in --out) are checked again
+like new sessions: still valid (and approved, with --approved) they are rewritten and reported "kept";
+withdrawn, gone, changed after review or no longer approved, their frames and labels leave --out and they
+are reported "removed".
 """
 from __future__ import annotations
 
@@ -179,10 +181,8 @@ def prune_withdrawn(store: Store, out: Path) -> list[dict]:
     the clip: without consent nothing is kept.
     """
     clips = {p.name for p in (out / "frames").glob("app_*") if p.is_dir()}
-    label_files = sorted((out / "labels").glob("app_*_gaze_labels.json"))
-    docs = {path: json.loads(path.read_text()) for path in label_files}
-    for doc in docs.values():
-        clips |= {Path(c["file"]).stem for c in doc.get("clips", [])}
+    for path in sorted((out / "labels").glob("app_*_gaze_labels.json")):
+        clips |= {Path(c["file"]).stem for c in json.loads(path.read_text()).get("clips", [])}
 
     removed: dict[str, dict] = {}
     for clip in sorted(clips):
@@ -195,19 +195,25 @@ def prune_withdrawn(store: Store, out: Path) -> list[dict]:
             if reason is None and "app_" + consent["user_hash"][:12] != user:
                 reason = "consent.json belongs to a different user"
         if reason is not None:
-            shutil.rmtree(out / "frames" / clip, ignore_errors=True)
             removed[clip] = {"session_id": session or clip, "person": user, "clip": clip,
                              "status": "removed", "reason": f"already in the inputs, but {reason}"}
+    drop_clips(out, set(removed))
+    return list(removed.values())
 
-    for path, doc in docs.items():
-        kept = [c for c in doc.get("clips", []) if Path(c["file"]).stem not in removed]
+
+def drop_clips(out: Path, clips: set[str]):
+    """Remove app clips from --out: their frames and their entries in the users' label files."""
+    for clip in clips:
+        shutil.rmtree(out / "frames" / clip, ignore_errors=True)
+    for path in sorted((out / "labels").glob("app_*_gaze_labels.json")):
+        doc = json.loads(path.read_text())
+        kept = [c for c in doc.get("clips", []) if Path(c["file"]).stem not in clips]
         if len(kept) == len(doc.get("clips", [])):
             continue
         if kept:
             path.write_text(json.dumps({**doc, "clips": kept}, indent=1) + "\n")
         else:
             path.unlink()
-    return list(removed.values())
 
 
 def scrub_report(path: Path, person: str) -> int:
@@ -289,8 +295,11 @@ def _build(sessions_root: str, out: Path, base: Path | None, approved: dict | No
     removed = prune_withdrawn(store, out)
     existing = {p.name for p in (out / "frames").iterdir()}
 
+    # App clips already in --out (a re-run, or --base) are checked again like new ones: still valid (and, with
+    # `approved`, approved as they are now) they're rewritten and reported "kept", so --write-approval lists them;
+    # otherwise they leave. Only the team's clips are taken as they are.
     per_user: dict[str, list[dict]] = {}
-    report = []
+    report, gone = [], set()
     with tempfile.TemporaryDirectory() as tmp:
         for session in store.sessions():
             row = {"session_id": session}
@@ -300,8 +309,7 @@ def _build(sessions_root: str, out: Path, base: Path | None, approved: dict | No
                 user = "app_" + consent["user_hash"][:12]
                 clip = f"{user}_{session}"
                 row.update(person=user, clip=clip)
-                if clip in existing:
-                    reason = "already in the base inputs"
+            carried = reason is None and clip in existing
             if reason is None:
                 task = store.read_json(session, "gaze_task.json")
                 reason = check_task(task)
@@ -325,30 +333,35 @@ def _build(sessions_root: str, out: Path, base: Path | None, approved: dict | No
                     "file": f"{clip}.webm", "session_id": session,
                     "segments": [{"start": float(s["start_s"]), "end": float(s["end_s"]), "target": s["target"],
                                   "on_camera": s["target"] == "camera"} for s in task["steps"]]})
-                row["status"] = "accepted"
+                row["status"] = "kept" if carried else "accepted"
+            elif carried:
+                gone.add(clip)
+                row.update(status="removed", reason=f"already in the inputs, but {reason}")
             else:
                 row.update(status="skipped", reason=reason)
             report.append(row)
+    drop_clips(out, gone)
 
     for user, clips in per_user.items():
         path = out / "labels" / f"{user}_gaze_labels.json"
         doc = json.loads(path.read_text()) if path.exists() else {
             "person": user, "source": "app calibration task (consented sessions, ingest_sessions.py)",
             "label_rule": "on_camera is true only for the camera step", "clips": []}
-        known = {c["file"] for c in doc["clips"]}
-        doc["clips"] += [c for c in clips if c["file"] not in known]
+        fresh = {c["file"]: c for c in clips}           # a clip checked again replaces its older entry
+        doc["clips"] = [fresh.pop(c["file"], c) for c in doc["clips"]] + list(fresh.values())
         path.write_text(json.dumps(doc, indent=1) + "\n")
 
     accepted = [r for r in report if r["status"] == "accepted"]
     summary = {"ingested_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "sessions_root": sessions_root, "base": str(base) if base else None,
                "sessions_seen": len(report), "accepted": len(accepted),
-               "awaiting_review": sum(1 for r in report if str(r.get("reason", "")).startswith("awaiting review")),
+               "kept": sum(1 for r in report if r["status"] == "kept"),
+               "awaiting_review": sum(1 for r in report if "awaiting review" in str(r.get("reason", ""))),
                "new_people": len({r["person"] for r in accepted}),
                "new_camera_minutes": round(sum(r.get("camera_s", 0) for r in accepted) / 60, 2),
                "base_clips": sum(1 for p in (base / "frames").iterdir() if p.is_dir())
                if base and (base / "frames").is_dir() else 0,
-               "removed_from_base": len(removed),
+               "removed_from_base": len(removed) + len(gone),
                "sessions": removed + report}
     (out / "ingest_report.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
@@ -362,12 +375,17 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--approved", type=Path, help="approved_sessions.json: accept only these sessions, as reviewed")
     ap.add_argument("--write-approval", type=Path,
                     help="write approved_sessions.json for every session accepted here: delete the ones you can't vouch for")
+    ap.add_argument("--unreviewed", action="store_true",
+                    help="accept every consented session that passes the checks: local experiments only, never upload")
     args = ap.parse_args(argv)
+    if not (args.approved or args.write_approval or args.unreviewed):
+        raise SystemExit("Pass --approved approved_sessions.json (training), --write-approval FILE (a review) or "
+                         "--unreviewed (local only): anyone can send a calibration with labels of their choosing")
     approved = json.loads(args.approved.read_text())["sessions"] if args.approved else None
     s = ingest(args.sessions, args.out, args.base, approved)
     if args.write_approval:
         args.write_approval.write_text(json.dumps({"sessions": {
-            r["session_id"]: r["review"] for r in s["sessions"] if r.get("status") == "accepted"}}, indent=1) + "\n")
+            r["session_id"]: r["review"] for r in s["sessions"] if r.get("status") in ("accepted", "kept")}}, indent=1) + "\n")
     for r in s["sessions"]:
         print(f"  {r['status']:8s} {r['session_id']}" + (f"   ({r['reason']})" if r.get("reason") else
                                                         f"   {r.get('camera_s')} s eye contact"))

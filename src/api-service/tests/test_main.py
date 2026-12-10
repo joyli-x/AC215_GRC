@@ -769,6 +769,23 @@ def test_rate_limit_per_browser(calls, monkeypatch):
     assert upload(who="browser-2").status_code == 200            # another browser isn't blocked
 
 
+def test_the_instance_budget_running_out_is_not_blamed_on_this_browser(calls, monkeypatch):
+    """Audit: once other clients used up the instance's budget, a user's first request was told "Too many requests
+    from this browser"."""
+    monkeypatch.setattr(main, "RATE_PER_BROWSER", 2)
+    monkeypatch.setattr(main, "RATE_PER_INSTANCE", 3)
+    browser().get("/me")
+    assert upload().status_code == 200 and upload().status_code == 200
+    mine = upload()                                              # this browser's own budget is spent
+    assert mine.status_code == 429 and "this browser" in mine.json()["detail"]
+    browser("browser-2").get("/me")
+    assert upload(who="browser-2").status_code == 200            # the instance's third
+    browser("browser-3").get("/me")
+    theirs = upload(who="browser-3")                             # a first request, but the instance is full
+    assert theirs.status_code == 429 and "this browser" not in theirs.json()["detail"]
+    assert "server" in theirs.json()["detail"]
+
+
 def test_requests_without_a_cookie_share_one_budget(calls, monkeypatch):
     """A script that never keeps the cookie is a "new browser" every time; it must not get a fresh
     budget per request (and so use up the instance's budget alone)."""

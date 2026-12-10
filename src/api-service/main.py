@@ -286,6 +286,8 @@ def _count(now: float, limits):
         while q and now - q[0] > RATE_WINDOW_S:
             q.popleft()
         if q is not None and len(q) >= limit:
+            if key.endswith(":*"):                           # everyone's budget, not this browser's
+                raise HTTPException(429, "The server is handling too many requests right now. Try again in a few minutes.")
             raise HTTPException(429, "Too many requests from this browser right now. Wait a few minutes and try again.")
     for key, _ in limits:
         _hits.setdefault(key, collections.deque()).append(now)

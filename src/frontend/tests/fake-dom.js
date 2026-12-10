@@ -12,7 +12,8 @@
 // reply it holds back is still to come (Cancel then aborts an upload that has finished). A reply's `headers` (e.g.
 // {"Retry-After": "5"}) are what fetch's `headers.get` and the XHR's getResponseHeader read.
 // pavlos.js runs first, as the classic script it is in index.html; `env.pavlos` is the header's "Ask Pavlos ↗" button.
-// Events sent to `document` (pavlos.js's "pavlos:open") reach the page's document listeners.
+// Events sent to `document` (pavlos.js's "pavlos:open") reach the page's document listeners. `env.otherTab(key, value)`
+// writes localStorage as another tab would: the value changes, and the page gets the "storage" event (null removes it).
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { runInThisContext } from "node:vm";
@@ -159,10 +160,11 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     return Promise.resolve({ getTracks: () => [track] });
   };
   if (camera) set("MediaRecorder", FakeRecorder);
+  const winEvents = {};                                // the page's window listeners ("storage")
   set("window", {
     isSecureContext: true, screen: { width: 1280, height: 800 }, MediaRecorder: camera ? FakeRecorder : function MediaRecorder() {},
     matchMedia: (q) => ({ matches: /reduced-motion/.test(q) ? reducedMotion : false, addEventListener() {} }),
-    addEventListener() {}, scrollTo() {}, confirm: () => true,
+    addEventListener: (type, f) => { (winEvents[type] ||= []).push(f); }, scrollTo() {}, confirm: () => true,
   });
   set("navigator", {
     cookieEnabled,
@@ -242,6 +244,11 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   env.nav = (view) => nav.find((b) => b.dataset.view === view);
   env.pavlos = pavlos[0];
   env.storage = storage;
+  env.otherTab = (key, value) => {
+    const oldValue = storage.has(key) ? storage.get(key) : null;
+    if (value === null) storage.delete(key); else storage.set(key, value);
+    (winEvents.storage || []).forEach((f) => f({ type: "storage", key, oldValue, newValue: value }));
+  };
   env.paths = () => env.calls.map((c) => c.path);
   // picks a video file the way the file input does. Like Chromium, picking the file the input already holds fires
   // no "change" (only "cancel"): the page sees the same file again only if it cleared the input's value.

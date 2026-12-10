@@ -10,3 +10,4 @@ gaze_frames*.csv
 .Rhistory
 # local training inputs (gcloud cp / ingest_sessions.py): app users' pseudonyms, never committed
 inputs_*/
+approved_sessions.json

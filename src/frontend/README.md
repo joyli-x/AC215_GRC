@@ -81,9 +81,11 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   a time: while it is out, Home drawn again (it is read again when shown) keeps the button disabled ("Picking a
   question…"), and a click sends nothing. Its error shows under the button on Home, also after Home is drawn again,
   until the next click; its reply counts only for the round it asked for. A follow-up that arrives after the
-  user opened another result (the sample, a past answer) changes Results' round box only for that round's answers. Dropping a round (that, or "Delete practice
-  memory") also drops a question picked from it: the Record page then shows "No question", as Skip does, and the
-  next answer is sent without one. A Delete that answers while the Record or Follow-up page shows a round question
+  user opened another result (the sample, a past answer) changes Results' round box only for that round's answers.
+  That box is drawn again whenever the round changes (a new round or none, another tab's answer, the server's record):
+  on an answer of a round since replaced it is hidden, and otherwise it names the question its "Next question" opens.
+  Dropping a round (that, or "Delete practice memory") also drops a question picked from it: the Record page then
+  shows "No question", as Skip does, and the next answer is sent without one. A Delete that answers while the Record or Follow-up page shows a round question
   (opened while the Delete was out) goes back to Home, which says the round is gone; while it is out, Start
   recording and Analyze on a round question wait (so no round answer is being analyzed when it answers), and
   Delete itself is refused during think time or a recording. "Start a new

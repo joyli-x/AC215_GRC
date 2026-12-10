@@ -154,8 +154,8 @@ def test_withdrawal_keeps_the_users_other_clips_and_the_team_data(sessions, tmp_
     labels = json.loads((out / "labels" / f"{u1}_gaze_labels.json").read_text())
     assert [c["file"] for c in labels["clips"]] == [f"{u1}_good2.webm"]
     assert (out / "labels" / "elaine_gaze_labels.json").exists()
-    status = {r["session_id"]: r.get("reason") for r in s["sessions"] if r["status"] == "skipped"}
-    assert status["good1"] == "consent withdrawn" and status["good2"] == "already in the base inputs"
+    status = {r["session_id"]: r.get("reason") or r["status"] for r in s["sessions"] if r["status"] != "removed"}
+    assert status["good1"] == "consent withdrawn" and status["good2"] == "kept"      # checked again, still valid
 
 
 def test_unparseable_app_clip_in_the_base_is_removed(sessions, tmp_path):
@@ -264,3 +264,43 @@ def test_the_command_line_writes_and_reads_an_approval(sessions, tmp_path):
     (tmp_path / "a.json").write_text(json.dumps(doc))
     ing.main(["--sessions", str(sessions), "--out", str(tmp_path / "out"), "--approved", str(tmp_path / "a.json")])
     assert sorted(p.name.split("_")[-1] for p in (tmp_path / "out/frames").iterdir()) == ["good1", "good2"]
+
+
+def test_a_second_review_round_in_the_same_folder_still_lists_earlier_sessions(sessions, tmp_path):
+    """Audit: a re-run into the same --out skipped sessions already there ('already in the base inputs'), so
+    --write-approval left them out and uploading that file revoked their approval."""
+    review = tmp_path / "inputs_review"
+    ing.main(["--sessions", str(sessions), "--out", str(review), "--write-approval", str(tmp_path / "a1.json")])
+    session(sessions, "good4", user="u5")
+    ing.main(["--sessions", str(sessions), "--out", str(review), "--write-approval", str(tmp_path / "a2.json")])
+    first, second = (json.loads((tmp_path / n).read_text())["sessions"] for n in ("a1.json", "a2.json"))
+    assert set(second) == set(first) | {"good4"} and all(second[k] == v for k, v in first.items())
+
+
+def test_a_carried_over_clip_whose_approval_was_revoked_or_relabelled_leaves(sessions, tmp_path):
+    """Audit: with --approved, clips already in --out (or --base) were never checked against the list again."""
+    hashes = {r["session_id"]: r["review"] for r in ing.ingest(str(sessions), tmp_path / "review")["sessions"]
+              if r.get("status") == "accepted"}
+    out = tmp_path / "v2"
+    ing.ingest(str(sessions), out, approved=hashes)
+    task = sessions / "good3/gaze_task.json"
+    doc = json.loads(task.read_text())
+    doc["steps"][1]["target"] = "desk_note"                    # relabelled after approval
+    task.write_text(json.dumps(doc))
+    s = ing.ingest(str(sessions), out, approved={"good1": hashes["good1"], "good3": hashes["good3"]})  # good2 revoked
+    u1 = "app_" + ("u1" * 20)[:12]
+    assert sorted(p.name for p in (out / "frames").iterdir()) == [f"{u1}_good1"]
+    assert [c["file"] for c in json.loads((out / "labels" / f"{u1}_gaze_labels.json").read_text())["clips"]] == \
+        [f"{u1}_good1.webm"]
+    assert not list((out / "labels").glob("app_" + ("u2" * 20)[:12] + "*"))
+    status = {r["session_id"]: r["status"] for r in s["sessions"]}
+    assert status["good1"] == "kept" and status["good2"] == status["good3"] == "removed"
+
+
+def test_the_command_line_wants_a_review_decision(sessions, tmp_path):
+    """Audit: without --approved every consented session trained, and the runbook's command had no --approved."""
+    with pytest.raises(SystemExit, match="--approved"):
+        ing.main(["--sessions", str(sessions), "--out", str(tmp_path / "out")])
+    assert not (tmp_path / "out").exists()
+    ing.main(["--sessions", str(sessions), "--out", str(tmp_path / "local"), "--unreviewed"])
+    assert list((tmp_path / "local/frames").glob("app_*"))

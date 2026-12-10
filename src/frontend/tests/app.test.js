@@ -4233,3 +4233,86 @@ test("Next steps: an answer opened from History asks for the server's picks too 
     assert.equal(env.calls.filter((c) => c.path === "/analyze").at(-1).body.get("parent_session_id"), "s1");
   } finally { env.cleanup(); }
 });
+
+/* ---------- round-29 audit: Results' round box follows the round ---------- */
+const roundOf = (id, texts) => ({ practice_id: id, progress: {},
+  questions: texts.map((t, i) => ({ question_id: id + "q" + (i + 1), question_text: t })) });
+// /analyze's result for the round question sent, counted in its round
+const roundAnswer = (req) => ({ status: 200, body: { ...RESULT,
+  question: { question_id: req.body.get("question_id"), question_text: req.body.get("question_text") },
+  practice: { practice_id: req.body.get("practice_id"), memory_updated: true } } });
+// Results' "Next question →" opens the round's next question on Record; its answer goes, and Results shows it
+async function answerRoundQuestion(env) {
+  await env.$("re-round-next").click();
+  await env.chooseFile();
+  await settle();
+  await env.$("go").click();
+  await settle(20);
+}
+
+test("Results' round box: a new round (or none) hides it on an answer of the old round, and Home stays on screen meanwhile", async () => {
+  const titles = (env) => env.$("round-list").children.map((li) => li.children[1].children[0].textContent);
+  for (const change of ["a new round", "Start a new round"]) {
+    let n = 0;
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/practice-rounds") { n++; return { status: 200, body: roundOf("p" + n, ["P" + n + " first", "P" + n + " second"]) }; }
+      if (req.path === "/practice-rounds/p1") return { status: 200, body: roundOf("p1", ["P1 first", "P1 second"]) };
+      if (req.path === "/analyze") return roundAnswer(req);
+    } });
+    try {
+      await settle();
+      env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+      await env.$("q-go").click();                                  // round p1
+      await answerRoundQuestion(env);                               // its first question
+      assert.equal(onScreen(env), "results", change);
+      assert.equal(env.$("re-round").hidden, false, change);
+      assert.equal(env.$("re-round-text").textContent, "Next: “P1 second”", change);
+      await env.nav("practice").click(); await settle();
+      if (change === "a new round") await env.$("q-go").click(); else await env.$("round-new").click();
+      assert.equal(onScreen(env), "practice", change);
+      assert.equal(env.$("round-panel").hidden, change !== "a new round", change);
+      if (change === "a new round") assert.deepEqual(titles(env), ["P2 first", "P2 second"]);
+      await env.nav("results").click();
+      assert.equal(env.$("re-round").hidden, true, change + ": p1's answer isn't part of the round now");
+      if (change === "a new round") {                               // p2's own answer has the box, for p2
+        await env.nav("practice").click(); await settle();
+        await answerRoundQuestion(env);
+        assert.equal(env.calls.filter((c) => c.path === "/analyze").at(-1).body.get("question_text"), "P2 first");
+        assert.equal(env.$("re-round").hidden, false);
+        assert.equal(env.$("re-round-count").textContent, "1 of 2");
+        assert.equal(env.$("re-round-text").textContent, "Next: “P2 second”");
+      }
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Results' round box: another tab answering the question it names moves it on, to the next one or to the follow-up", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/practice-rounds") return { status: 200, body: roundOf("p1", ["P1 first", "P1 second", "P1 third"]) };
+    if (req.path === "/analyze") return roundAnswer(req);
+  } });
+  const mine = () => JSON.parse(env.storage.get("grc_round")).answered;
+  const otherTab = (answered) => env.otherTab("grc_round", JSON.stringify({ practice_id: "p1", answered }));
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();
+    await answerRoundQuestion(env);                                 // "P1 first"
+    assert.equal(env.$("re-round-count").textContent, "1 of 3");
+    assert.equal(env.$("re-round-text").textContent, "Next: “P1 second”");
+    otherTab({ ...mine(), p1q2: { session_id: "t2", mean: 3 } });   // another tab answers "P1 second"
+    assert.equal(env.$("re-round").hidden, false);
+    assert.equal(env.$("re-round-count").textContent, "2 of 3");
+    assert.equal(env.$("re-round-text").textContent, "Next: “P1 third”");
+    assert.equal(env.$("round-count").textContent, "2 of 3 answered");      // Home's card too
+    await env.$("re-round-next").click();                           // the question it names, on Record
+    assert.equal(env.$("q-chosen-text").textContent, "P1 third");
+    assert.equal(env.$("q-chosen-label").textContent, "Practice round · question 3 of 3");
+    otherTab({ ...mine(), p1q3: { session_id: "t3", mean: 4 } });   // and "P1 third", while Record is on screen
+    assert.equal(onScreen(env), "record");
+    await env.nav("results").click();
+    assert.equal(env.$("re-round-count").textContent, "3 of 3");
+    assert.equal(env.$("re-round-text").textContent, "All questions answered. Get your follow-up question.");
+    assert.equal(env.$("re-round-next").textContent, "Get my follow-up question →");
+  } finally { env.cleanup(); }
+});

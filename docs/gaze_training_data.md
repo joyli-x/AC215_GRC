@@ -241,6 +241,7 @@ into `ingest_report.json`. Only the features are copied, never video.
 cd "$ROOT/src/training"
 rm -rf inputs_team_v1 && mkdir inputs_team_v1 &&
   gcloud storage rsync -r gs://ac215-grc-ml/training/gaze/inputs/v1 inputs_team_v1 &&
+  gcloud storage cp gs://ac215-grc-ml/training/gaze/automation/approved_sessions.json . &&
   uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 \
     --approved approved_sessions.json &&
   gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/ &&
@@ -267,8 +268,13 @@ session relabelled or re-recorded after review no longer matches and waits again
 uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --out inputs_review \
   --write-approval approved_sessions.json
 # delete the entries you can't vouch for, then:
-gcloud storage cp approved_sessions.json gs://ac215-grc-ml/training/gaze/automation/approved_sessions.json
+gcloud storage cp approved_sessions.json gs://ac215-grc-ml/training/gaze/automation/approved_sessions.json &&
+  rm -rf inputs_review     # it holds every consenting user's features, reviewed or not
 ```
+
+The list covers every valid session, the ones approved in an earlier review too (an ingest checks clips already
+in `--out` again), so keep their entries: the uploaded file replaces the old one. A manual ingest needs
+`--approved`, `--write-approval` or, for local experiments never uploaded, `--unreviewed`.
 
 The automatic retrain (`prepare_inputs.py`, `retrain.yml`) reads that file and takes no other app session;
 without it, it trains on the curated team data alone. For a manual run, pass `--approved approved_sessions.json`
@@ -285,6 +291,10 @@ H=<first 12 characters of the user_hash>
 gcloud storage rm -r "gs://ac215-grc-ml/training/gaze/inputs/*/frames/app_${H}_*"
 gcloud storage rm "gs://ac215-grc-ml/training/gaze/inputs/*/labels/app_${H}_gaze_labels.json"
 ```
+
+Local ingest folders on every machine that ran one (`src/training/inputs_*`, `inputs_review`, and any
+`.partial` left by a stopped run) hold them too: delete them, or run the same ingest again, which drops the
+withdrawn user's clips.
 
 Earlier pipeline runs hold the user's per-frame features too: each run's frame table
 (`pipeline_runs/<tag>/table/*.csv`) and each model's list of misclassified frames

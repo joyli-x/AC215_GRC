@@ -18,3 +18,4 @@ report.json
 .env.*
 job.generated.yaml
 .git/
+approved_sessions.json

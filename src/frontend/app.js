@@ -458,7 +458,10 @@ function renderRound() {
   $("round-unread-text").textContent = roundUnreadWhy || ROUND_UNREAD_TEXT;
   $("round-unread-retry").hidden = !!roundUnreadWhy;     // reading it again can't help until the memory is deleted
   $("round-unread-retry").disabled = restoring;
-  if (!round) { $("re-round").hidden = true; return; }
+  // Results' round box, for the result Results shows: shown only if that is one of this round's answers (never on a
+  // sample, another answer opened meanwhile, or an answer of a round since replaced), and naming its real next question
+  if (lastResult) showRoundStatus(lastResult); else $("re-round").hidden = true;
+  if (!round) return;
   const n = roundAnswered(), total = roundTotal();
   $("round-count").textContent = n + " of " + total + " answered";
   $("round-bar").style.width = (total ? 100 * n / total : 0) + "%";
@@ -538,9 +541,6 @@ async function loadRoundFollowup() {
       : e.status === 404 && fromRag(e.body) ? FOLLOWUP_BANK_CHANGED_TEXT : sayTooBig(e) };
   }
   renderRound();                                                  // the message goes under the button on Home now
-  // Results' round box, for the result Results shows: shown only if that is one of this round's answers (never
-  // on a sample or another answer opened meanwhile)
-  if (lastResult) showRoundStatus(lastResult);
 }
 // The follow-up runs on the follow-up page: a new question, with the round's goal for the weakest area.
 function startRoundFollowup() {
@@ -670,7 +670,6 @@ function takeServerAnswers(j) {
   round.answered = mergeAnswered(round.answered, j.answered);
   if ((savedRound() || {}).practice_id === round.practice_id) saveRound();
   renderRound();
-  if (lastResult) showRoundStatus(lastResult);
 }
 function renderMemory(afterDelete = false) {
   const cm = memory && memory.coaching_memory;
