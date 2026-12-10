@@ -1025,6 +1025,26 @@ test("Progress cards count every answer that measured a skill, not just the poin
   }
 });
 
+test("Progress card for a skill measured only before the newest 500 answers: its values, not 'No measurements yet'", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/progress") return { status: 200, body: { session_count: 620, metrics: {
+      score_mean: { better: "higher", series: [], first: 2.1, latest: 3.4, change: 1.3, count: 120 } } } };
+    if (req.path === "/sessions") return { status: 200, body: { sessions: [{ session_id: "s2", created_at: "2026-12-03T10:00:00Z" }], total: 620 } };
+  } });
+  try {
+    await settle();
+    await env.nav("progress").click();
+    await settle();
+    const card = env.$("pg-metrics").children.find((c) => c.children[0].textContent === "Content score");
+    const text = card.children.map((c) => c.textContent).join(" | ");
+    assert.ok(!/No measurements yet/.test(text), text);
+    assert.ok(text.includes("3.4 / 5"), text);                    // the latest value
+    assert.ok(text.includes("2.1 / 5 → 3.4 / 5 over 120 sessions"), text);
+    assert.ok(/none in your newest 500 answers/i.test(text), text); // in place of a chart with no points
+    assert.ok(!card.children.some((c) => /^svg$/i.test(c.tagName)), text);
+  } finally { env.cleanup(); }
+});
+
 test("Progress 'Open' answered after an analysis started doesn't take over the screen", async () => {
   const opened = deferred(), reply = deferred();
   const env = await loadApp({ route: (req) => {

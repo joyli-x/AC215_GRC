@@ -67,10 +67,34 @@ def test_progress_reads_a_bounded_number_of_rows_and_keeps_its_totals_exact(monk
     assert m["first"] == 10.0 and m["latest"] == 2.0 and m["change"] == -8.0
     seen = []
     real = sessions_db.list_for
-    monkeypatch.setattr(sessions_db, "list_for", lambda user, limit=sessions_db.PAGE_SIZE, offset=0:
-                        seen.append(limit) or real(user, limit, offset))
+    monkeypatch.setattr(sessions_db, "list_for", lambda user, limit=sessions_db.PAGE_SIZE, offset=0, conn=None:
+                        seen.append(limit) or real(user, limit, offset, conn))
     sessions_db.progress("u")
     assert seen and all(limit == 3 for limit in seen)        # never every row
+
+
+def test_progress_survives_a_history_delete_landing_between_its_reads():
+    """Audit: count, first and latest are separate reads; a "Delete my history" committing between them left count > 1
+    with first and latest None, and the subtraction made GET /progress a bare 500."""
+    from sqlalchemy import event
+    for i in range(3):
+        sessions_db.record(result(f"d{i}"), "u")
+    eng, fired = sessions_db.engine(), {"done": False}
+
+    def other_tab_deletes(conn, cursor, statement, params, context, executemany):
+        if not fired["done"] and "ORDER BY" in statement and "LIMIT" in statement and "IS NOT NULL" in statement:
+            fired["done"] = True
+            with eng.begin() as other:
+                other.execute(sessions_db.practice_sessions.delete())
+    event.listen(eng, "before_cursor_execute", other_tab_deletes)
+    try:
+        p = sessions_db.progress("u")
+    finally:
+        event.remove(eng, "before_cursor_execute", other_tab_deletes)
+    assert fired["done"]
+    for m in p["metrics"].values():                         # each summary is whole: values to compare, or none
+        assert (m["first"] is None) == (m["latest"] is None)
+        assert m["change"] is None or (m["first"] is not None and m["count"] > 1)
 
 
 def test_retries_of_one_answer_are_capped(monkeypatch):

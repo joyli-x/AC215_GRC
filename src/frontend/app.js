@@ -2753,15 +2753,16 @@ function metricCard(def, m) {
   const card = el("div", "metric" + (skill ? " skill-" + skill : ""));
   card.append(el("span", "muted", def.label));
   const series = (m && m.series) || [];
-  if (!series.length) {
+  // The series holds the newest answers only (500); `count` is every answer that measured this (an older
+  // api-service sends none: then every answer is in the series)
+  const n = m && Number.isInteger(m.count) && m.count > 0 && m.latest != null ? m.count : series.length;
+  if (!n) {
     card.append(el("span", "v", "—"), el("span", "trend muted", "No measurements yet"));
     return card;
   }
   card.append(el("span", "v", def.f(m.latest)));
-  card.append(sparkline(series.map((p) => p.value), def));
-  // The series holds the newest answers only (500); `count` is every answer that measured this (an older
-  // api-service sends none: then every answer is in the series)
-  const n = Number.isInteger(m.count) && m.count > 0 ? m.count : series.length;
+  if (series.length) card.append(sparkline(series.map((p) => p.value), def));
+  else card.append(el("span", "small muted", "None in your newest 500 answers"));   // measured only before them
   let text, cls = "muted";
   if (n === 1) text = "One session so far";
   else {

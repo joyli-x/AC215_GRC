@@ -256,20 +256,23 @@ HISTORY_PER_BROWSER = 120   # history reads per browser in main's rate window (a
 HISTORY_PER_INSTANCE = 3000
 
 
-def list_for(user: str, limit: int | None = PAGE_SIZE, offset: int = 0) -> list[dict]:
-    with engine().connect() as conn:
-        query = (select(practice_sessions).where(practice_sessions.c.user_hash == user)
-                 .order_by(practice_sessions.c.created_at.desc(), practice_sessions.c.session_id.desc()))
-        if offset:
-            query = query.offset(offset)
-        rows = conn.execute(query.limit(limit) if limit else query)
-        return [_row(r) for r in rows]
+def list_for(user: str, limit: int | None = PAGE_SIZE, offset: int = 0, conn=None) -> list[dict]:
+    if conn is None:
+        with engine().connect() as conn:
+            return list_for(user, limit, offset, conn)
+    query = (select(practice_sessions).where(practice_sessions.c.user_hash == user)
+             .order_by(practice_sessions.c.created_at.desc(), practice_sessions.c.session_id.desc()))
+    if offset:
+        query = query.offset(offset)
+    return [_row(r) for r in conn.execute(query.limit(limit) if limit else query)]
 
 
-def count_for(user: str) -> int:
-    with engine().connect() as conn:
-        return conn.execute(select(func.count()).select_from(practice_sessions)
-                            .where(practice_sessions.c.user_hash == user)).scalar_one()
+def count_for(user: str, conn=None) -> int:
+    if conn is None:
+        with engine().connect() as conn:
+            return count_for(user, conn)
+    return conn.execute(select(func.count()).select_from(practice_sessions)
+                        .where(practice_sessions.c.user_hash == user)).scalar_one()
 
 
 def get(session_id: str, user: str) -> dict | None:
@@ -311,21 +314,30 @@ def retries_of(session_id: str, user: str) -> list[dict]:
 def progress(user: str) -> dict:
     """One series per metric, oldest first, of the newest PROGRESS_POINTS answers (never every row: a history can
     be long); first → latest and how many answers measured it, over every row, for the summary line."""
-    rows = list(reversed(list_for(user, limit=PROGRESS_POINTS)))
     order = (practice_sessions.c.created_at, practice_sessions.c.session_id)
     out = {}
     with engine().connect() as conn:
+        # Its reads are separate statements: on Postgres they share one snapshot, so a "Delete my history" committing
+        # meanwhile is seen by all of them or none (SQLite, local only, has no such mode: see the check below).
+        if conn.dialect.name == "postgresql":
+            conn.execution_options(isolation_level="REPEATABLE READ")
+        conn.begin()
+        rows = list(reversed(list_for(user, limit=PROGRESS_POINTS, conn=conn)))
+        total = count_for(user, conn)
         for name, better in METRICS.items():
             column = practice_sessions.c[name]
             where = (practice_sessions.c.user_hash == user) & column.is_not(None)
             count = conn.execute(select(func.count()).select_from(practice_sessions).where(where)).scalar_one()
             first = conn.execute(select(column).where(where).order_by(*order).limit(1)).scalar()
             latest = conn.execute(select(column).where(where).order_by(*(c.desc() for c in order)).limit(1)).scalar()
+            if first is None or latest is None:      # deleted between these reads (no snapshot): nothing to compare
+                count, first, latest = 0, None, None
             series = [{"session_id": r["session_id"], "created_at": r["created_at"], "value": r[name]}
                       for r in rows if r.get(name) is not None]
             out[name] = {"better": better, "series": series, "first": first, "latest": latest, "count": count,
                          "change": round(latest - first, 2) if count > 1 else None}
-    return {"session_count": count_for(user), "metrics": out}
+        conn.rollback()                              # it only read
+    return {"session_count": total, "metrics": out}
 
 
 def listed_rows(user: str) -> list[tuple]:
