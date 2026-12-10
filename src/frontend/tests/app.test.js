@@ -2009,6 +2009,38 @@ test("calibration: reopened during the upload, the popup and Settings keep 'Uplo
   } finally { env.cleanup(); }
 });
 
+test("Settings: a second press of either Delete while its DELETE is out sends nothing, and the first answer's status stays", async () => {
+  const saved = { revision: 1, profile: { job_description: "JD", resume_text: "CV" }, coaching_memory: null };
+  const sent = { sessions: 0, memory: 0 };
+  const slowHistory = deferred(), slowMemory = deferred();
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/sessions" && req.method === "DELETE") { sent.sessions++; return sent.sessions === 1 ? slowHistory.promise : { status: 200, body: { deleted: 0 } }; }
+    if (req.path === "/learner/memory" && req.method === "DELETE") { sent.memory++; return sent.memory === 1 ? slowMemory.promise : { status: 404, body: { detail: "none" } }; }
+    if (req.path === "/learner/memory") return { status: 200, body: saved };
+  } });
+  try {
+    await settle();
+    await env.nav("settings").click(); await settle();
+    const forgetting = env.$("forget").click();
+    assert.equal(env.$("forget").disabled, true);
+    await env.$("forget").click();                                  // the page ignores it even if it fires
+    assert.equal(sent.sessions, 1);
+    slowHistory.resolve({ status: 200, body: { deleted: 2 } });
+    await forgetting; await settle();
+    assert.equal(env.$("forget").disabled, false);
+    assert.match(env.$("forget-status").textContent, /^Deleted 2/);
+
+    const deleting = env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete").disabled, true);
+    await env.$("mem-delete").click();
+    assert.equal(sent.memory, 1);
+    slowMemory.resolve({ status: 204 });
+    await deleting; await settle();
+    assert.equal(env.$("mem-delete").disabled, false);
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+  } finally { env.cleanup(); }
+});
+
 test("Settings: a delete status ('Deleted.', 'Couldn't delete') goes once a later read finds a practice memory; 'Deleting…' stays until it answers", async () => {
   const saved = { revision: 1, profile: { job_description: "JD", resume_text: "CV" }, coaching_memory: null };
   let mem = { status: 200, body: saved }, del = () => { mem = { status: 204 }; return { status: 204 }; };

@@ -305,6 +305,15 @@ def test_questions_forwards_company_and_request_id(monkeypatch):
     assert seen[0].headers["X-Request-ID"] == response.headers["X-Request-ID"] == "company-request"
 
 
+def test_no_api_reply_is_kept_in_the_browsers_cache():
+    """Audit: replies carrying a résumé or a transcript had no Cache-Control, so the browser's disk cache kept
+    them after "Delete my history" / "Delete practice memory" removed the server copies."""
+    client = page_client()
+    for path in ("/me", "/sessions", "/sessions/none", "/progress", "/learner/memory", "/health"):
+        assert client.get(path).headers.get("Cache-Control") == "no-store", path
+    assert TestClient(main.app).get("/", headers={"Accept": "text/html"}).headers["Cache-Control"] == "no-cache"
+
+
 def test_company_catalog_proxy(monkeypatch):
     async def catalog():
         return {"companies": [{"id": "amazon", "name": "Amazon"}]}

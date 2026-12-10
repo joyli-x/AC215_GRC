@@ -469,6 +469,28 @@ def test_a_reused_session_id_whose_result_cant_be_stored_never_shows_the_earlier
     assert saved["result"]["session_id"] == "X" and saved["session"]["created_at"]
 
 
+def test_a_first_answer_under_a_typed_id_whose_result_cant_be_stored_still_gets_its_row(client, monkeypatch, tmp_path):
+    """Audit: a typed id this answer just claimed has no earlier result to clear, yet a failed save took the
+    clear-the-earlier-result path; when that delete failed too, no row went in, so "Delete my history" could
+    never reach what the save had left in the folder, and the id stayed claimed."""
+    def wrote_then_failed(session_id, result):
+        (tmp_path / session_id / "result.json").write_text(json.dumps(result, indent=1))
+        raise OSError("reply lost")
+
+    def undeletable(session_id, name):
+        raise OSError("read-only")
+    saving, deleting = main.save_result, main.store_delete
+    monkeypatch.setattr(main, "save_result", wrote_then_failed)
+    monkeypatch.setattr(main, "store_delete", undeletable)
+    first = analyze(client, session_id="Fresh1").json()
+    assert first["history"]["saved"] is True and first["history"]["result_stored"] is False
+    assert [r["session_id"] for r in client.get("/sessions").json()["sessions"]] == ["Fresh1"]
+    monkeypatch.setattr(main, "save_result", saving)
+    monkeypatch.setattr(main, "store_delete", deleting)
+    assert client.delete("/sessions").json()["deleted"] == 1
+    assert not (tmp_path / "Fresh1").exists() or not any((tmp_path / "Fresh1").iterdir())
+
+
 def test_an_unreachable_database_is_tried_once_then_fails_fast(monkeypatch):
     """A database that stops answering must not hold every caller for minutes: a short connect timeout,
     and for RETRY_AFTER_S after a failure, callers fail at once."""

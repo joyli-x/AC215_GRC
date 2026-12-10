@@ -19,6 +19,10 @@ from learner_memory import DIMENSIONS, baseline_attempts, context, public_memory
 from learner_store import Conflict, LearnerStore, TooLarge, empty_document, now
 
 COOKIE = browser.COOKIE
+# Reads load the whole document (up to 4 MiB), so like history reads they have a budget of their own: far above
+# what the page asks for, but a script can't loop on them forever.
+MEMORY_READS_PER_BROWSER = 120
+MEMORY_READS_PER_INSTANCE = 3000
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -238,9 +242,14 @@ def record_answer(gateway, prepared, evaluation, answer_text):
 
 
 def install(app, gateway):
+    def reading(request: Request):
+        gateway.rate_limit(request, "memory-read", per_browser=MEMORY_READS_PER_BROWSER,
+                           per_instance=MEMORY_READS_PER_INSTANCE)
+
     @app.get("/learner/memory", tags=["Learner memory"])
     def read_memory(request: Request):
         """This browser's practice memory, or 204 when it has none (never saved, or deleted)."""
+        reading(request)
         try:
             return public_memory(document_for(gateway, identity(request)))
         except HTTPException as exc:
@@ -356,6 +365,7 @@ def install(app, gateway):
 
     @app.get("/practice-rounds/{practice_id}", tags=["Practice rounds"])
     def read_round(practice_id: str, request: Request):
+        reading(request)
         document = document_for(gateway, identity(request))
         practice = get_round(document, practice_id)
         return {"practice_id": practice_id, "questions": practice["questions"], "progress": progress(document, practice),
@@ -380,6 +390,7 @@ def install(app, gateway):
 
     @app.post("/practice-rounds/{practice_id}/followup", tags=["Practice rounds"])
     async def followup(practice_id: str, request: Request):
+        reading(request)
         token = identity(request)
         document = await asyncio.to_thread(document_for, gateway, token)
         practice = get_round(document, practice_id)

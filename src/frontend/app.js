@@ -696,19 +696,20 @@ const MEM_DELETING_TEXT = "Wait a moment: your practice memory is being deleted,
 const ROUND_DELETED_TEXT = "Your practice memory was deleted, and its practice round with it. Start a new round or pick another question.";
 $("mem-delete").addEventListener("click", async () => {
   const s = $("mem-delete-status");
+  if (memDeletes) return;                                 // one at a time: a second one's 404 would hide "Deleted."
   // never under a take: its round question would be gone under it
   if (isRecording() || prep) { s.textContent = "Stop your recording first."; return; }
   if (!window.confirm("Delete your saved résumé, job description, practice rounds and coaching history? Your saved answers stay in your history. This can't be undone.")) return;
   s.textContent = "Deleting…";
   let text = "Deleted.";
-  memDeletes++; memDeletesSent++;
+  memDeletes++; memDeletesSent++; $("mem-delete").disabled = true;
   try { await request("/learner/memory", { method: "DELETE" }); }
   catch (e) {
     // 404: there was none (Delete stays offered when the read failed): the same clean-up, without "Deleted."
     if (e.status !== 404) { s.textContent = "Couldn't delete: " + e.message; return; }
     text = "There was no practice memory to delete.";
   } finally {
-    memDeletes--; memDeleteEnd = memorySeq;
+    memDeletes--; memDeleteEnd = memorySeq; $("mem-delete").disabled = false;
     if ($("go-hint").textContent === MEM_DELETING_TEXT) goHint();
   }
   // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does. One
@@ -2844,11 +2845,14 @@ $("pg-practice").addEventListener("click", () => show("practice"));
 
 /* ================= Settings ================= */
 $("forget").addEventListener("click", async () => {
+  const btn = $("forget");
+  if (btn.disabled) return;                               // one at a time: a second one would say "nothing to delete"
   if (!window.confirm("Delete every saved answer from this browser's history, with its stored results (scores, transcript, feedback)? Practice memory stays. This can't be undone.")) return;
-  const s = $("forget-status"); s.textContent = "Deleting…";
+  const s = $("forget-status"); s.textContent = "Deleting…"; btn.disabled = true;
   try {
     s.textContent = forgetText(await request("/sessions", { method: "DELETE" }));   // says what couldn't be deleted
   } catch (e) { s.textContent = "Couldn't delete: " + e.message; }
+  finally { btn.disabled = false; }
 });
 // POST /consent/withdraw once per body, adding up withdrawn_sessions. The first refusal (a 429 says to wait) stops it
 // and is shown with the server's message, plus what was already withdrawn.

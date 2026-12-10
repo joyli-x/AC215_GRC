@@ -237,6 +237,8 @@ async def request_trace(request: Request, call_next):
         response = await call_next(request)
         status = response.status_code
         response.headers["X-Request-ID"] = rid
+        # Replies carry résumés, transcripts and feedback: none may outlive a delete in the browser's disk cache.
+        response.headers.setdefault("Cache-Control", "no-store")
         return response
     finally:
         # A refused request (4xx) is the caller's problem, not an outage: WARNING keeps ERROR alerts meaningful.
@@ -1449,9 +1451,10 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
         except Exception as exc:          # the row still goes in, so "Delete my history" reaches the folder
             stored = False
             log_stage(sid, "result", time.monotonic(), "error", type(exc).__name__)
-            if not made_folder and not PRACTICE_ID.fullmatch(sid):
+            if not made_folder and not claimed and not PRACTICE_ID.fullmatch(sid):
                 # A typed id answered before: its earlier result.json would show under this answer's row. If it
-                # can't go, the earlier row stays instead, with its own result.
+                # can't go, the earlier row stays instead, with its own result. An id this answer just claimed
+                # has no earlier result, so its row always goes in and "Delete my history" reaches the folder.
                 try:
                     await asyncio.to_thread(store_delete, sid, "result.json")
                 except Exception as gone:

@@ -505,6 +505,23 @@ def test_memory_writes_are_rate_limited(setup, monkeypatch):
     assert client.put("/learner/memory", json={"resume_text": "again", "revision": revision}).status_code == 429
 
 
+def test_memory_reads_have_their_own_budget(setup, monkeypatch):
+    """Audit: GET /learner/memory, GET /practice-rounds/{id} and a stored follow-up each load the whole
+    document (up to 4 MiB) with no limit, while history reads had one: a script could loop on them forever."""
+    client, _ = setup
+    pid = create(client)
+    monkeypatch.setattr(practice, "MEMORY_READS_PER_BROWSER", 3)
+    main._hits.clear()
+    assert client.get("/learner/memory").status_code == 200
+    assert client.get(f"/practice-rounds/{pid}").status_code == 200
+    assert client.post(f"/practice-rounds/{pid}/followup").status_code == 409     # not all answered yet
+    for call in (lambda: client.get("/learner/memory"), lambda: client.get(f"/practice-rounds/{pid}"),
+                 lambda: client.post(f"/practice-rounds/{pid}/followup")):
+        assert call().status_code == 429
+    assert client.get("/sessions").status_code == 200                              # history keeps its own
+    assert client.put("/learner/memory", json={"resume_text": "v2", "revision": None}).status_code in (200, 409)
+
+
 def test_a_memory_store_retry_deadline_still_returns_the_result(setup, monkeypatch):
     """GCS's retry deadline (RetryError) is not a GoogleAPICallError: it must not turn a finished
     analysis into a 500."""
