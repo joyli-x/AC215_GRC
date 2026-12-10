@@ -291,7 +291,7 @@ class FakeBlob:
             raise NotFound("missing")
         self.generation = self.bucket.rows[self.key][0]
 
-    def download_as_bytes(self, if_generation_match=None):
+    def download_as_bytes(self, if_generation_match=None, end=None):
         from google.api_core.exceptions import NotFound, PreconditionFailed
         if self.key not in self.bucket.rows:
             raise NotFound("missing")
@@ -299,8 +299,8 @@ class FakeBlob:
         if if_generation_match is not None and generation != if_generation_match:
             raise PreconditionFailed("changed")
         if self.generation is not None:   # like GCS: a reloaded handle reads the generation it saw
-            return self.bucket.history[(self.key, self.generation)]
-        return raw
+            raw = self.bucket.history[(self.key, self.generation)]
+        return raw if end is None else raw[:end + 1]
 
     def upload_from_string(self, text, content_type, if_generation_match):
         from google.api_core.exceptions import PreconditionFailed
@@ -541,7 +541,7 @@ def test_a_write_landing_between_reload_and_download_is_read_again(tmp_path):
                 raise NotFound("missing")
             self.generation = self.bucket.objects[self.name][0]
 
-        def download_as_bytes(self, if_generation_match=None):
+        def download_as_bytes(self, if_generation_match=None, end=None):
             if self.bucket.interfere:                     # another request's write lands right now
                 self.bucket.interfere -= 1
                 generation, body = self.bucket.objects[self.name]
@@ -640,3 +640,46 @@ def test_gcs_write_that_committed_is_found_under_a_newer_write(tmp_path, monkeyp
     assert document["counter"] == 1 and document["other"] is True
     assert storage.read(token)["counter"] == 1
     assert len(storage.read(token)["recent_writes"]) <= 16
+
+
+def test_a_lost_reply_never_returns_a_delete_as_this_write(tmp_path, monkeypatch):
+    """Audit: ours committed, its reply was lost, and another tab's delete landed before the check read. The
+    tombstone listed our id, so it came back as our saved document (public_memory then raised: a 500)."""
+    from google.api_core.exceptions import PreconditionFailed
+    bucket = FakeBucket()
+    storage = LearnerStore(tmp_path, bucket)
+    token = "e" * 43
+    storage.mutate(token, lambda doc: doc["profile"].update(resume_text="CV"), create=True)
+    real, uploads = FakeBlob.upload_from_string, []
+
+    def upload(self, text, content_type, if_generation_match):
+        uploads.append(1)
+        real(self, text, content_type, if_generation_match)
+        if len(uploads) == 1:
+            storage.delete(token)                                   # the other tab's delete lands first
+            raise PreconditionFailed("committed by the first try")
+    monkeypatch.setattr(FakeBlob, "upload_from_string", upload)
+    document = storage.mutate(token, lambda doc: doc.update(mark=True))
+    assert document.get("mark") is True                              # applied to what is there now, not skipped
+    monkeypatch.setattr(FakeBlob, "upload_from_string", real)
+    storage.delete(token)
+    assert len(storage.read(token)["recent_writes"]) == 1            # a tombstone lists only its own write
+
+
+def test_memory_documents_are_capped_and_an_oversized_one_can_still_be_deleted(setup, monkeypatch):
+    """Audit: every round copied the résumé and JD into the document, and nothing capped it: one browser could grow
+    it until ten concurrent reads ran an instance out of memory."""
+    import learner_store
+    client, _ = setup
+    pid = create(client)
+    read = lambda: practice.store(main).read(client.cookies[practice.COOKIE])
+    assert "profile_snapshot" not in read()["rounds"][pid]
+    monkeypatch.setattr(learner_store, "MAX_WRITE_BYTES", 3000)
+    big = client.put("/learner/memory", json={"resume_text": "x" * 4000, "job_description": "Backend engineer",
+                                               "revision": read()["revision"]})
+    assert big.status_code == 413 and "too large" in big.json()["detail"]
+    monkeypatch.setattr(learner_store, "MAX_READ_BYTES", 100)            # one written before the cap
+    assert client.get("/learner/memory").status_code == 413
+    assert client.delete("/learner/memory").status_code == 200
+    monkeypatch.setattr(learner_store, "MAX_READ_BYTES", 8 * 1024 * 1024)
+    assert read()["deleted"] is True

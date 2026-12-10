@@ -239,12 +239,15 @@ into `ingest_report.json`. Only the features are copied, never video.
 
 ```zsh
 cd "$ROOT/src/training"
-gcloud storage cp -r gs://ac215-grc-ml/training/gaze/inputs/v1 inputs_team_v1 &&
+rm -rf inputs_team_v1 && mkdir inputs_team_v1 &&
+  gcloud storage rsync -r gs://ac215-grc-ml/training/gaze/inputs/v1 inputs_team_v1 &&
   uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 &&
   gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/ &&
   ./run_pipeline.sh v2
 ```
 
+`rsync` into a fresh folder puts `frames/` and `labels/` at its top (`cp -r` into an existing folder
+nests them one level down; ingest refuses such a `--base` rather than silently leave out the team's data).
 The steps are chained with `&&`: if ingest stops partway, nothing is uploaded or trained, and `inputs_v2`
 is left as it was (ingest builds `inputs_v2.partial` and swaps it in only once everything worked).
 
@@ -262,6 +265,23 @@ H=<first 12 characters of the user_hash>
 gcloud storage rm -r "gs://ac215-grc-ml/training/gaze/inputs/*/frames/app_${H}_*"
 gcloud storage rm "gs://ac215-grc-ml/training/gaze/inputs/*/labels/app_${H}_gaze_labels.json"
 ```
+
+Earlier pipeline runs hold the user's per-frame features too: each run's frame table
+(`pipeline_runs/<tag>/table/*.csv`) and each model's list of misclassified frames
+(`pipeline_runs/<tag>/runs/*/errors.csv`). Delete those of every run whose table lists the user:
+
+```zsh
+for info in $(gcloud storage ls "gs://ac215-grc-ml/training/gaze/pipeline_runs/*/table/*.info.json"); do
+  if gcloud storage cat "$info" | grep -q "\"app_${H}\""; then
+    run="${info%/table/*}"
+    gcloud storage rm "$run/table/*.csv" || true
+    gcloud storage rm "$run/runs/*/errors.csv" || true
+  fi
+done
+```
+
+The same misclassified frames were logged to W&B as each run's `top_errors` table: delete those runs in
+the W&B project (or their `top_errors` artifacts) if W&B logging was on.
 
 The ML bucket has soft delete turned off (`infra/gcp_setup.sh`), like the sessions and learners
 buckets, so these files can't be restored afterwards.

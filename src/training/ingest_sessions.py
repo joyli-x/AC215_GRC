@@ -229,6 +229,10 @@ def merge_base(base: Path, out: Path):
     """Add --base's inputs to what --out already holds, never over it: on a re-run --out has the newer label files
     (a user's later sessions), and copied over them those sessions would drop out of training while their
     frames stayed (skipped as already there)."""
+    if not ((base / "frames").is_dir() or (base / "labels").is_dir()):
+        # A download one folder down (inputs_team_v1/v1/...) would otherwise merge nothing, and the new inputs
+        # would silently leave out the team's recordings.
+        raise SystemExit(f"--base {base} has no frames/ or labels/ folder: point it at the input version itself")
     if (base / "frames").exists():
         for clip in (base / "frames").iterdir():
             if clip.is_dir() and not (out / "frames" / clip.name).exists():
@@ -309,6 +313,8 @@ def _build(sessions_root: str, out: Path, base: Path | None) -> dict:
                "sessions_seen": len(report), "accepted": len(accepted),
                "new_people": len({r["person"] for r in accepted}),
                "new_camera_minutes": round(sum(r.get("camera_s", 0) for r in accepted) / 60, 2),
+               "base_clips": sum(1 for p in (base / "frames").iterdir() if p.is_dir())
+               if base and (base / "frames").is_dir() else 0,
                "removed_from_base": len(removed),
                "sessions": removed + report}
     (out / "ingest_report.json").write_text(json.dumps(summary, indent=2) + "\n")

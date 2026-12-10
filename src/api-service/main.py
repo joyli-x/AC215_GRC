@@ -55,6 +55,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from google.api_core.exceptions import NotFound, PreconditionFailed
 
 import identity
+import learner_store
 import practice
 import sessions_db
 from sqlalchemy.exc import IntegrityError
@@ -92,9 +93,12 @@ RATE_WINDOW_S = 600
 RATE_PER_BROWSER = int(os.environ.get("RATE_PER_BROWSER", "60"))
 RATE_PER_INSTANCE = int(os.environ.get("RATE_PER_INSTANCE", "400"))
 # Analyses (and calibrations) running at once: one hold a Cloud Run request slot for minutes. Per browser, and
-# per instance below its 10-slot concurrency, so short calls (GET /me, /health, history) always find a slot.
+# per instance below its 10-slot concurrency, so short calls (GET /me, /health, history) still find a slot. Above
+# Cloud Run's scale-out target (60% of concurrency, 6): at 6 a full instance read as correctly sized, so the next
+# analysis was refused while no second instance ever started.
 RUNNING_PER_BROWSER = int(os.environ.get("RUNNING_PER_BROWSER", "2"))
-RUNNING_PER_INSTANCE = int(os.environ.get("RUNNING_PER_INSTANCE", "6"))
+RUNNING_PER_INSTANCE = int(os.environ.get("RUNNING_PER_INSTANCE", "8"))
+BUSY_RETRY_AFTER_S = 10                # the instance-busy 429's Retry-After: the page tries again (a new instance)
 # How long an analysis waits for audio or visual when all their instances are busy (Cloud Run's 429): within
 # the request's time, before the half is reported unavailable.
 BUSY_WAIT_S = float(os.environ.get("BUSY_WAIT_S", "600"))
@@ -112,6 +116,13 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="api-service", description=__doc__, lifespan=lifespan)
+MEMORY_TOO_LARGE = ("Your practice memory has grown too large to load or save. Delete it in Settings "
+                    "(Delete practice memory) to start fresh.")
+
+
+@app.exception_handler(learner_store.TooLarge)
+async def memory_too_large(_request: Request, _exc: Exception):
+    return JSONResponse({"detail": MEMORY_TOO_LARGE}, status_code=413)
 REQUEST_ID = contextvars.ContextVar("request_id", default="")
 
 
@@ -220,7 +231,8 @@ def _room(key: str):
         raise HTTPException(429, f"This browser already has {RUNNING_PER_BROWSER} answers being analyzed. "
                                  "Wait for one to finish, then try again.")
     if _running.get("*", 0) >= RUNNING_PER_INSTANCE:
-        raise HTTPException(429, "The server is busy analyzing other answers. Try again in a few minutes.")
+        raise HTTPException(429, "The server is busy analyzing other answers. Try again in a few minutes.",
+                            headers={"Retry-After": str(BUSY_RETRY_AFTER_S)})
 
 
 def check_room(request: Request):
@@ -1298,6 +1310,8 @@ async def _analyze(
             result["evaluation"] = result["practice"]["evaluation"]
         except HTTPException as exc:
             result["practice"] = {"practice_id": practice_id, "memory_updated": False, "error": exc.detail}
+        except learner_store.TooLarge:
+            result["practice"] = {"practice_id": practice_id, "memory_updated": False, "error": MEMORY_TOO_LARGE}
         except Exception as exc:          # storage, retry deadline or credential errors alike
             log_stage(session_id, "memory", total, "error", type(exc).__name__)
             result["practice"] = {"practice_id": practice_id, "memory_updated": False,

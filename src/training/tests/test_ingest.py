@@ -206,3 +206,17 @@ def test_rerunning_with_a_base_keeps_the_newer_labels(tmp_path):
     ing.ingest(str(root), v3, base=v2)                                    # the same command again
     assert labels() == first
     assert sorted(p.name for p in (v3 / "frames").iterdir()) == [f"{user}_good1", f"{user}_good2"]
+
+
+def test_a_base_downloaded_one_folder_down_is_refused(sessions, tmp_path):
+    """Audit: `gcloud storage cp -r .../inputs/v1 inputs_team_v1` into an existing folder nests it (inputs_team_v1/v1):
+    the base then merged nothing, and the new inputs left out the team's recordings without a word."""
+    v1 = tmp_path / "v1"
+    ing.ingest(str(sessions), v1)
+    nested = tmp_path / "inputs_team_v1"
+    shutil.copytree(v1, nested / "v1")
+    with pytest.raises(SystemExit, match="no frames/ or labels/"):
+        ing.ingest(str(sessions), tmp_path / "v2", base=nested)
+    assert not (tmp_path / "v2").exists()
+    s = ing.ingest(str(sessions), tmp_path / "v2", base=v1)
+    assert s["base_clips"] == len(list((v1 / "frames").iterdir()))

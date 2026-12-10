@@ -407,12 +407,15 @@ visual and training, with instructions for each, is in `docs/gaze_training_data.
 To turn consented sessions into a new pipeline input version, keeping the team's own data:
 
 ```zsh
-gcloud storage cp -r gs://$BUCKET/training/gaze/inputs/v1 inputs_team_v1 &&
+rm -rf inputs_team_v1 && mkdir inputs_team_v1 &&
+  gcloud storage rsync -r gs://$BUCKET/training/gaze/inputs/v1 inputs_team_v1 &&
   uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 &&
   gcloud storage cp -r inputs_v2/* gs://$BUCKET/training/gaze/inputs/v2/ &&
   ./run_pipeline.sh v2
 ```
 
+`rsync` into a fresh folder puts `frames/` and `labels/` at its top (`cp -r` into an existing folder
+nests them one level down; ingest refuses such a `--base` rather than silently leave out the team's data).
 The steps are chained with `&&`: if ingest stops partway, nothing is uploaded or trained, and `inputs_v2`
 is left as it was (ingest builds `inputs_v2.partial` and swaps it in only once everything worked).
 
@@ -422,7 +425,8 @@ App clips copied from `--base` are checked again: if the user has since withdraw
 `consent.json` is gone), they are left out of `--out` and listed as `removed`. `--base` is added to what
 `--out` already holds, never copied over it: running the same command again keeps the newer label files
 (a user's later sessions), adding only the clips and frames `--out` doesn't have. Older input versions
-already in the bucket still need the manual `gcloud storage rm` in `docs/gaze_training_data.md`.
+already in the bucket, and earlier pipeline runs' frame tables and `errors.csv` files (and W&B's
+`top_errors` tables), still need the manual steps in `docs/gaze_training_data.md` ("Withdrawal and deletion").
 
 ## Reference
 

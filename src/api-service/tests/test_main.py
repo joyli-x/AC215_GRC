@@ -1737,3 +1737,15 @@ def test_a_no_during_the_already_measured_check_gets_no_kept_reply(gaze, tmp_pat
     r = calibration("cal-w2").json()
     assert said_no == [200] and r["keep_features"] is False and not r.get("already_measured")
     assert sorted(p.name for p in folder.iterdir()) == ["consent.json", "owner.json"]
+
+
+def test_a_full_instance_starts_another_before_it_refuses_and_says_when_to_retry(gaze):
+    """Audit: a cap of 6 equals Cloud Run's scale-out target (60% of concurrency 10): a full instance read as
+    correctly sized, so the 7th analysis was refused while no second instance started."""
+    assert main.RUNNING_PER_INSTANCE > 0.6 * 10 and main.RUNNING_PER_INSTANCE < 10
+    main._running.update({"*": main.RUNNING_PER_INSTANCE})
+    r = consent("full3")
+    assert r.status_code == 429 and r.headers["Retry-After"] == str(main.BUSY_RETRY_AFTER_S)
+    main._running.clear()
+    main._running.update({main.user_hash(browser().cookies[identity.COOKIE]): main.RUNNING_PER_BROWSER})
+    assert "Retry-After" not in consent("full4").headers                    # this browser's own cap: no retry

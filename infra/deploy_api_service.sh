@@ -36,8 +36,9 @@ ENV_VARS="SESSIONS_BUCKET=$SESSIONS_BUCKET,LEARNERS_BUCKET=$LEARNERS_BUCKET,MOCK
 [ -n "$VISUAL_URL" ] && ENV_VARS="$ENV_VARS,VISUAL_URL=$VISUAL_URL"
 [ -n "$RAG_URL" ] && ENV_VARS="$ENV_VARS,RAG_URL=$RAG_URL"
 echo "== deploy $SERVICE (mock=${MOCK:-0}; audio=${AUDIO_URL:-keep} visual=${VISUAL_URL:-keep} rag=${RAG_URL:-keep})"
-# --concurrency 10: main.py runs at most RUNNING_PER_INSTANCE (6) analyses per instance, so short calls
-# (GET /me, /health, history) always find a slot. Raise both together.
+# --concurrency 10: main.py runs at most RUNNING_PER_INSTANCE (8) analyses per instance, so short calls
+# (GET /me, /health, history) still find a slot, and 8 is above Cloud Run's scale-out target (60% of 10): a
+# second instance starts before the cap refuses anyone. Change both together.
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
   --service-account "api-service@$PROJECT.iam.gserviceaccount.com" \
   --allow-unauthenticated \

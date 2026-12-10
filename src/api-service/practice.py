@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import identity as browser
 from learner_memory import DIMENSIONS, baseline_attempts, context, public_memory, valid_scores, weakest
-from learner_store import Conflict, LearnerStore, empty_document, now
+from learner_store import Conflict, LearnerStore, TooLarge, empty_document, now
 
 COOKIE = browser.COOKIE
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -276,7 +276,10 @@ def install(app, gateway):
         """Delete résumé, job description, rounds and coaching history. The browser keeps its
         identity, so its saved answers (Progress) stay until "Delete my history"."""
         token = identity(request)
-        document_for(gateway, token)
+        try:
+            document_for(gateway, token)
+        except TooLarge:                  # there, but too large to load: deleting it is the way out
+            pass
         try:
             store(gateway).delete(token)
         except Conflict as exc:
@@ -327,7 +330,7 @@ def install(app, gateway):
         practice_id = "r" + uuid.uuid4().hex
         practice = {"practice_id": practice_id, "created_at": now(), "questions": questions,
                     "question_ids": [q["question_id"] for q in questions], "candidate_profile": selection.get("candidate_profile", {}),
-                    "profile_snapshot": profile, "bank_version": selection.get("bank_version"), "followup": None}
+                    "bank_version": selection.get("bank_version"), "followup": None}
 
         def save(current):
             if document is None and current["revision"] != (revive_from or 0):
