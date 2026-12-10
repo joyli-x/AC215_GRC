@@ -428,6 +428,9 @@ App clips copied from `--base` are checked again: if the user has since withdraw
 already in the bucket, their uploaded `ingest_report.json` rows (`ingest_sessions.scrub_report`), and earlier
 pipeline runs' frame tables and `errors.csv` files (and W&B's `top_errors` tables), still need the manual steps in `docs/gaze_training_data.md` ("Withdrawal and deletion").
 
+The `inputs_*` folders stay out of the training image (`.dockerignore`: inputs, `.partial` builds, `report.json`,
+every CSV and parquet), so `./run_pipeline.sh` right after an ingest in this folder pushes no user data.
+
 ## Reference
 
 ### Labels

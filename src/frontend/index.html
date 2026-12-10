@@ -209,10 +209,11 @@
     <div id="answer-kit" class="stack">
     <div id="err" class="error stack" role="alert" style="gap:10px" hidden>
       <span id="err-text"></span>
-      <!-- on Record, also through a retry, drill or follow-up started meanwhile: app.js sets the take aside (keepRecordTake) -->
+      <!-- on Record, also through a retry, drill or follow-up started meanwhile: app.js sets the take aside (keepRecordTake).
+           On the Follow-up page app.js says how long that page keeps its take (show). -->
       <div class="row" id="err-actions" hidden>
         <button type="button" class="btn" id="err-retry">Try the upload again</button>
-        <span class="small">Your recording is kept until you record or choose another.</span>
+        <span class="small" id="err-kept">Your recording is kept until you record or choose another.</span>
       </div>
     </div>
 

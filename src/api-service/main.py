@@ -970,12 +970,12 @@ async def cached_history_status(wait: float = DB_WAIT_S) -> str:
 
 
 @app.get("/live")
-def live():
+async def live():                         # on the event loop: never waits for a worker thread
     return {"ok": True}
 
 
 @app.get("/ready")
-def ready():
+async def ready():
     if os.environ.get("RUNTIME_ENV") == "kubernetes":
         # LEARNERS_BUCKET too: without it practice memory (résumés, JDs) would go to the sessions bucket,
         # which audio and visual can read
@@ -983,8 +983,10 @@ def ready():
                 or GAZE_USER_HASH_SALT == "dev-salt-not-for-production"):
             raise HTTPException(503, "Kubernetes requires Postgres, shared GCS storage (sessions and learners) and a shared non-default salt")
     # The database's state is reported, never a reason to leave the Service: answers are still analyzed while it
-    # is down (their history says history_unavailable), as on Cloud Run. Failing here would take every pod out.
-    return {"ready": True, "history": history_status(), "pod": os.environ.get("HOSTNAME", "local")}
+    # is down (their history says history_unavailable), as on Cloud Run. Failing here would take every pod out,
+    # and so would a probe that outlasts its 5 s timeout: the check /health uses answers within HEALTH_WAIT_S,
+    # one at a time on the database's own threads, cached HISTORY_CHECK_S.
+    return {"ready": True, "history": await cached_history_status(HEALTH_WAIT_S), "pod": os.environ.get("HOSTNAME", "local")}
 
 
 def history_status() -> str:
@@ -1578,12 +1580,13 @@ async def session_consent(session_id: str, request: Request):
     identity.require(request, "a consent choice")
     check_not_practice(session_id)
     user = current_user(request)
-    rate_limit(request, "consent", per_browser=30, per_instance=300)
     # The page sends this right before the one-minute task: a calibration `running` would refuse is refused
     # now, not after the task (best effort: places can fill during the minute). Never a "no": declining must
-    # not wait for free places.
+    # not wait for free places. Before the rate limit, as for uploads: the page retries a busy refusal by
+    # itself, and those retries must not use up the browser's consent budget (a later "no" included).
     if agree:
         check_room(request)
+    rate_limit(request, "consent", per_browser=30, per_instance=300)
     await asyncio.to_thread(claim_session, session_id, user)     # 409 if another browser owns it
     record = {
         "schema_version": CONSENT_SCHEMA,

@@ -296,6 +296,16 @@ done
 rm -f report.json
 ```
 
+Training images (`grc-training` in Artifact Registry) hold no inputs: `src/training/.dockerignore` leaves out
+`inputs_*/`, `*.partial/`, `report.json` and every CSV and parquet file at any depth. An image built from
+`src/training` before that rule while an `inputs_*` folder sat there (after an ingest, as in the steps above)
+may hold app users' features and labels. If that happened, delete those image versions:
+
+```zsh
+gcloud artifacts docker images list us-central1-docker.pkg.dev/ac215-peter/grc/grc-training --include-tags
+gcloud artifacts docker images delete us-central1-docker.pkg.dev/ac215-peter/grc/grc-training@<digest> --delete-tags
+```
+
 The ML bucket has soft delete turned off (`infra/gcp_setup.sh`), like the sessions and learners
 buckets, so these files can't be restored afterwards.
 

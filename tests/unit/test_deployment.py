@@ -133,3 +133,11 @@ def test_smoke_fails_when_the_api_sets_no_identity_cookie(monkeypatch):
     monkeypatch.setattr(smoke.urllib.request, "urlopen", lambda req, timeout: Reply({}))
     with pytest.raises(RuntimeError, match="no identity cookie"):
         smoke.identify("https://example.org")
+
+
+def test_no_script_puts_the_smoke_cookie_in_the_evidence():
+    """smoke.py's --state holds its test identity's cookie; evidence folders are uploaded or put in reports."""
+    import re
+    for script in (ROOT / "infra/k8s").glob("*.sh"):
+        for state in re.findall(r'--state\s+"?([^"\s]+)', script.read_text()):
+            assert "EVIDENCE_DIR" not in state, (script.name, state)

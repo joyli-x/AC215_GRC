@@ -4,10 +4,17 @@ __pycache__/
 outputs/
 wandb/
 tests/
-*.csv
+# Training inputs never go into the image (it is pushed to Artifact Registry, where a withdrawal can't reach):
+# app users' features and labels from ingest_sessions.py (inputs_*/, inputs_*.partial/, the scrub loop's
+# report.json), and any frame table or CSV, at any depth.
+inputs_*/
+*.partial/
+report.json
+**/ingest_report.json
+**/*.csv
 !configs/*.csv
+**/*.parquet
 .env
 .env.*
-*.parquet
 job.generated.yaml
 .git/

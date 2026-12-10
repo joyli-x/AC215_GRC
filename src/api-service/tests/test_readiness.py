@@ -1,4 +1,7 @@
 """Kubernetes must never silently serve history from pod-local SQLite."""
+import threading
+import time
+
 from fastapi.testclient import TestClient
 import pytest
 
@@ -39,5 +42,21 @@ def test_database_outage_and_pod_identity(monkeypatch):
     client = TestClient(main.app)
     assert client.get("/ready").json()["history"] == "down" and client.get("/ready").status_code == 200
     monkeypatch.setattr(main, "history_status", lambda: "postgres")
+    main._history_check.update(at=None, state=None, task=None, started=None)   # past the cached check
     monkeypatch.setenv("HOSTNAME", "api-pod-two")
     assert client.get("/ready").json() == {"ready": True, "history": "postgres", "pod": "api-pod-two"}
+
+
+def test_ready_answers_within_the_probe_timeout_while_the_database_hangs(monkeypatch):
+    """A database that accepts connections but never answers (a dead node's pod IP still in DNS): the probe
+    (timeoutSeconds 5) must still get its answer in time, or every pod leaves the Service."""
+    gate = threading.Event()
+    monkeypatch.delenv("RUNTIME_ENV", raising=False)
+    monkeypatch.setattr(main, "history_status", lambda: gate.wait(30) and "postgres")
+    try:
+        started = time.monotonic()
+        r = TestClient(main.app).get("/ready")
+        assert r.status_code == 200 and r.json()["history"] in ("checking", "down")
+        assert time.monotonic() - started < 4.5
+    finally:
+        gate.set()

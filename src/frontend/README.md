@@ -169,7 +169,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   the file that was analyzed. "Hide video" covers the live
   preview while the camera keeps recording (remembered in localStorage `grc_hide_video`). If the upload fails, the
   recording is kept and a "Try the upload again" button appears, also through a drill, retry or follow-up started
-  meanwhile (see Follow-up). Recording needs https or localhost; on plain
+  meanwhile (see Follow-up); the line next to it says it is kept until you record or choose another (on the Follow-up
+  page: how long that page keeps it). Recording needs https or localhost; on plain
   http the page says so.
   **Think time**: "Start recording" first shows the question with time to think ("I'm ready" skips it, Cancel or
   Esc goes back), then a 3-2-1, then the recorder starts (`prepPhase` in `logic.js`). The "Think time" choice
@@ -214,8 +215,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
   started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on
   (a consent then refused as the server busy is still sent again by itself).
-  During the task the overlay has the keyboard focus (on Cancel), and Calibrate / Re-calibrate do nothing: a popup
-  would cover the targets, so only Cancel stops the task. Reopened during the upload, the popup and Settings keep
+  During the task the overlay has the keyboard focus (on Cancel), the page behind it (header and main) is `inert`
+  (also out of fullscreen), and Calibrate, Re-calibrate and Ask Pavlos do nothing: a popup or dialog would cover the
+  targets, so only Cancel stops the task. Reopened during the upload, the popup and Settings keep
   "Uploading calibration…" until the outcome arrives; only a reopen after the run clears the old outcome.
   If the camera stops during the task (unplugged, or its permission taken back), nothing is uploaded and the popup
   says to start again: only a task that ran every step is sent, with `completed: true`.
@@ -267,7 +269,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   and its error with "Try the upload again", so Home's Continue shows it again (`keepRecordTake`, `restoreRecordTake`). Recording or
   choosing another on the Record page replaces it as usual. Settings and Progress keep the retry:
   their Back returns to the Follow-up page with its take, question and goal, also when one of them was already behind
-  it (Progress → Open → an exercise → Progress).
+  it (Progress → Open → an exercise → Progress). After a failed upload there, the line next to "Try the upload again"
+  says just that: "Your recording is kept while you stay on this exercise (Back from Settings or Progress returns
+  here); Home, Drills or this page's Back discards it." (the Record page keeps "…until you record or choose another").
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking
@@ -379,7 +383,7 @@ their email app; no answer data is attached automatically and there is no bookin
 The independent classic script `pavlos.js` lets this dialog work in a direct `file://` preview too. Before it
 opens, it sends a cancelable `pavlos:open` event to `document`: `app.js` ends think time (as Calibrate does) and,
 while recording, cancels the event (no dialog) and says "Stop your recording first, then ask Pavlos.", since the
-modal would hide Stop.
+modal would hide Stop. During the calibration task it cancels it too, without a hint (the task overlay hides the page).
 The interview app itself uses ES modules and `/api`, so run it over HTTP as described below.
 
 ## Run it

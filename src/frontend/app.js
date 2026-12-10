@@ -166,10 +166,18 @@ async function request(path, { busy = null, ...opts } = {}) {
 }
 
 /* ---------- views ---------- */
+// Next to "Try the upload again": how long the take is kept where the answer kit is. A Follow-up page's take goes when
+// the page is left by Home, Drills or its own Back (leaveRetry); only Settings' and Progress' Back come back to it.
+const KEPT_ON_RECORD_TEXT = "Your recording is kept until you record or choose another.";
+const KEPT_ON_EXERCISE_TEXT = "Your recording is kept while you stay on this exercise (Back from Settings or Progress returns here); " +
+  "Home, Drills or this page's Back discards it.";
 // `back`: Results' Back, to a fixed page (resultsFrom) that may no longer be on the trail.
 function show(name, back = false) {
   if (["practice", "record", "drills"].includes(name)) leaveRetry();   // a retry lives on its own page
-  if (name === "record" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
+  if (name === "record" || name === "retry") {
+    $(name + "-kit-slot").append($("answer-kit"));
+    $("err-kept").textContent = name === "retry" ? KEPT_ON_EXERCISE_TEXT : KEPT_ON_RECORD_TEXT;
+  }
   if (name === "practice") { showContinue(); if (current !== "practice") rereadRound(); }   // back on Home
   // A page already on the trail cuts it back to there (Back retraces the way and never bounces between two pages);
   // any other puts the page being left on it, except on a Back. An open Follow-up or drill page (retry set) that the
@@ -1649,6 +1657,12 @@ function calShow(step) {
   dot.hidden = !/_/.test(step.target) || step.target === "screen_script";
 }
 function calBlank() { $("cal-arrow").hidden = true; $("cal-script").hidden = true; $("cal-dot").hidden = true; $("cal-text").textContent = ""; }
+// The task overlay, shown or hidden. While shown, the page behind it is inert: no key reaches a control there (the
+// menu, Ask Pavlos), also out of fullscreen (Esc, or a fullscreen the browser refused).
+function calOverlay(on) {
+  $("cal").hidden = !on;
+  for (const sel of ["header", "main"]) document.querySelector(sel).inert = on;
+}
 
 // Withdrawal codes this browser was given (logic.js), oldest first, in localStorage grc_withdraw_codes. Pages from
 // before the cookie kept one code in grc_withdraw_code, overwritten by each new consent: it is read into the list
@@ -1726,7 +1740,7 @@ async function calibrate() {
   // The camera can stop mid-task (unplugged, or its permission taken back): the browser then stops the recorder too.
   camStream.getTracks().forEach((tr) => tr.addEventListener("ended", endEarly));
   $("cal-dialog").close();                          // a modal dialog would sit above the task overlay
-  const overlay = $("cal"); overlay.hidden = false; calBlank();
+  const overlay = $("cal"); calOverlay(true); calBlank();
   $("cal-cancel").focus();                          // keys go to the overlay, not to the Calibrate button behind it
   try { await overlay.requestFullscreen(); } catch { /* fullscreen is optional */ }
 
@@ -1752,7 +1766,7 @@ async function calibrate() {
   endEarly();                                       // stopped on its own: the task's steps end too
   camStream.getTracks().forEach((tr) => tr.stop());
   if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch { /* ignore */ } }
-  overlay.hidden = true;
+  calOverlay(false);
   openCalibration();                                // back to the popup for the result and the code
   if (c.cancelled) { setCalStatus(CAL_CANCELLED_TEXT); return; }
   // cut short: a task with missing or unfinished steps isn't sent (the server would refuse it, or keep it as complete)
@@ -1822,8 +1836,10 @@ $("cal-open").addEventListener("click", () => {
   reopenCalibration();
 });
 // "Ask Pavlos" (pavlos.js) asks first: its modal dialog ends think time the same way, and waits while recording,
-// which would go on behind it with Stop out of reach.
+// which would go on behind it with Stop out of reach. During the calibration task it does nothing, as Calibrate: the
+// dialog would cover the task's targets while it records (no hint either: the overlay hides it).
 document.addEventListener("pavlos:open", (e) => {
+  if (cal && !cal.over) { e.preventDefault(); return; }
   if (isRecording()) { e.preventDefault(); $("go-hint").textContent = "Stop your recording first, then ask Pavlos."; return; }
   cancelPrep();
 });

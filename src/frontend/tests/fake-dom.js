@@ -123,10 +123,11 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   const ctx2d = { drawImage() {}, getImageData: (_x, _y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(128) }) };
   const createElement = (tag) => { const e = new FakeEl(tag); if (face && tag === "canvas") e.getContext = () => ctx2d; return e; };
 
+  const found = {};                                    // document.querySelector's: the same element each time, as in a browser
   set("document", {
     hidden: false, fullscreenElement: null, documentElement: { dataset: {} }, body: new FakeEl("body"),
     getElementById: byId,
-    querySelector: (sel) => (sel.startsWith("meta") ? null : new FakeEl()),
+    querySelector: (sel) => (sel.startsWith("meta") ? null : (found[sel] ||= new FakeEl())),
     querySelectorAll: (sel) => (sel === "nav button" ? nav : sel === "main > section" ? VIEWS.map((v) => byId("view-" + v))
       : sel === "[data-pavlos]" ? pavlos : []),
     createElement, createElementNS: (_ns, tag) => new FakeEl(tag),

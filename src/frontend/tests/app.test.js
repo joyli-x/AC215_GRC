@@ -1870,8 +1870,44 @@ test("calibration: Calibrate or Re-calibrate during the task opens no popup over
       }
       assert.equal(env.$("cal-dialog").open, true, end);           // the popup comes back only after the task
       assert.equal(env.$("cal").hidden, true, end);
+      assert.equal(document.querySelector("main").inert, false, end);   // the page behind it works again
     } finally { env.cleanup(); }
   }
+});
+
+test("calibration: Ask Pavlos during the task opens no dialog over it and the task goes on; the page behind the overlay is inert until it ends", async () => {
+  let task = null;
+  const env = await loadApp({ ...CAMERA, route: (req) => {
+    if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+    if (/\/calibration$/.test(req.path)) { task = JSON.parse(req.body.get("gaze_task")); return { status: 200, body: { keep_features: false, status: "complete" } }; }
+  } });
+  const inert = () => ["header", "main"].map((sel) => !!document.querySelector(sel).inert);
+  try {
+    await settle();
+    await env.$("cal-open").click();
+    const run = env.$("cal-start").click();
+    await settle(20);
+    await calSteps(env, 2);
+    assert.deepEqual(inert(), [true, true]);                       // no key reaches the menu or Ask Pavlos behind it
+    const hint = env.$("go-hint").textContent;
+    await env.pavlos.click();                                       // Space or Enter on the header's button behind the overlay
+    assert.equal(env.$("pavlos-dialog").open, false);
+    assert.equal(env.$("go-hint").textContent, hint);               // no hint: the overlay hides it
+    assert.equal(env.$("cal").hidden, false);
+    assert.equal(env.recorders.length, 1);
+    assert.equal(env.recorders[0].state, "recording");
+    for (let i = 2; i < CAL_STEP_MS.length; i++) {
+      env.fire(CAL_STEP_MS[i]); await settle();
+      if (i < CAL_STEP_MS.length - 1) { env.fire(800); await settle(); }
+    }
+    await run;
+    assert.equal(task.completed, true);
+    assert.equal(task.steps.length, CAL_STEP_MS.length);
+    assert.deepEqual(inert(), [false, false]);
+    await closePopup(env);
+    await env.pavlos.click();                                       // after the task it opens
+    assert.equal(env.$("pavlos-dialog").open, true);
+  } finally { env.cleanup(); }
 });
 
 test("calibration: reopened during the upload, the popup and Settings keep 'Uploading calibration…', then show the outcome", async () => {
@@ -3715,6 +3751,38 @@ test("a take whose upload failed on Record is set aside for a drill: back on Rec
       assert.equal(onScreen(env), "results", via);
     } finally { env.cleanup(); }
   }
+});
+
+test("a failed upload says how long the take is kept: on Record until another take; on the Follow-up page only there and back from Settings or Progress", async () => {
+  const ON_RECORD = "Your recording is kept until you record or choose another.";
+  const ON_EXERCISE = "Your recording is kept while you stay on this exercise (Back from Settings or Progress returns here); " +
+    "Home, Drills or this page's Back discards it.";
+  let n = 0;
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === 2 ? { status: 200, body: RESULT } : SERVICE_DOWN; } });
+  try {
+    await settle();
+    await analyzeVideo(env);                                        // fails on Record
+    assert.equal(onScreen(env), "record");
+    assert.equal(env.$("err-actions").hidden, false);
+    assert.equal(env.$("err-kept").textContent, ON_RECORD);
+    await env.$("err-retry").click(); await settle(20);            // its result
+    await env.$("re-retry").click();
+    await env.chooseFile("retry-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);                   // fails on the Follow-up page
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("err-actions").hidden, false);
+    assert.equal(env.$("err-kept").textContent, ON_EXERCISE);
+    // what it says holds: Settings' Back returns with the take, Home drops it
+    await env.nav("settings").click();
+    assert.equal(await pressBack(env), "retry");
+    assert.match(env.$("file-hint").textContent, /^retry-take\.webm/);
+    assert.equal(env.$("err-kept").textContent, ON_EXERCISE);
+    await env.nav("practice").click();
+    await env.$("q-skip").click();
+    assert.equal(onScreen(env), "record");
+    assert.match(env.$("file-hint").textContent, /^No answer yet/);
+    assert.equal(env.$("err-kept").textContent, ON_RECORD);
+  } finally { env.cleanup(); }
 });
 
 test("'Retry this question' with a newer take waiting on Record: the retry starts with no take, its analysis never sends that take, and the take is back after", async () => {

@@ -1514,6 +1514,16 @@ def test_a_calibration_that_would_be_refused_is_refused_before_the_task(gaze):
     assert r.status_code == 429 and "busy" in r.json()["detail"]
 
 
+def test_busy_refused_consents_cost_no_consent_budget(gaze):
+    """Audit: the page retries a busy refusal by itself; each retry used a consent token, until the browser was
+    locked out of consent, a "no" included, for the rest of the window."""
+    main._running.update({"*": main.RUNNING_PER_INSTANCE})
+    for _ in range(31):
+        r = consent("full2")
+        assert r.status_code == 429 and "busy" in r.json()["detail"]
+    assert consent("full2", agree=False).status_code == 200
+
+
 def test_a_clip_whose_store_fails_part_way_leaves_nothing(tmp_path, monkeypatch):
     import io
     monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
