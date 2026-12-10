@@ -2910,3 +2910,123 @@ test("a round follow-up take is dropped with the round, never sent as the answer
     assert.equal(env.$("go").disabled, true);
   } finally { env.cleanup(); }
 });
+
+/* ---------- round-21 audit: Back to an open Follow-up page however the way went, a dropped follow-up take ---------- */
+// A past answer that Progress lists and opens, with a weak area, so Results offers an exercise.
+const PAST = { ...RESULT, evaluation: { evaluation: { scores: { relevance: 4, structure: 4, specificity: 2 } } } };
+const pastRoute = (req) => {
+  if (req.path === "/progress") return { status: 200, body: { metrics: {} } };
+  if (req.path === "/sessions") return { status: 200, body: { sessions: [{ session_id: "s1", created_at: "2026-12-01T10:00:00Z", question_text: "Tell me about a project." }] } };
+  if (req.path === "/sessions/s1") return { status: 200, body: { session: { created_at: "2026-12-01T10:00:00Z" }, result: PAST } };
+  if (req.path === "/analyze") return { status: 200, body: { ...RESULT, session_id: "s2" } };
+};
+
+test("Back on Progress or Settings returns to a Follow-up page opened after that page (Progress → Open → exercise), with its take", async () => {
+  for (const via of ["progress", "settings"]) {
+    const env = await loadApp({ route: pastRoute });
+    try {
+      await settle();
+      if (via === "settings") await env.nav("settings").click();       // Settings, then Progress, both behind the page
+      await env.nav("progress").click(); await settle();
+      await env.$("hist-rows").children[0].children.at(-1).children[0].click(); await settle();
+      assert.equal(onScreen(env), "results", via);
+      await env.$("re-exercises").children[0].children.find((c) => c.tagName === "BUTTON").click();
+      assert.equal(onScreen(env), "retry", via);
+      const goal = env.$("retry-goal").textContent;
+      await env.chooseFile("retry-take.webm"); await settle();
+      await env.nav(via).click(); await settle();                       // a page already on the trail
+      assert.equal(await pressBack(env), "retry", via);
+      assert.equal(env.$("retry-goal").textContent, goal, via);
+      assert.match(env.$("file-hint").textContent, /^retry-take\.webm/, via);
+      // the same again from the Follow-up page, through both pages: Back retraces them, then the page
+      await env.nav("settings").click(); await env.nav("progress").click(); await env.nav("settings").click(); await settle();
+      assert.equal(await pressBack(env), "retry", via);
+      await env.$("go").click(); await settle(20);
+      const sent = env.calls.find((c) => c.path === "/analyze").body;
+      assert.equal(sent.get("video").name, "retry-take.webm", via);
+      assert.equal(sent.get("parent_session_id"), "s1", via);             // sent as the retry of the past answer
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Back on Settings returns to a drill page opened from Drills that Settings opened, also through Progress, with its take", async () => {
+  for (const via of [["settings"], ["progress", "settings"]]) {
+    const how = via.join(" → ");
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/analyze") return { status: 200, body: { ...RESULT, question: { question_id: "", question_text: "A drill prompt" } } };
+    } });
+    try {
+      await settle();
+      await env.nav("settings").click(); await env.nav("drills").click();
+      await env.$("dr-start").click();
+      const prompt = env.$("retry-q").textContent;
+      await env.chooseFile("drill-take.webm"); await settle();
+      for (const v of via) await env.nav(v).click();
+      await settle();
+      assert.equal(await pressBack(env), "retry", how);
+      assert.equal(env.$("retry-q").textContent, prompt, how);
+      assert.equal(env.$("retry-back").textContent, "← Back to drills", how);
+      assert.match(env.$("file-hint").textContent, /^drill-take\.webm/, how);
+      await env.$("go").click(); await settle(20);
+      assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "drill-take.webm", how);
+      assert.equal(env.$("results-back").textContent, "← Back to drills", how);   // filed as the drill's answer
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Back never loops with a Follow-up page kept on the trail: once that page is left by its own Back, Settings and Drills go back to Home", async () => {
+  const env = await loadApp({});
+  try {
+    await settle();
+    await env.nav("settings").click(); await env.nav("drills").click();
+    await env.$("dr-start").click();
+    await env.chooseFile("drill-take.webm"); await settle();
+    await env.nav("progress").click(); await env.nav("settings").click(); await settle();
+    assert.equal(await pressBack(env), "retry");
+    await env.$("retry-back").click(); await settle();                   // the drill page and its take are gone
+    assert.equal(onScreen(env), "drills");
+    await env.nav("settings").click(); await settle();
+    assert.deepEqual([await pressBack(env), await pressBack(env)], ["drills", "practice"]);
+    assert.doesNotMatch(env.$("file-hint").textContent, /drill-take/);
+  } finally { env.cleanup(); }
+});
+
+test("a round follow-up answer refused because the round is gone: Home says its recording was discarded, never that it was kept", async () => {
+  let gone = false;
+  const MEMORY_GONE = { status: 404, body: { detail: "Learner memory does not exist" } };
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return gone ? MEMORY_GONE : ROUND_P1_FOLLOWUP;
+    if (req.path === "/analyze") { gone = true; return MEMORY_GONE; }        // the memory was deleted in another tab
+  } });
+  try {
+    await settle();
+    await answerFollowup(env);
+    await env.chooseFile("followup-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(onScreen(env), "practice");
+    assert.equal(env.$("round-gone").hidden, false);
+    assert.match(env.$("round-gone").textContent, /no longer available, so that follow-up answer wasn't analyzed and its recording was discarded/);
+    assert.doesNotMatch(env.$("round-gone").textContent, /kept/);
+    assert.doesNotMatch(env.$("file-hint").textContent, /followup-take/);  // it really is gone
+  } finally { env.cleanup(); }
+});
+
+test("a round answer from the Record page refused because the round is gone keeps its recording, and Home says so", async () => {
+  let gone = false;
+  const MEMORY_GONE = { status: 404, body: { detail: "Learner memory does not exist" } };
+  const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return gone ? MEMORY_GONE : ROUND_P1;
+    if (req.path === "/analyze") { gone = true; return MEMORY_GONE; }
+  } });
+  try {
+    await settle();
+    await env.$("re-round-next").click();                               // the round's first question, on Record
+    await env.chooseFile("round-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(onScreen(env), "practice");
+    assert.equal(env.$("round-gone").hidden, false);
+    assert.doesNotMatch(env.$("round-gone").textContent, /discarded/);     // index.html's notice: the recording is kept
+    assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /id="round-gone"[^>]*>[^<]*your recording is kept\./);
+    assert.match(env.$("file-hint").textContent, /^round-take\.webm/);
+  } finally { env.cleanup(); }
+});

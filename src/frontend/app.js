@@ -142,10 +142,14 @@ function show(name) {
   if (name === "record" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
   if (name === "practice") { showContinue(); if (current !== "practice") rereadRound(); }   // back on Home
   // A page already on the trail cuts it back to there (Back retraces the way and never bounces between two pages);
-  // any other puts the page being left on it.
+  // any other puts the page being left on it. An open Follow-up or drill page (retry set) that the cut would drop,
+  // or that is the page being left, goes back on the end: Back on Settings and Progress returns to it with its take,
+  // however the way there went. A Back never puts it back (it would have picked that page), so Back can't loop.
   if (name !== current && name !== "processing") {
     const i = trail.indexOf(name);
+    const keepRetry = !!retry && name !== "retry" && i >= 0 && (current === "retry" || trail.indexOf("retry") > i);
     if (i >= 0) trail.length = i; else trail.push(current);
+    if (keepRetry) trail.push("retry");
     current = name;
   }
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
@@ -1395,7 +1399,8 @@ async function analysisFailed(me, out, q, sid, f, asked = null) {
   // The menu waits for this check, so Cancel can stop it: the failure is then shown as is.
   if (stage === "analyze" && practiceId && (status === 401 || status === 404)) {
     const r = await call("/practice-rounds/" + encodeURIComponent(practiceId), { signal: me.ctl.signal });
-    if (r.status === 401 || r.status === 404) return roundLost();
+    // A follow-up's take goes with its page (dropRoundSelection), so its notice never says the recording is kept.
+    if (r.status === 401 || r.status === 404) return roundLost(retry ? ROUND_GONE_FOLLOWUP_ANSWER_TEXT : ROUND_GONE_TEXT);
   }
   // Refused for want of the cookie: once that GET /me has answered, the same answer can go again with the cookie
   // ("Try again", keeping the recording); reloading is the advice only when it failed too. Cancel doesn't wait for
@@ -1417,9 +1422,12 @@ async function analysisFailed(me, out, q, sid, f, asked = null) {
   fail(msg, canRetry);
 }
 function fail(msg, canRetry) { show(retry ? "retry" : "record"); showError(msg, canRetry); $("answer-kit").scrollIntoView({ block: "start" }); }
-// The practice round this answer (or the follow-up request) was for no longer exists: back to Home, keeping the
-// recording. index.html has the answer's wording; the follow-up has its own.
+// The practice round this answer (or the follow-up request) was for no longer exists: back to Home. A Record-page
+// answer keeps its recording (index.html has its wording); a follow-up answer's take goes with the Follow-up page,
+// and the follow-up request has its own wording.
 const ROUND_GONE_TEXT = $("round-gone").textContent;
+const ROUND_GONE_FOLLOWUP_ANSWER_TEXT = "Your practice round is no longer available, so that follow-up answer wasn't " +
+  "analyzed and its recording was discarded. Start a new round or pick another question.";
 const ROUND_GONE_FOLLOWUP_TEXT = "Your practice round is no longer available (its practice memory may have been " +
   "deleted), so there's no follow-up for it. Start a new round or pick another question.";
 function roundLost(text = ROUND_GONE_TEXT) {

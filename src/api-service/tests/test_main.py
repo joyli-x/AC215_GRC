@@ -1650,3 +1650,40 @@ def test_the_calibration_lock_is_only_taken_by_a_create(gaze, tmp_path, monkeypa
     monkeypatch.setattr(main, "take_calibration_lock", kept_meanwhile)
     r = calibration("cal-l1").json()
     assert r["already_measured"] is True and not gaze and not lock.exists()
+
+
+def test_kept_calibration_features_always_come_with_their_step_times(gaze, tmp_path, monkeypatch):
+    """A "no" while a run measures deletes gaze_task.json; a "yes" before the run ends keeps the features. Training
+    skips features without step times, so the run and the already-measured reply write them again."""
+    consent("cal-st1")
+    folder = tmp_path / "cal-st1"
+
+    async def no_then_yes_meanwhile(service, url, payload):
+        (folder / "gaze_task.json").unlink()                 # the "no" dropped it; the "yes" keeps the features
+        (folder / "calibration_evaluate.parquet").write_bytes(b"features")
+        return VISUAL
+    monkeypatch.setattr(main, "post_json", no_then_yes_meanwhile)
+    assert calibration("cal-st1").json()["keep_features"] is True
+    assert json.loads((folder / "gaze_task.json").read_text()) == {**TASK, "session_id": "cal-st1"}
+
+    (folder / "gaze_task.json").unlink()                     # features kept by an older run without step times
+    again = calibration("cal-st1").json()
+    assert again["already_measured"] is True and (folder / "gaze_task.json").exists()
+
+
+def test_a_local_create_only_file_is_never_seen_half_written(tmp_path, monkeypatch):
+    """open("xb") made the name visible empty until close: a lock reader took a held lock for a crashed run's."""
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "")
+    seen = []
+    real_link = main.os.link
+
+    def link(src, dst):
+        seen.append((main._lock_held("cal-h1", "calibrating.json"), json.loads(open(src, "rb").read())))
+        real_link(src, dst)
+    monkeypatch.setattr(main.os, "link", link)
+    nonce = main.take_calibration_lock("cal-h1")
+    assert seen == [(None, {"nonce": nonce, "at": seen[0][1]["at"]})]          # nothing there until whole
+    assert main.store_files("cal-h1") == ["calibrating.json"]                  # and no staging file left
+    assert main.store_create_json("cal-h1", "calibrating.json", {"nonce": "other"}) is False
+    assert main.store_files("cal-h1") == ["calibrating.json"]

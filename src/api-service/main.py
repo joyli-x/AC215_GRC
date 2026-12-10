@@ -409,7 +409,11 @@ def store_files(session_id: str) -> list[str]:
     folder = SESSIONS_DIR / session_id
     if not folder.is_dir():
         return []
-    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
+    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*")
+                  if p.is_file() and not p.name.startswith(CREATING))
+
+
+CREATING = ".creating-"                    # store_create_json's file while it is written (local store only)
 
 
 def store_create_json(session_id: str, name: str, obj: dict) -> bool:
@@ -419,12 +423,17 @@ def store_create_json(session_id: str, name: str, obj: dict) -> bool:
         return bucket_create(f"sessions/{session_id}/{name}", data)
     folder = SESSIONS_DIR / session_id
     folder.mkdir(parents=True, exist_ok=True)
+    # Written whole first, then linked into place (a link fails if the name exists): an open("xb") file would be
+    # visible empty until closed, and a reader then takes a held lock for a crashed one, or an owner.json for none.
+    tmp = folder / f"{CREATING}{uuid.uuid4().hex}"
+    tmp.write_bytes(data)
     try:
-        with (folder / name).open("xb") as f:
-            f.write(data)
+        os.link(tmp, folder / name)
         return True
     except FileExistsError:
         return False
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def session_owner(session_id: str) -> str | None:
@@ -1574,16 +1583,27 @@ async def _calibrate(session_id: str, request: Request, video: UploadFile, gaze_
     # delete the other's clip and kept features.
     measured_already = {"session_id": session_id, "keep_features": True, "completed": bool(task.get("completed")),
                         "status": "complete", "unavailable": [], "already_measured": True}
-    if keep and await asyncio.to_thread(lambda: "calibration_evaluate.parquet" in store_files(session_id)):
+    if keep and await asyncio.to_thread(kept_with_steps, session_id, task):
         return measured_already
     nonce = await asyncio.to_thread(take_calibration_lock, session_id)
     try:
         # Again, holding the lock: a run that ended between the check above and the lock kept them meanwhile.
-        if keep and await asyncio.to_thread(lambda: "calibration_evaluate.parquet" in store_files(session_id)):
+        if keep and await asyncio.to_thread(kept_with_steps, session_id, task):
             return measured_already
         return await _measure(session_id, user, video, task, ext, keep, total)
     finally:
         await asyncio.to_thread(release_calibration_lock, session_id, nonce)
+
+
+def kept_with_steps(session_id: str, task: dict) -> bool:
+    """True if the session's features are kept. Their step times go with them: training skips features without
+    gaze_task.json, and a "no" then "yes" while a run measured deleted it (Upload again re-sends the same task)."""
+    files = store_files(session_id)
+    if "calibration_evaluate.parquet" not in files:
+        return False
+    if "gaze_task.json" not in files:
+        store_write(session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
+    return True
 
 
 CAL_LOCK = "calibrating.json"
@@ -1691,7 +1711,9 @@ async def _measure(session_id: str, user: str, video: UploadFile, task: dict, ex
             keep = False                   # and the reply doesn't say measurements were
         if keep:                           # consent withdrawn while visual was measuring: keep nothing
             keep = await asyncio.to_thread(may_keep, session_id, user)
-        if not keep:                       # visual's shadow mode writes gaze aggregates next to the clip
+        if keep:                           # a "no" then "yes" meanwhile deleted the step times: kept features need them
+            await asyncio.to_thread(store_write, session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
+        else:                              # visual's shadow mode writes gaze aggregates next to the clip
             await asyncio.to_thread(drop_calibration_data, session_id)
     log_stage(session_id, "calibration_total", total, "ok" if status == "complete" else "error",
               unavailable[0]["detail"] if unavailable else None)

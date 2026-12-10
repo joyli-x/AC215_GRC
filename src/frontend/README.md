@@ -67,7 +67,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   inputs) are shown instead. With cookies off no round is started at all (the button reads "Find questions", Home
   says rounds need cookies, and the résumé and JD go only to the untracked `POST /questions`, which keeps nothing).
   If a round answer comes back 401/404 and `GET /practice-rounds/{id}` confirms the round is
-  gone, the page drops the round and returns Home, keeping the recording; "Get my follow-up question" answered
+  gone, the page drops the round and returns Home, keeping the recording (a round follow-up's take goes with its
+  Follow-up page, and Home says it was discarded); "Get my follow-up question" answered
   401/404 by api-service itself drops it too and says the round is gone (another tab may have deleted the memory), if Home is still on screen
   with nothing recording, counting down or analyzing; otherwise the next click finds out again. The question service's
   404 (passed on with `detail.rag`: the round's question left the question bank) keeps the round and says its
@@ -226,7 +227,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   the next press uses it without asking again. Leaving the page by the menu (Home, Drills, or Results and then its
   "Next question") drops the retry and the take made for it, as its Back does, so that take never becomes another
   question's answer on the Record page; a take made on the Record page stays. Settings and Progress keep the retry:
-  their Back returns to the Follow-up page with its take, question and goal.
+  their Back returns to the Follow-up page with its take, question and goal, also when one of them was already behind
+  it (Progress → Open → an exercise → Progress).
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking
@@ -291,7 +293,8 @@ Back buttons: Record → Home, Follow-up → Results (or Drills), Results → Ho
 there), Drills, Progress and Settings → the page you came from. Those three retrace the way you came (Record → Settings →
 Progress: Back, Back is Record), and one opened again from the menu goes back where it went the first time, so Back
 never bounces between two of them. They skip the processing screen, and a Follow-up page whose retry has ended
-(answered, or its round deleted); one still open comes back with its take.
+(answered, or its round deleted); one still open comes back with its take, however the way there went (a page
+opened again from the menu that was behind it keeps it on the trail).
 
 Identity: api-service's HttpOnly cookie `grc_learner` is the only browser identity (history, practice memory,
 rounds, consent and withdrawal). Same-origin requests send it on their own; the page sends no `X-Client-ID` or
