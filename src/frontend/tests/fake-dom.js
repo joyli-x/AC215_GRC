@@ -4,7 +4,9 @@
 // carries the cookie only if an earlier reply set it, and only a reply to GET /me sent with "X-GRC-Page: 1" sets it
 // (as api-service's middleware does), unless cookies are off or the reply says `noCookie` (Cloud Run's own 429/503,
 // which never reached api-service). A test clears the jar with `env.cookie = false`. With `camera` there is a fake
-// camera and MediaRecorder (`env.endCamera()` ends its tracks, as unplugging it would). `env.every(ms)` runs the
+// camera and MediaRecorder (`env.endCamera()` ends its tracks, as unplugging it would). A stopped recorder's "stop"
+// event comes a moment later (a 0-ms timer); with `env.holdStops = true` it waits for `env.releaseStops()`, as a slow
+// encoder (Firefox, Safari) makes it wait while the user clicks on. `env.every(ms)` runs the
 // page's setInterval callbacks of that period once; `env.fire(ms)` runs its pending setTimeout callbacks of that delay now.
 // With `face` the live hints' model loads (tests/fake-mediapipe.js) and each frame it reads is face() (a Face
 // Landmarker result); without it the model fails to load, as it does offline. `env.fire(100)` runs the next frame.
@@ -148,9 +150,12 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     stop() {
       this.state = "inactive";
       if (this.ondataavailable) this.ondataavailable({ data: new Blob([new Uint8Array(1024)], { type: this.mimeType }) });
-      setTimeout(() => { if (this.onstop) this.onstop(); }, 0);
+      const fire = () => { if (this.onstop) this.onstop(); };
+      if (env.holdStops) env.heldStops.push(fire); else setTimeout(fire, 0);
     }
   }
+  env.heldStops = [];
+  env.releaseStops = () => { env.holdStops = false; env.heldStops.splice(0).forEach((fire) => fire()); };
   const getUserMedia = () => {
     if (!camera) return Promise.reject(new Error("no camera in tests"));
     // stop() by the page fires no "ended" (as in a browser); env.endCamera() does

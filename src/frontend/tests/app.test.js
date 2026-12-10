@@ -1005,6 +1005,26 @@ test("'See a sample result' answered late (behind the start-up GET /me) doesn't 
   } finally { env.cleanup(); }
 });
 
+test("Progress cards count every answer that measured a skill, not just the points plotted (the newest 500)", async () => {
+  const point = (i, v) => ({ session_id: "s" + i, created_at: "2026-12-0" + (i + 1) + "T10:00:00Z", value: v });
+  const fillers = { better: "lower", series: [point(1, 4), point(2, 2)], first: 10, latest: 2, change: -8 };
+  for (const [count, says] of [[700, "over 700 sessions"], [undefined, "over 2 sessions"], [1, "One session so far"]]) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/progress") return { status: 200, body: { session_count: 700, metrics: { fillers_per_min: { ...fillers, count } } } };
+      if (req.path === "/sessions") return { status: 200, body: { sessions: [{ session_id: "s2", created_at: "2026-12-03T10:00:00Z" }], total: 700 } };
+    } });
+    try {
+      await settle();
+      await env.nav("progress").click();
+      await settle();
+      const card = env.$("pg-metrics").children.find((c) => c.children[0].textContent === "Fillers per minute");
+      const trend = card.children.find((c) => /trend/.test(c.className)).textContent;
+      assert.ok(trend.includes(says), trend);                  // an older api-service sends no count: the points it sent
+      if (count === 700) assert.ok(trend.startsWith("10.0 → 2.0"), trend);
+    } finally { env.cleanup(); }
+  }
+});
+
 test("Progress 'Open' answered after an analysis started doesn't take over the screen", async () => {
   const opened = deferred(), reply = deferred();
   const env = await loadApp({ route: (req) => {
@@ -3976,7 +3996,118 @@ test("a recording set aside for a drill comes back with its own 'Live estimate',
   } finally { env.cleanup(); }
 });
 
-/* ---------- Next steps: POST /sessions/{id}/followups (api-service followups.py), else the page's own picks ---------- */
+// Stop, then at once something else: the recorder's "stop" event (finishRec) comes after it (held here, as a slow
+// encoder holds it). The take goes only to the answer it was recorded for.
+test("Stop on a drill or Follow-up page, then at once the menu or its Back: the late take goes with that page, and the Record take set aside comes back as it was", async () => {
+  for (const [page, leave] of [["drill", "Home"], ["drill", "Drills"], ["drill", "Back"], ["follow-up", "Back"], ["follow-up", "Home"], ["drill", "Settings"]]) {
+    const how = page + ", then " + leave;
+    const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+    try {
+      await settle();
+      if (page === "follow-up") { await analyzeVideo(env); await env.nav("practice").click(); }   // a result to retry
+      env.$("own-q").value = "My own question";
+      await env.$("own-q-go").click();
+      await startRecording(env);                                    // Record's own take: 5 s
+      env.advance(5000);
+      await env.$("rec-stop").click(); await settle();
+      const url = env.$("playback").src;
+      assert.match(env.$("file-hint").textContent, /^Recorded answer · 0:05/, how);
+      if (page === "drill") { await env.nav("drills").click(); await env.$("dr-start").click(); }
+      else { await env.nav("results").click(); await env.$("re-retry").click(); }
+      assert.equal(onScreen(env), "retry", how);
+      await startRecording(env);                                    // the page's own take: 20 s
+      env.advance(20000);
+      env.holdStops = true;
+      await env.$("rec-stop").click();
+      if (leave === "Back") await env.$("retry-back").click();
+      else await env.nav({ Home: "practice", Drills: "drills", Settings: "settings" }[leave]).click();
+      env.releaseStops(); await settle();
+      assert.equal(env.$("rec-stop").hidden, true, how);
+      assert.equal(env.$("rec-start").hidden, false, how);
+      assert.equal(env.$("rec-badge").hidden, true, how);
+      if (leave === "Settings") {                                   // the page is still open: Back returns to it, with its take
+        assert.equal(await pressBack(env), "retry", how);
+        assert.match(env.$("file-hint").textContent, /^Recorded answer · 0:20/, how);
+        await env.$("retry-back").click();
+      }
+      await env.nav("practice").click();
+      await env.$("q-continue-go").click();
+      assert.equal(onScreen(env), "record", how);
+      assert.equal(env.$("q-chosen-text").textContent, "My own question", how);
+      assert.match(env.$("file-hint").textContent, /^Recorded answer · 0:05/, how);
+      assert.equal(env.$("playback").src, url, how);                 // its own player, not the late take's
+      assert.equal(env.$("playback").hidden, false, how);
+      assert.equal(env.$("go").disabled, false, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Stop, then at once a video chosen on the Upload tab: the video is the answer, and the late take never replaces it", async () => {
+  const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    env.holdStops = true;
+    await env.$("rec-stop").click();
+    await env.$("tab-upload").click();
+    await env.chooseFile("chosen.webm");
+    env.releaseStops(); await settle();
+    assert.match(env.$("file-hint").textContent, /^chosen\.webm/);
+    assert.equal(env.$("playback").hidden, true);                  // no player or "Record again" for a take Analyze won't send
+    assert.equal(env.$("rec-redo").hidden, true);
+    assert.equal(env.$("rec-stop").hidden, true);
+    assert.equal(env.$("rec-start").hidden, false);
+    assert.ok(env.tracks.every((t) => !t.live));                   // the camera is off, as after any take
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "chosen.webm");
+  } finally { env.cleanup(); }
+});
+
+test("Stop on Record, then at once a drill: the late take never becomes the drill's answer", async () => {
+  const env = await loadApp(RECORDING);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    env.holdStops = true;
+    await env.$("rec-stop").click();
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    env.releaseStops(); await settle();
+    assert.equal(onScreen(env), "retry");
+    assert.match(env.$("file-hint").textContent, /^No answer yet/);
+    assert.equal(env.$("go").disabled, true);
+    assert.equal(env.$("playback").hidden, true);
+    assert.equal(env.$("rec-stop").hidden, true);
+    assert.equal(env.$("rec-start").hidden, false);
+  } finally { env.cleanup(); }
+});
+
+test("a take started before the last one's late stop event: that event leaves the new recording running and its data its own", async () => {
+  const env = await loadApp(RECORDING);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    env.advance(5000);
+    env.holdStops = true;
+    await env.$("rec-stop").click();
+    await env.nav("drills").click();                              // leave: the take is the old answer's now
+    await env.$("dr-start").click();
+    await startRecording(env);                                    // the drill's take starts before that stop arrives
+    const fresh = env.recorders.at(-1);
+    env.releaseStops(); await settle();
+    assert.equal(fresh.state, "recording");
+    assert.equal(env.$("rec-stop").hidden, false);                // still recording, as shown
+    assert.equal(env.$("rec-badge").hidden, false);
+    env.advance(7000);
+    await env.$("rec-stop").click(); await settle();
+    assert.match(env.$("file-hint").textContent, /^Recorded answer · 0:0[67]/);   // the drill's own take, timed from its start
+  } finally { env.cleanup(); }
+});
+
+/* ---------- Next steps:POST /sessions/{id}/followups (api-service followups.py), else the page's own picks ---------- */
 const ASK = "What would you measure next time?";
 // A graded answer with a weak area and the grader's follow-up question (with a stray space, as text can come).
 const WEAK = { ...RESULT, evaluation: { evaluation: { scores: { relevance: 4, structure: 4, specificity: 2 },

@@ -304,3 +304,41 @@ def test_the_command_line_wants_a_review_decision(sessions, tmp_path):
     assert not (tmp_path / "out").exists()
     ing.main(["--sessions", str(sessions), "--out", str(tmp_path / "local"), "--unreviewed"])
     assert list((tmp_path / "local/frames").glob("app_*"))
+
+
+def test_a_withdrawal_landing_during_a_run_removes_the_carried_clip(sessions, tmp_path, monkeypatch):
+    """Audit: pruning read good1's consent before the user withdrew; the loop read it after, called the session
+    'skipped' and left its carried-over frames and labels in --out."""
+    out = tmp_path / "v2"
+    ing.ingest(str(sessions), out)
+    u1 = "app_" + ("u1" * 20)[:12]
+    real, reads = ing.Store.read_json, {"n": 0}
+
+    def withdraws_after_pruning(self, session, name):
+        if session == "good1" and name == "consent.json":
+            reads["n"] += 1
+            if reads["n"] == 2:                          # the first read was pruning's: now the user withdraws
+                withdraw(sessions, "good1")
+        return real(self, session, name)
+    monkeypatch.setattr(ing.Store, "read_json", withdraws_after_pruning)
+    s = ing.ingest(str(sessions), out)
+    assert not (out / "frames" / f"{u1}_good1").exists()
+    assert [c["file"] for c in json.loads((out / "labels" / f"{u1}_gaze_labels.json").read_text())["clips"]] == \
+        [f"{u1}_good2.webm"]
+    assert {r["session_id"]: r["status"] for r in s["sessions"]}["good1"] == "removed"
+
+
+def test_a_withdrawal_after_the_session_was_read_still_leaves_before_the_run_ends(sessions, tmp_path, monkeypatch):
+    real, reads = ing.Store.read_json, {"n": 0}
+
+    def withdraws_after_its_read(self, session, name):
+        if session == "good3" and name == "consent.json":
+            reads["n"] += 1
+            if reads["n"] == 2:                          # the loop read it as valid; this is the closing check
+                withdraw(sessions, "good3")
+        return real(self, session, name)
+    monkeypatch.setattr(ing.Store, "read_json", withdraws_after_its_read)
+    s = ing.ingest(str(sessions), tmp_path / "out")
+    assert not list((tmp_path / "out/frames").glob("app_" + ("u2" * 20)[:12] + "*"))
+    assert not list((tmp_path / "out/labels").glob("app_" + ("u2" * 20)[:12] + "*"))
+    assert {r["session_id"]: r["status"] for r in s["sessions"]}["good3"] == "removed"

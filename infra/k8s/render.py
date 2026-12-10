@@ -140,7 +140,9 @@ def manifests(project, region, repository, tag, namespace="grc", domain="", mode
             "networking.gke.io/managed-certificates": "grc-tls", "kubernetes.io/ingress.global-static-ip-name": "grc-frontend",
             "networking.gke.io/v1beta1.FrontendConfig": "grc-https-only"}
         # GCE defaults to a short request timeout; video analysis may take several minutes.
-        backend = add("BackendConfig", "grc-long-requests", spec={"timeoutSec": 900})
+        # Longer than nginx's proxy_read_timeout (1900 s): its 504 tells the page the analysis may still finish, while
+        # the load balancer's own timeout is a bare 502 the page would offer to send again.
+        backend = add("BackendConfig", "grc-long-requests", spec={"timeoutSec": 2000})
         backend["apiVersion"] = "cloud.google.com/v1"
         service = next(o for o in objects if o["kind"] == "Service" and o["metadata"]["name"] == "frontend")
         service["spec"]["type"] = "NodePort"

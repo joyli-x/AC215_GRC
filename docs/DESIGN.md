@@ -324,8 +324,8 @@ Every request is identified by the `grc_learner` cookie; no request carries a us
 | POST /uploads | JSON `filename`, `content_type`, `size` | `upload_id`, signed `url`, `method` PUT, `headers`, `max_bytes`, `expires_in` | 404 no bucket (compose) · 413 over 500 MB · 422 · 503 signing failed |
 | POST /analyze | multipart `video` (.webm/.mp4/.mov/.mkv/.avi) or `upload_id`; optional `session_id`, `question_id`, `question_text`, `parent_session_id`; tracked: `practice_id`, `attempt_id` | `session_id`, `status` complete/partial, `unavailable[]`, `audio`, `visual`, `delivery_signals`, `evaluation`, `grading` {status, reason}, `history` | 409 session id owned by another browser · 422 bad file, id or upload · 429 rate limit · 502 audio and visual both failed |
 | GET /sessions | — | this browser's `sessions[]`, newest first | 503 DB down |
-| GET /sessions/{id} | — | `session`, full `result`, `attempts[]`, `retries[]` | 404 not this browser's · 503 |
-| GET /progress | — | `session_count`, `metrics` {name: better, series, first, latest, change} | 503 |
+| GET /sessions/{id} | — | `session`, full `result`, `attempts[]`, `retries[]` (newest 100) | 404 not this browser's · 429 · 503 |
+| GET /progress | — | `session_count`, `metrics` {name: better, series (newest 500 answers), first, latest, count, change} | 429 · 503 |
 | DELETE /sessions | — | `deleted` (rows removed; their stored results are deleted too) | 503 |
 | POST /sessions/{id}/consent | JSON `training_consent`, `consent_version` | `training_consent`, `user`, `withdraw_code` | 400 · 409 · 422 |
 | POST /sessions/{id}/calibration | multipart `video` + `gaze_task` JSON | `keep_features`, `completed`, `status` | 409 · 422 invalid task |

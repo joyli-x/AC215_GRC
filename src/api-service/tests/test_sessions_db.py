@@ -52,6 +52,36 @@ def test_rows_are_private_to_each_user():
     assert "user_hash" not in sessions_db.list_for("user-a")[0]
 
 
+def test_progress_reads_a_bounded_number_of_rows_and_keeps_its_totals_exact(monkeypatch):
+    """Audit: /progress loaded and returned every saved row; 50,000 of them took ~115 MiB per request, and ten at
+    once ran an instance out of memory. It now plots the newest PROGRESS_POINTS, with first, latest and counts
+    taken over every row."""
+    monkeypatch.setattr(sessions_db, "PROGRESS_POINTS", 3)
+    for i, fillers in enumerate([10, 8, 6, 4, 2]):
+        sessions_db.record(result(f"r{i}", fillers=fillers), "u")
+        time.sleep(0.002)                                   # distinct created_at, oldest first
+    p = sessions_db.progress("u")
+    m = p["metrics"]["fillers_per_min"]
+    assert p["session_count"] == 5 and m["count"] == 5
+    assert [x["session_id"] for x in m["series"]] == ["r2", "r3", "r4"]
+    assert m["first"] == 10.0 and m["latest"] == 2.0 and m["change"] == -8.0
+    seen = []
+    real = sessions_db.list_for
+    monkeypatch.setattr(sessions_db, "list_for", lambda user, limit=sessions_db.PAGE_SIZE, offset=0:
+                        seen.append(limit) or real(user, limit, offset))
+    sessions_db.progress("u")
+    assert seen and all(limit == 3 for limit in seen)        # never every row
+
+
+def test_retries_of_one_answer_are_capped(monkeypatch):
+    monkeypatch.setattr(sessions_db, "RETRIES_SHOWN", 2)
+    sessions_db.record(result("base"), "u")
+    for i in range(3):
+        sessions_db.record(result(f"try{i}"), "u", parent_session_id="base")
+        time.sleep(0.002)
+    assert [r["session_id"] for r in sessions_db.retries_of("base", "u")] == ["try1", "try2"]   # newest, oldest first
+
+
 def test_retry_chain_and_foreign_parent_dropped():
     sessions_db.record(result("first"), "u")
     sessions_db.record(result("second"), "u", parent_session_id="first")
@@ -254,6 +284,13 @@ def test_progress_and_delete_endpoints_remove_the_stored_results(client, tmp_pat
     assert client.delete("/sessions").json() == {"deleted": 2}
     assert client.get("/progress").json()["session_count"] == 0
     assert not (tmp_path / "p1").exists() and not (tmp_path / "p2").exists()
+
+
+def test_history_reads_are_rate_limited(client, monkeypatch):
+    monkeypatch.setattr(sessions_db, "HISTORY_PER_BROWSER", 2)
+    analyze(client, session_id="h1")
+    assert client.get("/progress").status_code == 200 and client.get("/sessions/h1").status_code == 200
+    assert client.get("/progress").status_code == 429
 
 
 def test_delete_history_keeps_consented_training_data(client, tmp_path):

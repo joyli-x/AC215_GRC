@@ -300,16 +300,20 @@ def _build(sessions_root: str, out: Path, base: Path | None, approved: dict | No
     # otherwise they leave. Only the team's clips are taken as they are.
     per_user: dict[str, list[dict]] = {}
     report, gone = [], set()
+    # Which clip a session already has, from the clip names alone: a consent read that fails now (a withdrawal
+    # since pruning) must still remove it.
+    carried_clips = {c[APP_USER_LEN + 1:]: c for c in existing
+                     if c.startswith("app_") and c[APP_USER_LEN:APP_USER_LEN + 1] == "_"}
     with tempfile.TemporaryDirectory() as tmp:
         for session in store.sessions():
             row = {"session_id": session}
+            old = carried_clips.get(session)
             consent = store.read_json(session, "consent.json")
             reason = check_consent(consent)
             if reason is None:
                 user = "app_" + consent["user_hash"][:12]
                 clip = f"{user}_{session}"
                 row.update(person=user, clip=clip)
-            carried = reason is None and clip in existing
             if reason is None:
                 task = store.read_json(session, "gaze_task.json")
                 reason = check_task(task)
@@ -333,10 +337,10 @@ def _build(sessions_root: str, out: Path, base: Path | None, approved: dict | No
                     "file": f"{clip}.webm", "session_id": session,
                     "segments": [{"start": float(s["start_s"]), "end": float(s["end_s"]), "target": s["target"],
                                   "on_camera": s["target"] == "camera"} for s in task["steps"]]})
-                row["status"] = "kept" if carried else "accepted"
-            elif carried:
-                gone.add(clip)
-                row.update(status="removed", reason=f"already in the inputs, but {reason}")
+                row["status"] = "kept" if old else "accepted"
+            elif old:
+                gone.add(old)
+                row.update(status="removed", reason=f"already in the inputs, but {reason}", clip=old)
             else:
                 row.update(status="skipped", reason=reason)
             report.append(row)
@@ -350,6 +354,13 @@ def _build(sessions_root: str, out: Path, base: Path | None, approved: dict | No
         fresh = {c["file"]: c for c in clips}           # a clip checked again replaces its older entry
         doc["clips"] = [fresh.pop(c["file"], c) for c in doc["clips"]] + list(fresh.values())
         path.write_text(json.dumps(doc, indent=1) + "\n")
+    # Consent read once more at the end: a user who withdrew while this ran leaves now, not in the next run.
+    rows = {r.get("clip"): r for r in report if r.get("clip")}
+    for late in prune_withdrawn(store, out):
+        if late["clip"] in rows:
+            rows[late["clip"]].update(status="removed", reason=late["reason"])
+        else:
+            removed.append(late)
 
     accepted = [r for r in report if r["status"] == "accepted"]
     summary = {"ingested_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),

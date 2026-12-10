@@ -151,3 +151,14 @@ def test_the_gke_ingress_redirects_plain_http_to_https():
     config = by_kind["FrontendConfig"]
     assert ingress["networking.gke.io/v1beta1.FrontendConfig"] == config["metadata"]["name"]
     assert config["spec"]["redirectToHttps"]["enabled"] is True
+
+
+def test_the_gke_load_balancer_waits_longer_than_nginx():
+    """Audit: the load balancer gave up on /analyze at 900 s with its own 502, before nginx's 504 (which the page
+    reads as 'may still finish'), so the page offered to send an answer again that was still being saved."""
+    import re
+    items = module("render").manifests("p", "us-central1", "grc", "a" * 40, domain="interview.example.org")["items"]
+    backend = next(o for o in items if o["kind"] == "BackendConfig")
+    nginx = (ROOT / "src/frontend/nginx.conf").read_text()
+    read_timeout = int(re.search(r"proxy_read_timeout (\d+)s;", nginx).group(1))
+    assert backend["spec"]["timeoutSec"] > read_timeout

@@ -931,6 +931,10 @@ function startRetry(result, exercise) {
 /* ================= Practice: step 2, record or upload ================= */
 let stream = null, recorder = null, chunks = [], recTimer = null, recT0 = 0, playbackUrl = null, recCapped = false;
 const isRecording = () => !!recorder && recorder.state === "recording";
+// The answer on the page: a new one each time it is reset (resetAnswer, which leaving an exercise does too) or a
+// video is chosen. The recorder's "stop" event comes a moment after Stop (longer in Firefox and Safari), so a take
+// stopped just before the page moved on would land on an answer it wasn't made for: finishRec drops it then.
+let answerGen = 0;
 
 function selectTab(which) {
   const rec = which === "record";
@@ -1081,11 +1085,12 @@ function startRec() {
   if (!stream) return;
   const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
     .find((m) => MediaRecorder.isTypeSupported(m)) || "";
-  chunks = [];
+  const mine = (chunks = []);                          // this take's data, never a later take's
+  const owner = { retry, gen: answerGen, stream };     // who this take is for (finishRec)
   try {
-    recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
-    recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-    recorder.onstop = finishRec;
+    recorder = owner.recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
+    recorder.ondataavailable = (e) => { if (e.data.size) mine.push(e.data); };
+    recorder.onstop = () => finishRec(owner);
     recorder.start(1000);
   } catch {
     // The camera stopped during think time (its tracks ended without an "ended" event): no recording, the camera
@@ -1115,9 +1120,11 @@ function startRec() {
   $("go-hint").textContent = "Recording…";
 }
 function stopRec() { if (isRecording()) recorder.stop(); }
-function finishRec() {
+function finishRec(owner) {
+  if (recorder !== owner.recorder) return;             // a newer take started before this stop came: it's that one's page now
   clearInterval(recTimer);
   recordingGaze = false;
+  if (owner.retry !== retry || owner.gen !== answerGen) return dropTake(owner);
   if (liveGaze && liveShareNow !== null) {
     $("gaze-summary").hidden = false;
     $("gaze-summary").textContent = "Live estimate: you looked at the camera about " + Math.round(liveShareNow * 100) +
@@ -1138,6 +1145,15 @@ function finishRec() {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
   setFile(new File([blob], "answer-" + stamp + ext, { type }), "recorded", seconds);
   if (recCapped && file) $("go-hint").textContent = recordingStoppedText(MAX_REC_S) + (question ? "" : " No question chosen: content won't be graded.");
+}
+// A take whose answer was reset or replaced after Stop (the menu or Back left its exercise, an exercise started, a
+// video was chosen): its recording goes, and so does the camera it used if still on, as after any take. The answer
+// now on the page keeps its player, "Live estimate" and Analyze.
+function dropTake(owner) {
+  recorder = null; chunks = [];
+  if (stream === owner.stream) cameraOff();
+  $("rec-badge").hidden = true; $("rec-badge").classList.remove("over"); $("rec-goal").hidden = true;
+  $("rec-start").hidden = false; $("rec-stop").hidden = true;
 }
 // Think time and a 3-2-1 countdown before the recorder starts (logic.js prepPhase). The camera and the
 // live hints are already on, so this is also the time to fix the light. The length is a choice kept for every
@@ -1200,6 +1216,7 @@ $("rec-redo").addEventListener("click", async () => { resetAnswer(); await camer
 
 function resetAnswer() {
   stopRec();
+  answerGen++;
   setFile(null);
   clearTake();
   showError("");
@@ -1295,6 +1312,7 @@ function chooseUpload(f) {
   if (isRecording()) return showError(RECORDING_BUSY_TEXT);
   const problem = fileProblem(f);
   if (problem) return showError(problem);
+  answerGen++;
   setFile(f);
 }
 $("choose").addEventListener("click", () => { if (isRecording()) showError(RECORDING_BUSY_TEXT); else $("file").click(); });
@@ -2741,11 +2759,14 @@ function metricCard(def, m) {
   }
   card.append(el("span", "v", def.f(m.latest)));
   card.append(sparkline(series.map((p) => p.value), def));
+  // The series holds the newest answers only (500); `count` is every answer that measured this (an older
+  // api-service sends none: then every answer is in the series)
+  const n = Number.isInteger(m.count) && m.count > 0 ? m.count : series.length;
   let text, cls = "muted";
-  if (series.length === 1) text = "One session so far";
+  if (n === 1) text = "One session so far";
   else {
     const v = verdict(m.better, m.first, m.latest, Object.keys(METRICS).find((k) => METRICS[k] === def));
-    text = def.f(m.first) + " → " + def.f(m.latest) + " over " + series.length + " sessions";
+    text = def.f(m.first) + " → " + def.f(m.latest) + " over " + n + " sessions";
     if (v.cls) { cls = v.cls; text += " · " + (v.cls === "better" ? "improving" : "slipping"); }
   }
   card.append(el("span", "trend " + cls, text));

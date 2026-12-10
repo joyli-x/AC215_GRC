@@ -160,7 +160,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   while recording or analyzing, until the result or the error is on screen (a click before that would drop the
   exercise or drill the answer belongs to). Analyze waits during think time (disabled until it is cancelled or the
   recording is done) and while recording; Calibrate and Ask Pavlos cancel think time; a video chosen on the Upload tab while a
-  recording runs is refused, and one chosen after a recording replaces the take: the Record tab drops its player,
+  recording runs is refused, and one chosen after a recording replaces the take (also right after Stop, before the
+  recorder has handed the take over: see Follow-up): the Record tab drops its player,
   "Live estimate" and "Record again", so it never shows a take Analyze won't send. A file the page refuses (its type, such as an iPhone
   .m4v the picker offers, over 500 MB, empty, or not a video dropped on the drop zone) only shows why: the answer
   before it (a take with its player, or another video) stays, and Analyze with it. The file input is cleared once its file is read, so
@@ -265,8 +266,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   doesn't change that take's question either (it is sent with the question it was recorded under): it is kept, and
   the next press uses it without asking again. Leaving the page by the menu (Home, Drills, or Results and then its
   "Next question") drops the retry and the take made for it, as its Back does, so that take never becomes another
-  question's answer on the Record page. A take waiting on the Record page is set aside when an exercise starts (a retry,
-  a drill, a round follow-up), which always starts with no take and never sends it, and comes back to the Record page
+  question's answer on the Record page. That holds for a take stopped just before: the recorder hands it over a
+  moment after Stop (longer in Firefox and Safari), and a take whose answer was reset or replaced since it started
+  (the page left, an exercise started, a video chosen) is dropped then (`finishRec`, `answerGen`). A take waiting
+  on the Record page is set aside when an exercise starts (a retry, a drill, a round follow-up), which always starts with no take and never sends it, and comes back to the Record page
   when the exercise ends (its Back, the menu, or its own result) with its player and "Live estimate" (none for a chosen video), its `attempt_id`
   and its error with "Try the upload again", so Home's Continue shows it again (`keepRecordTake`, `restoreRecordTake`). Recording or
   choosing another on the Record page replaces it as usual. Settings and Progress keep the retry:
@@ -302,7 +305,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   says cookies are off only when they are, else that the server couldn't set up this browser). `"session_id_taken"`
   says the page has cleared the Session ID, so the next answer gets a new one. Saved with `history.result_stored:
   false` (its full result couldn't be stored), it says only the scores will be in the history and to download the JSON.
-- **Progress**: `GET /progress` (one card per metric with a sparkline and first → latest) and `GET /sessions`
+- **Progress**: `GET /progress` (one card per metric with a sparkline of the newest 500 answers and first → latest over all of them) and `GET /sessions`
   (past answers; Open → `GET /sessions/{id}`, shown only if Progress is still on screen and no answer was started
   meanwhile). `GET /sessions` lists at most 200 answers, newest first, and its `total` counts all of this browser's:
   the header says the total ("205 saved answers in this browser."), and while fewer are listed a "Show older

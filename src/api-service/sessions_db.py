@@ -250,6 +250,10 @@ def _record(result: dict, user: str, parent_session_id: str | None) -> dict:
 
 
 PAGE_SIZE = 200
+PROGRESS_POINTS = 500       # newest answers /progress plots; its first, latest and counts are over every row
+RETRIES_SHOWN = 100         # newest retries of one answer GET /sessions/{id} lists
+HISTORY_PER_BROWSER = 120   # history reads per browser in main's rate window (a Progress visit is 2, a result 1-2)
+HISTORY_PER_INSTANCE = 3000
 
 
 def list_for(user: str, limit: int | None = PAGE_SIZE, offset: int = 0) -> list[dict]:
@@ -295,25 +299,33 @@ def first_attempt(session_id: str, user: str) -> dict | None:
 
 
 def retries_of(session_id: str, user: str) -> list[dict]:
+    """The newest RETRIES_SHOWN retries of one answer, oldest first."""
     with engine().connect() as conn:
         rows = conn.execute(select(practice_sessions).where(practice_sessions.c.parent_session_id == session_id,
                                                             practice_sessions.c.user_hash == user)
-                            .order_by(practice_sessions.c.created_at))
-        return [_row(r) for r in rows]
+                            .order_by(practice_sessions.c.created_at.desc(), practice_sessions.c.session_id.desc())
+                            .limit(RETRIES_SHOWN))
+        return [_row(r) for r in reversed(list(rows))]
 
 
 def progress(user: str) -> dict:
-    """One series per metric, oldest first, with first → latest for the summary line."""
-    rows = list(reversed(list_for(user, limit=None)))
+    """One series per metric, oldest first, of the newest PROGRESS_POINTS answers (never every row: a history can
+    be long); first → latest and how many answers measured it, over every row, for the summary line."""
+    rows = list(reversed(list_for(user, limit=PROGRESS_POINTS)))
+    order = (practice_sessions.c.created_at, practice_sessions.c.session_id)
     out = {}
-    for name, better in METRICS.items():
-        series = [{"session_id": r["session_id"], "created_at": r["created_at"], "value": r[name]}
-                  for r in rows if r.get(name) is not None]
-        first = series[0]["value"] if series else None
-        latest = series[-1]["value"] if series else None
-        out[name] = {"better": better, "series": series, "first": first, "latest": latest,
-                     "change": round(latest - first, 2) if len(series) > 1 else None}
-    return {"session_count": len(rows), "metrics": out}
+    with engine().connect() as conn:
+        for name, better in METRICS.items():
+            column = practice_sessions.c[name]
+            where = (practice_sessions.c.user_hash == user) & column.is_not(None)
+            count = conn.execute(select(func.count()).select_from(practice_sessions).where(where)).scalar_one()
+            first = conn.execute(select(column).where(where).order_by(*order).limit(1)).scalar()
+            latest = conn.execute(select(column).where(where).order_by(*(c.desc() for c in order)).limit(1)).scalar()
+            series = [{"session_id": r["session_id"], "created_at": r["created_at"], "value": r[name]}
+                      for r in rows if r.get(name) is not None]
+            out[name] = {"better": better, "series": series, "first": first, "latest": latest, "count": count,
+                         "change": round(latest - first, 2) if count > 1 else None}
+    return {"session_count": count_for(user), "metrics": out}
 
 
 def listed_rows(user: str) -> list[tuple]:
@@ -350,6 +362,11 @@ def install(app, gateway):
     def user_of(request: Request) -> str:
         return gateway.current_user(request)
 
+    def reading(request: Request):
+        """History reads have their own budget: a script can't spend the instance on them, and answering many
+        questions never blocks the page's Progress."""
+        gateway.rate_limit(request, "history", per_browser=HISTORY_PER_BROWSER, per_instance=HISTORY_PER_INSTANCE)
+
     def owns_files(session_id: str, user: str) -> bool:
         """The folder is still this browser's. After a partial delete (files gone, row kept) another
         browser may have claimed the same typed id: its files are not this row's to show or delete."""
@@ -364,6 +381,7 @@ def install(app, gateway):
     def sessions_list(request: Request, offset: int = Query(0, ge=0, le=2**31 - 1)):   # past that: 422, not a DB error
         """This browser's saved answers, newest first: PAGE_SIZE of them from `offset`, and how many there are
         in all (Progress counts every answer, so the page can say so and ask for the older ones)."""
+        reading(request)
         user = user_of(request)
         try:
             return {"sessions": list_for(user, offset=offset), "total": count_for(user)}
@@ -373,6 +391,10 @@ def install(app, gateway):
     @app.get("/sessions/{session_id}")
     def sessions_get(session_id: str, request: Request):
         """One saved answer: its summary row, the full /analyze result, and its retries."""
+        reading(request)
+        return saved_answer(session_id, request)
+
+    def saved_answer(session_id: str, request: Request):
         gateway.check_session_id(session_id)
         user = user_of(request)
         try:
@@ -388,7 +410,8 @@ def install(app, gateway):
     @app.post("/sessions/{session_id}/followups")
     def sessions_followups(session_id: str, request: Request):
         """Exercises and an optional answerable follow-up, private to this browser's saved result."""
-        saved = sessions_get(session_id, request)
+        reading(request)
+        saved = saved_answer(session_id, request)
         if saved["result"] is None:
             raise HTTPException(404, "The saved analysis for this session is no longer available.")
         return {"followups": exercises(saved["result"], saved["session"])}
@@ -396,6 +419,7 @@ def install(app, gateway):
     @app.get("/progress")
     def sessions_progress(request: Request):
         """Trends per skill across this browser's sessions."""
+        reading(request)
         user = user_of(request)
         try:
             return progress(user)
