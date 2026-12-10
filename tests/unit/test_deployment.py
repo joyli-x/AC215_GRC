@@ -162,3 +162,15 @@ def test_the_gke_load_balancer_waits_longer_than_nginx():
     nginx = (ROOT / "src/frontend/nginx.conf").read_text()
     read_timeout = int(re.search(r"proxy_read_timeout (\d+)s;", nginx).group(1))
     assert backend["spec"]["timeoutSec"] > read_timeout
+
+
+def test_nginx_takes_the_largest_multipart_answer_api_service_takes():
+    """Audit: a 500 MiB video plus its form fields is over nginx's 500m, so local compose refused (with nginx's HTML
+    413) a video the page had accepted; api-service allows the video plus MULTIPART_SLACK."""
+    import re
+    nginx = (ROOT / "src/frontend/nginx.conf").read_text()
+    main = (ROOT / "src/api-service/main.py").read_text()
+    body = int(re.search(r"client_max_body_size (\d+)m;", nginx).group(1)) * 1024 * 1024
+    upload = eval(re.search(r"^UPLOAD_MAX_BYTES = ([\d *]+)", main, re.M).group(1))
+    slack = eval(re.search(r"^MULTIPART_SLACK = ([\d *]+)", main, re.M).group(1))
+    assert body >= upload + slack

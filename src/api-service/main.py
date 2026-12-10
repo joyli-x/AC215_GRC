@@ -1449,6 +1449,15 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
         except Exception as exc:          # the row still goes in, so "Delete my history" reaches the folder
             stored = False
             log_stage(sid, "result", time.monotonic(), "error", type(exc).__name__)
+            if not made_folder and not PRACTICE_ID.fullmatch(sid):
+                # A typed id answered before: its earlier result.json would show under this answer's row. If it
+                # can't go, the earlier row stays instead, with its own result.
+                try:
+                    await asyncio.to_thread(store_delete, sid, "result.json")
+                except Exception as gone:
+                    log_stage(sid, "cleanup", time.monotonic(), "error", type(gone).__name__)
+                    result["history"] = {"saved": False, "reason": "history_unavailable"}
+                    return
         await remember(result, user, parent_session_id)
         if result["history"]["saved"]:
             if not stored:

@@ -735,6 +735,29 @@ def test_a_run_that_reused_a_practice_folder_keeps_the_result_another_run_saved(
     assert not (tmp_path / sid / "result.json").exists() and (tmp_path / sid / "owner.json").exists()
 
 
+def test_a_round_picked_from_a_memory_deleted_and_saved_again_meanwhile_is_refused(setup, monkeypatch):
+    """Audit: a round request with no profile fields read memory, then the user deleted it and saved the same
+    résumé and JD again while RAG picked questions; the round, picked against the deleted history, went into the
+    fresh memory. Each memory has its own id now: work begun on another one gets 409."""
+    client, _ = setup
+    create(client)
+    token = client.cookies[practice.COOKIE]
+    real = main.post_json
+
+    async def delete_and_save_again(name, url, payload):
+        if url.endswith("/select"):
+            st = practice.store(main)
+            st.delete(token)
+            practice.mutate(main, token, lambda d: d["profile"].update(
+                {"resume_text": "Built an API", "job_description": "Backend engineer"}),
+                create=True, revive_from=practice.tombstone_revision(st.read(token)))
+        return await real(name, url, payload)
+    monkeypatch.setattr(main, "post_json", delete_and_save_again)
+    r = client.post("/practice-rounds", json={})
+    assert r.status_code == 409, r.text
+    assert practice.store(main).read(token)["rounds"] == {}
+
+
 def test_a_result_saved_between_the_compare_and_the_delete_stays(monkeypatch):
     """Audit: on GCS the run read result.json, found its own text, then deleted by name. Another run of the same
     attempt that saved its result in between lost it. The delete now names the generation that was compared."""

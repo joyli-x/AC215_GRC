@@ -439,6 +439,36 @@ def test_a_result_that_cant_be_stored_still_comes_back_and_keeps_its_row(client,
     assert [s["session_id"] for s in client.get("/sessions").json()["sessions"]] == ["r1"]
 
 
+def test_a_reused_session_id_whose_result_cant_be_stored_never_shows_the_earlier_result(client, monkeypatch, tmp_path):
+    """Audit: the second answer under a typed id replaced the row but its result.json failed to save; the first
+    answer's result.json stayed, and GET /sessions/{id} paired it with the new row (another answer's feedback)."""
+    first = analyze(client, session_id="X")
+    assert first.status_code == 200 and (tmp_path / "X" / "result.json").exists()
+    real = main.save_result
+
+    def broken(session_id, result):
+        raise OSError("disk full")
+    monkeypatch.setattr(main, "save_result", broken)
+    second = analyze(client, session_id="X")
+    assert second.json()["history"]["result_stored"] is False
+    assert client.get("/sessions/X").json()["result"] is None        # the row, without another answer's result
+    assert client.post("/sessions/X/followups").status_code == 404
+
+    monkeypatch.setattr(main, "save_result", real)
+    analyze(client, session_id="X")
+    monkeypatch.setattr(main, "save_result", broken)
+    gone = main.store_delete
+
+    def undeletable(session_id, name):
+        raise OSError("read-only")
+    monkeypatch.setattr(main, "store_delete", undeletable)
+    kept = analyze(client, session_id="X").json()                    # can't clear it: the old row keeps its result
+    assert kept["history"] == {"saved": False, "reason": "history_unavailable"}
+    monkeypatch.setattr(main, "store_delete", gone)
+    saved = client.get("/sessions/X").json()
+    assert saved["result"]["session_id"] == "X" and saved["session"]["created_at"]
+
+
 def test_an_unreachable_database_is_tried_once_then_fails_fast(monkeypatch):
     """A database that stops answering must not hold every caller for minutes: a short connect timeout,
     and for RETRY_AFTER_S after a failure, callers fail at once."""

@@ -39,8 +39,9 @@ MAX_READ_BYTES = 8 * 1024 * 1024
 
 
 def empty_document():
+    # memory_id tells one memory from the next one started after a delete (whose revisions continue the old ones)
     return {"schema_version": 1, "revision": 0, "updated_at": now(), "profile": {},
-            "rounds": {}, "attempts": {}}
+            "rounds": {}, "attempts": {}, "memory_id": uuid.uuid4().hex}
 
 
 class LearnerStore:

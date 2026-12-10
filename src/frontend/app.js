@@ -2677,12 +2677,14 @@ $("dr-bank").addEventListener("click", async () => {
     err.hidden = false; return;
   }
   $("dr-bank").disabled = true; $("dr-bank-status").hidden = false;
+  const deletes = memDeletesSent;          // picked for the résumé: a Delete sent meanwhile drops the reply (startRound)
   try {
     const exclude = [...(round ? round.questions.map((q) => q.question_id) : []), ...drillPool.map((q) => q.question_id)];
     const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ job_description: role.jd, resume_text: role.cv, num_questions: 6, exclude_question_ids: exclude }) });
     const qs = (j.questions || []).filter((q) => q.question_text).map((q) => ({ question_id: q.question_id || "",
       question_text: q.question_text, competencies: q.competencies || [], question_type: q.question_type || "", source_url: q.source_url || "" }));
+    if (memDeletesSent !== deletes || memDeletes) return;
     if (!qs.length) throw new Error("The bank didn't return any questions for this role.");
     drillPool = qs;
     store.set("grc_drill_pool", JSON.stringify({ questions: qs, at: new Date().toISOString() }));

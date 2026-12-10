@@ -1437,6 +1437,31 @@ test("calibration: a consent refused after Start shows in Settings too, without 
   } finally { env.cleanup(); }
 });
 
+test("Drills: bank questions picked for the résumé, answered after 'Delete practice memory', are dropped, not saved again", async () => {
+  const saved = { revision: 3, profile: { job_description: "JD text", resume_text: "CV text" }, coaching_memory: null };
+  const bank = deferred();
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "GET") return { status: 200, body: saved };
+    if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 204 };
+    if (req.path === "/questions") return bank.promise;
+  } });
+  try {
+    await settle();
+    assert.equal(env.$("jd").value, "JD text");
+    await env.nav("drills").click();
+    const asked = env.$("dr-bank").click();                         // picked from the résumé and JD...
+    await settle();
+    await env.nav("settings").click();
+    await env.$("mem-delete").click();                              // ...which are deleted while it is out
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+    bank.resolve({ status: 200, body: { questions: [{ question_id: "b1", question_text: "From the deleted résumé" }] } });
+    await asked; await settle();
+    assert.equal(env.storage.has("grc_drill_pool"), false);
+    await env.nav("drills").click();
+    assert.equal(env.$("dr-bank").textContent, "Get questions for your role from the bank");
+  } finally { env.cleanup(); }
+});
+
 /* ---------- more late replies and retries ---------- */
 test("Settings: a memory read answered after 'Delete practice memory' doesn't bring the deleted résumé back", async () => {
   const saved = { revision: 3, profile: { job_description: "JD text", resume_text: "CV text" }, coaching_memory: null };

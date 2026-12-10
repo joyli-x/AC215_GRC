@@ -333,6 +333,8 @@ def install(app, gateway):
                     "bank_version": selection.get("bank_version"), "followup": None}
 
         def save(current):
+            if document is not None and current.get("memory_id") != document.get("memory_id"):
+                raise HTTPException(409, "Practice memory was deleted while selecting questions; start again")
             if document is None and current["revision"] != (revive_from or 0):
                 raise HTTPException(409, "Learner state changed while selecting questions; retry selection")
             if document and current["profile"] != document["profile"]:
