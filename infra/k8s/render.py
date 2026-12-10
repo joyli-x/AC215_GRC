@@ -132,8 +132,13 @@ def manifests(project, region, repository, tag, namespace="grc", domain="", mode
         ingress = add("Ingress", "frontend", spec={"rules": [{"host": domain, "http": {"paths": [{
             "path": "/", "pathType": "Prefix", "backend": {"service": {"name": "frontend", "port": {"number": 3000}}}}]}}]})
         ingress["apiVersion"] = "networking.k8s.io/v1"
+        # Plain http is answered by the load balancer with a redirect, never by the app: the identity cookie is
+        # never set without Secure (nginx then sends HSTS on https, so later visits skip http altogether).
+        https_only = add("FrontendConfig", "grc-https-only", spec={"redirectToHttps": {"enabled": True}})
+        https_only["apiVersion"] = "networking.gke.io/v1beta1"
         ingress["metadata"]["annotations"] = {"kubernetes.io/ingress.class": "gce",
-            "networking.gke.io/managed-certificates": "grc-tls", "kubernetes.io/ingress.global-static-ip-name": "grc-frontend"}
+            "networking.gke.io/managed-certificates": "grc-tls", "kubernetes.io/ingress.global-static-ip-name": "grc-frontend",
+            "networking.gke.io/v1beta1.FrontendConfig": "grc-https-only"}
         # GCE defaults to a short request timeout; video analysis may take several minutes.
         backend = add("BackendConfig", "grc-long-requests", spec={"timeoutSec": 900})
         backend["apiVersion"] = "cloud.google.com/v1"

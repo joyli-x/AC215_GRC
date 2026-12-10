@@ -733,3 +733,44 @@ def test_a_run_that_reused_a_practice_folder_keeps_the_result_another_run_saved(
     monkeypatch.setattr(main, "remember", remember_alone)
     asyncio.run(main.keep_answer({"session_id": sid, "by": "run B"}, "u1", "", made_folder=False, fresh=False, claimed=False))
     assert not (tmp_path / sid / "result.json").exists() and (tmp_path / sid / "owner.json").exists()
+
+
+def test_a_result_saved_between_the_compare_and_the_delete_stays(monkeypatch):
+    """Audit: on GCS the run read result.json, found its own text, then deleted by name. Another run of the same
+    attempt that saved its result in between lost it. The delete now names the generation that was compared."""
+    from google.api_core.exceptions import PreconditionFailed
+    key = "sessions/p_same/result.json"
+    rows = {key: (1, b'{"by": "this run"}')}
+
+    class Blob:
+        def __init__(self, generation):
+            self.generation = generation
+
+        def download_as_bytes(self, if_generation_match=None):
+            if rows[key][0] != if_generation_match:
+                raise PreconditionFailed("changed")
+            body = rows[key][1]
+            rows[key] = (2, b'{"by": "the other run"}')     # the other run saves right after this read
+            return body
+
+        def delete(self, if_generation_match=None):
+            if rows[key][0] != if_generation_match:
+                raise PreconditionFailed("changed")
+            del rows[key]
+
+    class Bucket:
+        def get_blob(self, name):
+            return Blob(rows[name][0]) if name in rows else None
+
+        def blob(self, name):
+            raise AssertionError("an unconditional handle would delete whatever is there")
+
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "b")
+    monkeypatch.setattr(main, "_bucket", lambda: Bucket())
+    monkeypatch.setattr(main, "store_delete_quietly", lambda *a: (_ for _ in ()).throw(AssertionError("unconditional")))
+    main.drop_own_result("p_same", '{"by": "this run"}')
+    assert rows[key] == (2, b'{"by": "the other run"}')
+    rows[key] = (3, b'{"by": "this run"}')
+    Blob.download_as_bytes = lambda self, if_generation_match=None: rows[key][1]
+    main.drop_own_result("p_same", '{"by": "this run"}')     # nobody else wrote: ours goes
+    assert key not in rows

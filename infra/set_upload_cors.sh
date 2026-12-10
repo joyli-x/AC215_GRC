@@ -14,7 +14,13 @@ SESSIONS_BUCKET="${SESSIONS_BUCKET:-ac215-grc-sessions}"
 
 # Reading needs only viewer access; changing needs storage admin, which CD's deploy account doesn't have. The URLs
 # rarely change, so a deploy normally finds them already allowed and changes nothing.
-current=$(gcloud storage buckets describe "gs://$SESSIONS_BUCKET" --project "$PROJECT" --format 'json(cors_config)' 2>/dev/null || echo '{}')
+if ! current=$(gcloud storage buckets describe "gs://$SESSIONS_BUCKET" --project "$PROJECT" --format 'json(cors_config)' 2>/dev/null); then
+  if [ -z "${FRONTEND_ORIGINS:-}" ]; then   # unknown is not empty: writing now would drop origins already allowed
+    echo "!! couldn't read CORS on gs://$SESSIONS_BUCKET: left unchanged. Check access, then run: bash infra/set_upload_cors.sh" >&2
+    exit 0
+  fi
+  current='{}'                              # FRONTEND_ORIGINS replaces whatever is there anyway
+fi
 if [ -z "${FRONTEND_ORIGINS:-}" ]; then
   # Cloud Run gives a service two URLs (project-number and hash forms); the annotation lists both.
   urls=$(gcloud run services describe frontend --region "$REGION" --project "$PROJECT" \

@@ -16,6 +16,11 @@ docs/gaze_training_data.md.
       --base inputs_team_v1 --out inputs_v2
   gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/
 
+Anyone can send a consented calibration with step labels of their choosing, so only reviewed sessions train
+automatically: --write-approval lists this run's accepted sessions with hashes of their labels and features;
+keep the ones you can vouch for (people you recruited, who told you their session id) and upload it as
+gs://ac215-grc-ml/training/gaze/automation/approved_sessions.json. --approved takes the same file here.
+
 --base copies an existing input folder (e.g. the team's own recordings) into --out first, so one
 pipeline run trains on both. Sessions already in --base are skipped. App clips carried over from
 --base are re-checked against their session's consent.json: if consent was withdrawn (or the
@@ -24,6 +29,7 @@ consent.json is gone), their frames and labels are dropped from --out and report
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import tempfile
@@ -217,17 +223,27 @@ def scrub_report(path: Path, person: str) -> int:
 
 # ---------------------------------------------------------------- main
 
-def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:
+def review_hashes(task: dict, features: Path) -> dict:
+    """What a reviewer approves: this session's step labels and features, so a session relabelled or re-recorded
+    after review is not the one approved."""
+    return {"task_sha256": hashlib.sha256(json.dumps(task, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+            "features_sha256": hashlib.sha256(features.read_bytes()).hexdigest()}
+
+
+def ingest(sessions_root: str, out: Path, base: Path | None = None, approved: dict | None = None) -> dict:
     """Build the inputs in a sibling folder and put it in place of --out only once everything worked: a run
     that stops partway (a consent.json it can't read while pruning) never leaves withdrawn users' features
-    in --out for the next upload step to pick up."""
+    in --out for the next upload step to pick up.
+
+    approved ({session_id: review_hashes}) accepts only those sessions, as reviewed: anyone can send a consented
+    calibration with labels of their choosing, so automatic runs (prepare_inputs.py) take only reviewed ones."""
     out = out.resolve()
     stage = out.with_name(out.name + ".partial")
     shutil.rmtree(stage, ignore_errors=True)
     if out.exists():
         shutil.copytree(out, stage)                      # a re-run adds to what is there
     try:
-        summary = _build(sessions_root, stage, base)
+        summary = _build(sessions_root, stage, base, approved)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
@@ -263,7 +279,7 @@ def merge_base(base: Path, out: Path):
             target.write_text(json.dumps(doc, indent=1) + "\n")
 
 
-def _build(sessions_root: str, out: Path, base: Path | None) -> dict:
+def _build(sessions_root: str, out: Path, base: Path | None, approved: dict | None = None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     (out / "labels").mkdir(exist_ok=True)
     (out / "frames").mkdir(exist_ok=True)
@@ -298,6 +314,11 @@ def _build(sessions_root: str, out: Path, base: Path | None) -> dict:
                 reason, stats = check_quality(frames, task["steps"])
                 row.update(stats)
             if reason is None:
+                row["review"] = review_hashes(task, local)
+                seen = approved.get(session) if approved is not None else None
+                if approved is not None and {k: (seen or {}).get(k) for k in row["review"]} != row["review"]:
+                    reason = "awaiting review: not in the approved list as it is now (docs/gaze_training_data.md)"
+            if reason is None:
                 (out / "frames" / clip).mkdir(parents=True, exist_ok=True)
                 shutil.copy2(local, out / "frames" / clip / "evaluate.parquet")
                 per_user.setdefault(user, []).append({
@@ -322,6 +343,7 @@ def _build(sessions_root: str, out: Path, base: Path | None) -> dict:
     summary = {"ingested_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "sessions_root": sessions_root, "base": str(base) if base else None,
                "sessions_seen": len(report), "accepted": len(accepted),
+               "awaiting_review": sum(1 for r in report if str(r.get("reason", "")).startswith("awaiting review")),
                "new_people": len({r["person"] for r in accepted}),
                "new_camera_minutes": round(sum(r.get("camera_s", 0) for r in accepted) / 60, 2),
                "base_clips": sum(1 for p in (base / "frames").iterdir() if p.is_dir())
@@ -337,8 +359,15 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--sessions", required=True, help="gs://.../sessions or a local folder of session folders")
     ap.add_argument("--out", type=Path, required=True, help="new local input folder to write")
     ap.add_argument("--base", type=Path, help="existing input folder to include (e.g. the team's recordings)")
+    ap.add_argument("--approved", type=Path, help="approved_sessions.json: accept only these sessions, as reviewed")
+    ap.add_argument("--write-approval", type=Path,
+                    help="write approved_sessions.json for every session accepted here: delete the ones you can't vouch for")
     args = ap.parse_args(argv)
-    s = ingest(args.sessions, args.out, args.base)
+    approved = json.loads(args.approved.read_text())["sessions"] if args.approved else None
+    s = ingest(args.sessions, args.out, args.base, approved)
+    if args.write_approval:
+        args.write_approval.write_text(json.dumps({"sessions": {
+            r["session_id"]: r["review"] for r in s["sessions"] if r.get("status") == "accepted"}}, indent=1) + "\n")
     for r in s["sessions"]:
         print(f"  {r['status']:8s} {r['session_id']}" + (f"   ({r['reason']})" if r.get("reason") else
                                                         f"   {r.get('camera_s')} s eye contact"))

@@ -15,7 +15,7 @@ accessed as a managed API. No Gemini fine-tuning is claimed.
 | Deploy on main merge | `deploy.yml` consumes successful CI runs from pushes to main | Only the tested SHA is checked out; superseded commits are rejected |
 | API/backend line coverage ≥70% | `infra/ci/unit.sh`, coverage XML and function-level gap inventories | Enforced per first-party backend service; frontend has tests but no mandatory coverage percentage |
 | Preprocess/train/evaluate | Existing `gaze_pipeline.py` + `gaze_tasks.py` | Pipeline specification compiles locally; real retraining requires Vertex access |
-| Automatic retraining | `retrain.yml`, `prepare_inputs.py` | Relevant source changes and current consented data are versioned; scheduled detection runs daily |
+| Automatic retraining | `retrain.yml`, `prepare_inputs.py` | Relevant source changes and current consented, reviewed data are versioned; scheduled detection runs daily |
 | Only passing models deploy | `gate.py`, `release.py`, `serving.py`, `promote.sh` | Tested approval, rejection, stale candidates, checksum/library mismatch and actual model-driven HTTP response |
 
 ## Runtime architecture
@@ -139,7 +139,10 @@ data before future schema-changing releases.
 1. After successful main CI, or on the daily scheduled check, prepare the current data snapshot.
    A manual workflow dispatch can force a re-evaluation, but still requires successful CI for HEAD.
 2. Fetch the fixed curated base; re-check current calibration consent, completion and quality.
-   Copy labels/extracted features only, never raw app video. Previously withdrawn app sessions do
+   App sessions count only once a reviewer has approved them in
+   `training/gaze/automation/approved_sessions.json` (anyone can send a consented calibration with labels
+   of their choosing; without that file, runs train on the curated team data alone; see
+   `docs/gaze_training_data.md`). Copy labels/extracted features only, never raw app video. Previously withdrawn app sessions do
    not survive through an older auto-ingest base. New arbitrary DVC clips still need labels and
    feature extraction before inclusion in the curated base; changing `data.dvc` alone is not labelled data.
 3. Hash content and ML source version. No effective change means no training. Upload new objects

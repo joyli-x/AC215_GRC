@@ -545,28 +545,38 @@ def save_upload(session_id: str, ext: str, fileobj) -> str:
     return str(media_path)
 
 
+_local_results = threading.Lock()         # local store: a result's compare and delete as one step
+
+
 def save_result(session_id: str, result: dict) -> str:
     """Write result.json; returns the text written."""
     text = json.dumps(result, indent=1)
     if SESSIONS_BUCKET:
         bucket_write(f"sessions/{session_id}/result.json", text.encode())
     else:
-        (SESSIONS_DIR / session_id).mkdir(parents=True, exist_ok=True)
-        (SESSIONS_DIR / session_id / "result.json").write_text(text)
+        with _local_results:
+            (SESSIONS_DIR / session_id).mkdir(parents=True, exist_ok=True)
+            (SESSIONS_DIR / session_id / "result.json").write_text(text)
     return text
 
 
 def drop_own_result(session_id: str, written: str | None):
     """Delete result.json only while it is the one this run wrote: in a practice folder another run of the same
     attempt may have saved its own since."""
+    if written is None:
+        return
     try:
-        if SESSIONS_BUCKET:
-            stored = bucket_read(f"sessions/{session_id}/result.json")
-        else:
+        if SESSIONS_BUCKET:                 # the delete names the generation compared, never a newer one
+            blob = _bucket().get_blob(f"sessions/{session_id}/result.json")
+            if blob is not None and blob.download_as_bytes(if_generation_match=blob.generation) == written.encode():
+                blob.delete(if_generation_match=blob.generation)
+            return
+        with _local_results:
             path = SESSIONS_DIR / session_id / "result.json"
-            stored = path.read_bytes() if path.exists() else None
-        if written is not None and stored == written.encode():
-            store_delete_quietly(session_id, "result.json")
+            if path.exists() and path.read_bytes() == written.encode():
+                path.unlink(missing_ok=True)
+    except (NotFound, PreconditionFailed):
+        pass                                # gone, or another run's result is there now: keep it
     except Exception as exc:
         log_stage(session_id, "cleanup", time.monotonic(), "error", type(exc).__name__)
 

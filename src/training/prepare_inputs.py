@@ -1,5 +1,7 @@
-"""Build a content-addressed input snapshot from curated inputs and currently consented calibrations.
+"""Build a content-addressed input snapshot from curated inputs and currently consented, reviewed calibrations.
 
+App sessions count only once a reviewer has approved them (APPROVED_KEY in the ML bucket, written by hand
+after reading a local ingest's report): a consented calibration's labels are whatever its sender chose.
 Only labels and extracted features are copied, never raw user videos. An input manifest is written
 last; consumers must not train on a half-uploaded snapshot. Scheduled runs skip an already
 evaluated snapshot/commit. Passing --force allows an explicit re-evaluation with the same data.
@@ -15,6 +17,8 @@ from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 
 import ingest_sessions
+
+APPROVED_KEY = "training/gaze/automation/approved_sessions.json"   # {"sessions": {session_id: review hashes}}
 
 
 def split_uri(uri):
@@ -65,7 +69,11 @@ def prepare(client, base_uri, sessions_uri, bucket_name, commit, *, force=False,
             raise ValueError(f"No curated labels under {base_uri}: point --base-uri at the input version itself")
         if any(p.name.startswith("app_") for p in (base / "labels").glob("*.json")):
             raise ValueError("Base must be the curated team data; app consent must be rechecked each run")
-        report = ingest_sessions.ingest(sessions_uri, merged, base=base)
+        try:
+            approved = json.loads(bucket.blob(APPROVED_KEY).download_as_text())["sessions"]
+        except NotFound:
+            approved = {}                    # nobody reviewed anything yet: the curated team data alone
+        report = ingest_sessions.ingest(sessions_uri, merged, base=base, approved=approved)
         digest, files = snapshot_digest(merged)
         last = bucket.blob("training/gaze/automation/last_evaluated.json")
         try:
@@ -94,7 +102,8 @@ def prepare(client, base_uri, sessions_uri, bucket_name, commit, *, force=False,
                 if json.loads(marker.download_as_text()).get("sha256") != digest:
                     raise ValueError("Snapshot completeness marker mismatch")
         return {"changed": changed, "inputs_version": version, "input_sha256": digest, "git_commit": commit,
-                "accepted_sessions": report["accepted"], "source_version": source_version}
+                "accepted_sessions": report["accepted"], "awaiting_review": report["awaiting_review"],
+                "source_version": source_version}
 
 
 if __name__ == "__main__":

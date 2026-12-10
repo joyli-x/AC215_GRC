@@ -12,7 +12,7 @@ if __name__ == "__main__":
     data = manifests("test-project", "us-central1", "grc", "a" * 40, domain="interview.example.org")
     native, custom = 0, []
     for obj in data["items"]:
-        if obj["apiVersion"] in {"networking.gke.io/v1", "cloud.google.com/v1"}:
+        if obj["apiVersion"] in {"networking.gke.io/v1", "networking.gke.io/v1beta1", "cloud.google.com/v1"}:
             custom.append(obj["kind"])
             continue
         kubernetes_validate.validate(obj, "1.34.0", strict=True)

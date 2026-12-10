@@ -420,7 +420,9 @@ The steps are chained with `&&`: if ingest stops partway, nothing is uploaded or
 is left as it was (ingest builds `inputs_v2.partial` and swaps it in only once everything worked).
 
 `inputs_v2/ingest_report.json` lists every session: accepted, or skipped and why (no consent,
-withdrawn, task not finished, features not kept, face not visible, mirrored video, ...).
+withdrawn, task not finished, features not kept, face not visible, mirrored video, not reviewed, ...).
+Anyone can send a consented calibration with labels of their choosing: train only on sessions you can vouch
+for (`--approved`, `--write-approval`; "Review before training" in `docs/gaze_training_data.md`).
 App clips copied from `--base` are checked again: if the user has since withdrawn (or the session's
 `consent.json` is gone), they are left out of `--out` and listed as `removed`. `--base` is added to what
 `--out` already holds, never copied over it: running the same command again keeps the newer label files

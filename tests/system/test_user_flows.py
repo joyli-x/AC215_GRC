@@ -102,6 +102,16 @@ def upload_and_analyze(page: Page, clip: Path):
     expect(page.locator("#view-results")).to_be_visible(timeout=ANALYZE_TIMEOUT)
 
 
+@pytest.mark.parametrize("proto, hsts", [("https", "max-age=31536000"), ("http", None)])
+def test_https_visits_are_told_to_stay_on_https(proto, hsts):
+    """Audit: on GKE the page was also served over plain http, where the identity cookie goes out without Secure.
+    Behind https the frontend now sends HSTS, on the page and on /api; plain http (compose) gets none."""
+    import httpx
+    for path in ("/", "/api/health"):
+        reply = httpx.get(FRONTEND_URL + path, headers={"X-Forwarded-Proto": proto}, timeout=30)
+        assert reply.headers.get("strict-transport-security") == hsts, path
+
+
 def test_health_pill_shows_api_reachable(app: Page):
     # "starting" is a scaled-to-zero service waking up (GET /health), not an outage
     expect(app.locator("#pill-text")).to_have_text(re.compile(r"API · (ok|.* (down|starting))"))

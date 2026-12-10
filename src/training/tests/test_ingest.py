@@ -235,3 +235,32 @@ def test_a_withdrawn_users_rows_can_be_scrubbed_from_uploaded_reports(sessions, 
     after = json.loads(report.read_text())["sessions"]
     assert not any(r.get("person") == user or str(r.get("clip", "")).startswith(user) for r in after)
     assert len(after) == len(before) - sum(1 for r in before if r.get("person") == user)
+
+
+def test_with_an_approved_list_only_those_sessions_as_reviewed_are_accepted(sessions, tmp_path):
+    """Audit: anyone can mint cookies and send consented calibrations with made-up step labels; the daily retrain
+    took them all, and each cookie voted as one person in the gate. A reviewer now approves sessions by id and
+    content: a session changed after review, or never reviewed, waits."""
+    first = ing.ingest(str(sessions), tmp_path / "review")
+    hashes = {r["session_id"]: r["review"] for r in first["sessions"] if r.get("status") == "accepted"}
+    assert set(hashes) == {"good1", "good2", "good3"} and all(len(h["features_sha256"]) == 64 for h in hashes.values())
+    task = sessions / "good2/gaze_task.json"
+    doc = json.loads(task.read_text())
+    doc["steps"][1]["target"] = "desk_note"                    # relabelled after review
+    task.write_text(json.dumps(doc))
+    s = ing.ingest(str(sessions), tmp_path / "out", approved={"good1": hashes["good1"], "good2": hashes["good2"]})
+    status = {r["session_id"]: r.get("reason", "accepted") for r in s["sessions"]}
+    assert status["good1"] == "accepted"
+    assert "awaiting review" in status["good2"] and "awaiting review" in status["good3"]
+    assert sorted(p.name for p in (tmp_path / "out/frames").iterdir()) == ["app_u1u1u1u1u1u1_good1"]
+    assert ing.ingest(str(sessions), tmp_path / "none", approved={})["accepted"] == 0
+
+
+def test_the_command_line_writes_and_reads_an_approval(sessions, tmp_path):
+    ing.main(["--sessions", str(sessions), "--out", str(tmp_path / "review"), "--write-approval", str(tmp_path / "a.json")])
+    doc = json.loads((tmp_path / "a.json").read_text())
+    assert set(doc["sessions"]) == {"good1", "good2", "good3"}
+    del doc["sessions"]["good3"]                                    # the reviewer can't vouch for this one
+    (tmp_path / "a.json").write_text(json.dumps(doc))
+    ing.main(["--sessions", str(sessions), "--out", str(tmp_path / "out"), "--approved", str(tmp_path / "a.json")])
+    assert sorted(p.name.split("_")[-1] for p in (tmp_path / "out/frames").iterdir()) == ["good1", "good2"]

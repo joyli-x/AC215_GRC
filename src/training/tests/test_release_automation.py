@@ -9,6 +9,7 @@ from google.api_core.exceptions import NotFound, PreconditionFailed
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gate  # noqa: E402
 import gaze_tasks  # noqa: E402
+import ingest_sessions  # noqa: E402
 import prepare_inputs  # noqa: E402
 import release  # noqa: E402
 from test_gate import GOOD, RULES, metrics, write_run  # noqa: E402
@@ -127,8 +128,26 @@ class Cloud:
         return [self.blob(name) for name in self.objects if name.startswith(prefix)]
 
 
+def approve_all(client, sessions, tmp_path):
+    """What a reviewer uploads after reading a local ingest's report."""
+    report = ingest_sessions.ingest(str(sessions), tmp_path / "review")
+    client.objects[prepare_inputs.APPROVED_KEY] = json.dumps({"sessions": {
+        r["session_id"]: r["review"] for r in report["sessions"] if r.get("status") == "accepted"}}).encode()
+
+
+def test_unreviewed_app_sessions_never_reach_an_automatic_snapshot(consented_sessions, tmp_path):
+    client = Cloud()
+    alone = prepare_inputs.prepare(client, "gs://ml/curated", str(consented_sessions), "ml", "commit1")
+    assert alone["accepted_sessions"] == 0 and alone["awaiting_review"] == 3
+    assert not [n for n in client.objects if "/frames/app_" in n or "/labels/app_" in n]
+    approve_all(client, consented_sessions, tmp_path)
+    reviewed = prepare_inputs.prepare(client, "gs://ml/curated", str(consented_sessions), "ml", "commit1")
+    assert reviewed["accepted_sessions"] == 3 and reviewed["awaiting_review"] == 0
+
+
 def test_data_versioning_idempotency_and_revocation(consented_sessions, tmp_path):
     client = Cloud()
+    approve_all(client, consented_sessions, tmp_path)
     first = prepare_inputs.prepare(client, "gs://ml/curated", str(consented_sessions), "ml", "commit1", source_version="ml1")
     assert first["changed"] and first["accepted_sessions"] == 3
     client.objects["training/gaze/automation/last_evaluated.json"] = json.dumps(first).encode()
@@ -146,8 +165,9 @@ def test_data_versioning_idempotency_and_revocation(consented_sessions, tmp_path
     assert revoked["input_sha256"] != first["input_sha256"] and revoked["accepted_sessions"] == 2
 
 
-def test_snapshot_integrity_and_unsafe_base_paths(consented_sessions):
+def test_snapshot_integrity_and_unsafe_base_paths(consented_sessions, tmp_path):
     client = Cloud()
+    approve_all(client, consented_sessions, tmp_path)
     prepare_inputs.prepare(client, "gs://ml/curated", str(consented_sessions), "ml", "commit1")
     corrupted = next(name for name in client.objects if name.endswith("evaluate.parquet"))
     client.objects[corrupted] = b"tampered"

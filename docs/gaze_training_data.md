@@ -241,7 +241,8 @@ into `ingest_report.json`. Only the features are copied, never video.
 cd "$ROOT/src/training"
 rm -rf inputs_team_v1 && mkdir inputs_team_v1 &&
   gcloud storage rsync -r gs://ac215-grc-ml/training/gaze/inputs/v1 inputs_team_v1 &&
-  uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 &&
+  uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --base inputs_team_v1 --out inputs_v2 \
+    --approved approved_sessions.json &&
   gcloud storage cp -r inputs_v2/* gs://ac215-grc-ml/training/gaze/inputs/v2/ &&
   ./run_pipeline.sh v2
 ```
@@ -253,6 +254,25 @@ is left as it was (ingest builds `inputs_v2.partial` and swaps it in only once e
 
 App users appear in results as `app_<first 12 characters of their hash>`, and the evaluation
 holds each of them out as a person, like the team members.
+
+### Review before training
+
+Anyone can get a cookie, consent and send a calibration whose step labels are whatever they chose, and each
+cookie counts as one more person in the gate's held-out checks. So only sessions a reviewer has approved
+train: read `ingest_report.json` and keep the sessions you can vouch for (people you recruited, who told you
+their session id). `--write-approval` lists every accepted session with hashes of its labels and features; a
+session relabelled or re-recorded after review no longer matches and waits again.
+
+```zsh
+uv run python ingest_sessions.py --sessions gs://ac215-grc-sessions/sessions --out inputs_review \
+  --write-approval approved_sessions.json
+# delete the entries you can't vouch for, then:
+gcloud storage cp approved_sessions.json gs://ac215-grc-ml/training/gaze/automation/approved_sessions.json
+```
+
+The automatic retrain (`prepare_inputs.py`, `retrain.yml`) reads that file and takes no other app session;
+without it, it trains on the curated team data alone. For a manual run, pass `--approved approved_sessions.json`
+to the ingest above.
 
 ## Withdrawal and deletion
 
@@ -295,6 +315,9 @@ for f in $(gcloud storage ls "gs://ac215-grc-ml/training/gaze/inputs/*/ingest_re
 done
 rm -f report.json
 ```
+
+`automation/approved_sessions.json` holds only session ids and hashes, no features; a withdrawn session in it
+is skipped by the consent check, so it can stay (or be deleted from the file).
 
 Training images (`grc-training` in Artifact Registry) hold no inputs: `src/training/.dockerignore` leaves out
 `inputs_*/`, `*.partial/`, `report.json` and every CSV and parquet file at any depth. An image built from

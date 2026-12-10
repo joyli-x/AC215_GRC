@@ -141,3 +141,13 @@ def test_no_script_puts_the_smoke_cookie_in_the_evidence():
     for script in (ROOT / "infra/k8s").glob("*.sh"):
         for state in re.findall(r'--state\s+"?([^"\s]+)', script.read_text()):
             assert "EVIDENCE_DIR" not in state, (script.name, state)
+
+
+def test_the_gke_ingress_redirects_plain_http_to_https():
+    """Audit: http://APP_DOMAIN reached the app, which set the identity cookie without Secure."""
+    items = module("render").manifests("p", "us-central1", "grc", "a" * 40, domain="interview.example.org")["items"]
+    by_kind = {o["kind"]: o for o in items}
+    ingress = by_kind["Ingress"]["metadata"]["annotations"]
+    config = by_kind["FrontendConfig"]
+    assert ingress["networking.gke.io/v1beta1.FrontendConfig"] == config["metadata"]["name"]
+    assert config["spec"]["redirectToHttps"]["enabled"] is True
