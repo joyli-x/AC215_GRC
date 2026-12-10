@@ -10,6 +10,7 @@
 // page's setInterval callbacks of that period once; `env.fire(ms)` runs its pending setTimeout callbacks of that delay now.
 // With `face` the live hints' model loads (tests/fake-mediapipe.js) and each frame it reads is face() (a Face
 // Landmarker result); without it the model fails to load, as it does offline. `env.fire(100)` runs the next frame.
+// With `modelGate` (a promise) the model finishes loading, or fails, only once it resolves (a first visit, a slow network).
 // An XHR's upload ends when its reply comes, unless the route calls `req.bodySent()`: the whole body is sent, and a
 // reply it holds back is still to come (Cancel then aborts an upload that has finished). A reply's `headers` (e.g.
 // {"Retry-After": "5"}) are what fetch's `headers.get` and the XHR's getResponseHeader read.
@@ -102,7 +103,7 @@ let instance = 0;
 // Installs the fake browser and loads a fresh copy of app.js. `route(req)` answers fetch and XHR requests
 // ({path, method, cookie, headers, body}); it may return a promise to hold a reply back. `storage` seeds localStorage.
 export async function loadApp({ cookieEnabled = true, reducedMotion = true, route = () => undefined, storage: seed = {},
-  camera = false, face = null } = {}) {
+  camera = false, face = null, modelGate = null } = {}) {
   const env = { cookie: false, calls: [], intervals: [], cookieEnabled, recorders: [], tracks: [], objectUrls: new Map() };
   const asksForIdentity = (req) => req.method === "GET" && req.path === "/me" && req.headers["X-GRC-Page"] === "1";
   const reply = (req) => Promise.resolve(route(req)).then((res) => res || defaultRoute(req)).then((res) => {
@@ -121,7 +122,7 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
   const storage = new Map(Object.entries(seed));
   const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   // the live hints' model and what it sees: a 16:9 camera frame, and a plain grey picture for the lighting check
-  set("fakeFace", face);
+  set("fakeFace", face); set("fakeModelGate", modelGate);
   if (face) Object.assign(byId("preview"), { readyState: 4, videoWidth: 1280, videoHeight: 720 });
   const ctx2d = { drawImage() {}, getImageData: (_x, _y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(128) }) };
   const createElement = (tag) => { const e = new FakeEl(tag); if (face && tag === "canvas") e.getContext = () => ctx2d; return e; };

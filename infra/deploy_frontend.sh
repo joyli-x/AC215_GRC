@@ -10,7 +10,7 @@ PROJECT="${PROJECT:-ac215-peter}"
 REGION="${REGION:-us-central1}"
 AR_REPO="${AR_REPO:-grc}"
 SERVICE="${SERVICE:-frontend}"
-SA="frontend@$PROJECT.iam.gserviceaccount.com"
+SA="$SERVICE@$PROJECT.iam.gserviceaccount.com"          # the account created below, under the same name
 TAG="${TAG:-$(git rev-parse --short HEAD)$([ -n "$(git status --porcelain -- src/frontend)" ] && echo -dirty || true)}"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/$SERVICE:$TAG"
 
@@ -35,5 +35,5 @@ gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PRO
 URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format 'value(status.url)')
 echo "== deployed: $URL"
 # Big answers are PUT straight to the sessions bucket from this page: allow every URL it answers on.
-PROJECT="$PROJECT" REGION="$REGION" bash infra/set_upload_cors.sh
+FRONTEND_SERVICE="$SERVICE" PROJECT="$PROJECT" REGION="$REGION" bash infra/set_upload_cors.sh
 curl -s "$URL/api/health"; echo

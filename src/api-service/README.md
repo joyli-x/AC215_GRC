@@ -104,7 +104,7 @@ saved could be found or deleted again. Such a request keeps nothing: `/analyze` 
 `GET /me` when it opens, so its later requests carry the cookie. Only that call gets a new cookie: a link or form from
 another site arrives without the `SameSite=Strict` cookie even when the browser has one, and setting a new one then
 would cut the browser off from its history (a custom header can't be sent cross-site without a CORS preflight, which
-is never granted). JSON bodies over 512 KiB are `413`; only `/analyze` and calibration take big (multipart) bodies.
+is never granted). JSON bodies over 512 KiB are `413`; only `/analyze` and calibration take big (multipart) bodies: up to 33 MiB with a bucket (the page sends a video over 30 MiB by signed URL), 501 MiB without one (local compose), counted as they stream in, since FastAPI parses every form field into memory first.
 
 With curl, keep a cookie jar and call `/me` first, or nothing is kept:
 

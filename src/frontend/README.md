@@ -191,8 +191,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   connection) and recording works as before. If it loaded but 20 frames in a row fail (no WebGL, a lost GPU), the
   hints stop with their own notice that doesn't blame the connection (`live-gaze.js` sends `reason: "load"` or
   `"frames"`, `liveHintsOffText`). The notice stays through a recording and after it (no update comes once the
-  hints give up, so the page keeps it); if they give up during one, or are turned on during one (say, off and on
-  again), there is no "Live estimate", which would cover only part of the take (`recordingShare`).
+  hints give up, so the page keeps it); if they give up during one, are turned on during one (say, off and on
+  again), or are still loading their model when it starts (a first visit, a slow network), there is no "Live
+  estimate", which would cover only part of the take (`recordingShare`).
   The Calibrate button opens a popup (also opened by Re-calibrate in Settings): a new `cal…` session id of its
   own (never the Session ID field, and never reused by an answer), `POST /sessions/{id}/consent`
   `{training_consent, consent_version}`, then `/calibration`; after consent the popup shows the `withdraw_code` and

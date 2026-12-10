@@ -4467,3 +4467,43 @@ test("Results' round box: another tab answering the question it names moves it o
     assert.equal(env.$("re-round-next").textContent, "Get my follow-up question →");
   } finally { env.cleanup(); }
 });
+
+/* ---------- round-32 audit: a take started while the live hints' model is still loading ---------- */
+
+test("a take started while the live hints' model is still loading: no 'Live estimate' if it loads (it would cover only the end of the take), its notice if it fails", async () => {
+  for (const loads of [true, false]) {
+    const gate = deferred();                                        // a first visit or a slow network: the model takes a while
+    const env = await loadApp({ camera: true, storage: { grc_think: "0" }, modelGate: gate.promise,
+      face: loads ? () => faceFrame("straight at the camera") : null });
+    const frames = async (n) => { for (let i = 0; i < n; i++) env.fire(100); await settle(); };
+    const take = async () => {
+      await env.$("cam-on").click(); await settle();
+      await env.$("rec-start").click();                             // Think time None: the 3-2-1, then the take
+      env.advance(4000); await settle(250);
+      assert.equal(env.recorders.at(-1).state, "recording", String(loads));
+    };
+    const make = document.createElement;                            // with no face, a canvas the failed model never reads
+    if (!loads) document.createElement = (tag) => { const e = make(tag); if (tag === "canvas") e.getContext = () => ({}); return e; };
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      await take();
+      assert.equal(env.$("gaze-text").textContent, "Loading eye-contact hint…", String(loads));
+      gate.resolve(); await settle(); await settle();               // it loads, or fails, partway through the take
+      await frames(5);
+      if (loads) assert.equal(env.$("gaze-text").textContent, "Looking at the camera");
+      await env.$("rec-stop").click(); await settle();
+      if (!loads) {
+        assert.equal(env.$("gaze-summary").hidden, false);
+        assert.equal(env.$("gaze-summary").textContent, liveHintsOffText("load"));
+        continue;
+      }
+      assert.equal(env.$("gaze-summary").hidden, true, env.$("gaze-summary").textContent);
+      await take();                                                 // the next take starts with the hints running: it gets one
+      await frames(5);
+      await env.$("rec-stop").click(); await settle();
+      assert.equal(env.$("gaze-summary").hidden, false);
+      assert.match(env.$("gaze-summary").textContent, /^Live estimate: you looked at the camera about 100%/);
+    } finally { document.createElement = make; env.cleanup(); }
+  }
+});

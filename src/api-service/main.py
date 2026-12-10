@@ -142,11 +142,19 @@ def log_stage(session_id: str, stage: str, started: float, status: str = "ok", e
 # ---- request size: only the two video routes take big bodies ----
 
 MAX_JSON_BODY = 512 * 1024                 # résumé + job description at their limits fit several times over
+MULTIPART_SLACK = 1024 * 1024              # a video form's fields and part headers, besides the video itself
+
+
+def video_body_max() -> int:
+    """The largest /analyze or calibration body. FastAPI parses every form field into memory before the route
+    runs, so this also bounds what junk fields can hold. With a bucket the page sends a video over 30 MiB by
+    signed URL (Cloud Run refuses bodies over 32 MiB anyway); only local compose takes a whole video inline."""
+    return 33 * 1024 * 1024 if SESSIONS_BUCKET else UPLOAD_MAX_BYTES + MULTIPART_SLACK
 
 
 class LimitBodies:
     """413 for a body over MAX_JSON_BODY on every route but /analyze and calibration (multipart, spooled to
-    disk). The rest is JSON parsed in memory: two 32 MiB bodies could exhaust an instance and kill the
+    disk; those are capped at video_body_max). The rest is JSON parsed in memory: two 32 MiB bodies could exhaust an instance and kill the
     analyses running on it. A plain ASGI middleware, so it also counts a body sent without Content-Length.
     It reads the (small) body itself before the route runs: FastAPI turns any error raised while it reads a
     model's body into a 400, so a refusal raised from inside the route's reads wouldn't arrive as a 413.
@@ -156,11 +164,13 @@ class LimitBodies:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        path = scope.get("path", "")
-        if scope["type"] != "http" or path == "/analyze" or (path.startswith("/sessions/") and path.endswith("/calibration")):
+        if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        path = scope.get("path", "")
         too_large = JSONResponse({"detail": "Request body too large."}, status_code=413)
         declared = dict(scope["headers"]).get(b"content-length", b"")
+        if path == "/analyze" or (path.startswith("/sessions/") and path.endswith("/calibration")):
+            return await self.video(scope, receive, send, declared, too_large)
         if declared.isdigit() and int(declared) > MAX_JSON_BODY:
             return await too_large(scope, receive, send)
         chunks, seen = [], 0
@@ -180,6 +190,37 @@ class LimitBodies:
         async def replay():
             return pending.pop() if pending else await receive()
         await self.app(scope, replay, send)
+
+    async def video(self, scope, receive, send, declared, too_large):
+        """The video routes' bodies stream through (spooled to disk, never held whole), counted as they come: past
+        video_body_max the parser is told the client left, and whatever it answers becomes this 413."""
+        limit = video_body_max()
+        if declared.isdigit() and int(declared) > limit:
+            return await too_large(scope, receive, send)
+        state = {"seen": 0, "over": False, "replied": False}
+
+        async def counted():
+            message = await receive()
+            if message["type"] == "http.request":
+                state["seen"] += len(message.get("body", b""))
+                if state["seen"] > limit:
+                    state["over"] = True
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def reply(message):
+            if not state["over"]:
+                return await send(message)
+            if not state["replied"]:
+                state["replied"] = True
+                await too_large(scope, receive, send)
+        try:
+            await self.app(scope, counted, reply)
+        except Exception:
+            if not state["over"]:
+                raise
+        if state["over"] and not state["replied"]:
+            await too_large(scope, receive, send)
 
 
 app.add_middleware(LimitBodies)

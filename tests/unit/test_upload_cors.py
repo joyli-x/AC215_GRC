@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 STUB = """#!/usr/bin/env bash
 case "$*" in
   "storage buckets describe"*) [ -n "${STUB_DESCRIBE_FAILS:-}" ] && exit 1; printf '%s' "$STUB_CORS" ;;
-  "run services describe"*) printf '%s' "$STUB_URLS" ;;
+  "run services describe ${STUB_SERVICE:-frontend} "*) printf '%s' "$STUB_URLS" ;;
+  "run services describe"*) printf '[]' ;;
   "storage buckets update"*)
     for a in "$@"; do [ "${prev:-}" = --cors-file ] && cp "$a" "$STUB_WROTE"; prev=$a; done ;;
 esac
@@ -45,3 +46,15 @@ def test_an_unreadable_cors_config_is_left_alone(tmp_path):
 def test_origins_given_outright_replace_even_an_unreadable_config(tmp_path):
     origins, _ = run(tmp_path, [], [], describe_fails=True, FRONTEND_ORIGINS="https://only.example.org")
     assert origins == ["https://only.example.org"]
+
+
+def test_a_frontend_deployed_under_another_name_gets_its_own_origin(tmp_path):
+    """Audit: SERVICE=frontend-staging bash infra/deploy_frontend.sh allowed only the service named 'frontend'."""
+    origins, _ = run(tmp_path, [], ["https://frontend-staging-x.run.app"], STUB_SERVICE="frontend-staging",
+                     FRONTEND_SERVICE="frontend-staging")
+    assert origins == ["https://frontend-staging-x.run.app"]
+
+
+def test_deploy_frontend_passes_its_service_name_and_runs_as_its_own_account():
+    script = (ROOT / "infra/deploy_frontend.sh").read_text()
+    assert 'FRONTEND_SERVICE="$SERVICE"' in script and 'SA="$SERVICE@' in script

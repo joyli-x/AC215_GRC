@@ -3,6 +3,7 @@
 # CORS allows PUT from every URL the frontend service answers on. Run by gcp_setup.sh and, because those
 # URLs exist only once the frontend is deployed, by deploy_frontend.sh after each deploy.
 #   bash infra/set_upload_cors.sh            # the deployed frontend service's URLs, added to those already allowed
+#   FRONTEND_SERVICE=frontend-staging bash infra/set_upload_cors.sh   # another Cloud Run frontend (deploy_frontend.sh's SERVICE)
 #   EXTRA_ORIGINS="https://app.example.org" bash infra/set_upload_cors.sh   # also another frontend (GKE, infra/k8s)
 #   FRONTEND_ORIGINS="https://a https://b" bash infra/set_upload_cors.sh    # exactly these, replacing the rest
 # Without FRONTEND_ORIGINS, origins already allowed stay: a Cloud Run deploy never drops the GKE app's origin.
@@ -23,7 +24,7 @@ if ! current=$(gcloud storage buckets describe "gs://$SESSIONS_BUCKET" --project
 fi
 if [ -z "${FRONTEND_ORIGINS:-}" ]; then
   # Cloud Run gives a service two URLs (project-number and hash forms); the annotation lists both.
-  urls=$(gcloud run services describe frontend --region "$REGION" --project "$PROJECT" \
+  urls=$(gcloud run services describe "${FRONTEND_SERVICE:-frontend}" --region "$REGION" --project "$PROJECT" \
     --format 'value(metadata.annotations."run.googleapis.com/urls")' 2>/dev/null || true)
   FRONTEND_ORIGINS=$(python3 - "$urls" "$current" "${EXTRA_ORIGINS:-}" <<'PY'
 import json, sys

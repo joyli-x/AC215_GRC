@@ -209,6 +209,8 @@ def _row(r) -> dict:
         created = d["created_at"]
         if created.tzinfo is None:                    # SQLite drops the zone; we always store UTC
             created = created.replace(tzinfo=timezone.utc)
+        else:                                         # Postgres sends it in the connection's time zone
+            created = created.astimezone(timezone.utc)
         d["created_at"] = created.strftime("%Y-%m-%dT%H:%M:%SZ")
     return d
 

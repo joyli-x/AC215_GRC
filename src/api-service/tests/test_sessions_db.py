@@ -39,6 +39,16 @@ def test_summarize_pulls_the_tracked_numbers():
     assert row["gaze_on_camera"] == 0.6 and row["face_visible"] == 1.0
 
 
+def test_a_time_read_back_in_another_zone_is_still_sent_as_utc():
+    """Audit: psycopg returns timestamptz in the connection's time zone; _row printed its wall time with a 'Z'."""
+    from datetime import datetime, timedelta, timezone
+    noon = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    row = {c.name: None for c in sessions_db.practice_sessions.columns}
+    row.update(session_id="s", user_hash="u", created_at=noon.astimezone(timezone(timedelta(hours=-5))))
+    from types import SimpleNamespace
+    assert sessions_db._row(SimpleNamespace(_mapping=row))["created_at"] == "2026-12-10T12:00:00Z"
+
+
 def test_summarize_tolerates_missing_parts():
     row = sessions_db.summarize({"session_id": "x", "status": "partial", "audio": None, "evaluation": None})
     assert row["score_mean"] is None and row["fillers_per_min"] is None and row["gaze_on_camera"] is None

@@ -1040,6 +1040,29 @@ def test_a_chunked_body_too_large_for_a_model_route_is_413_and_logged_as_one(cal
     assert [(e["http_status"], e["severity"]) for e in logged] == [(413, "WARNING")]
 
 
+def test_video_route_bodies_are_bounded_where_big_videos_go_by_signed_url(calls, monkeypatch, capsys):
+    """Audit: /analyze and calibration were never limited, and FastAPI parses every form field (up to 1 MiB each,
+    1000 of them) into memory before the route runs: a few cookieless 450 MiB bodies of text fields ran a 1 GiB
+    pod out of memory. With a bucket the page sends anything over 30 MiB by signed URL, so these routes take
+    33 MiB at most; without one (local compose) the 500 MiB upload limit stays."""
+    assert main.video_body_max() == main.UPLOAD_MAX_BYTES + main.MULTIPART_SLACK
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "a-bucket")
+    assert main.video_body_max() == 33 * 1024 * 1024
+    monkeypatch.setattr(main, "video_body_max", lambda: 256 * 1024)
+    client = browser()
+    junk = {f"f{i}": "x" * 60000 for i in range(8)}                        # ~480 KB of text fields, Content-Length set
+    assert client.post("/analyze", files={"video": ("clip.webm", b"v")}, data=junk).status_code == 413
+    chunks = (b"x" * 65536 for _ in range(8))                               # no Content-Length: counted as it comes
+    capsys.readouterr()
+    r = client.post("/sessions/s1/calibration", content=chunks,
+                    headers={"Content-Type": "multipart/form-data; boundary=zzz"})
+    assert r.status_code == 413
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"stage": "request"' in line]
+    assert [(e["http_status"], e["severity"]) for e in logged] == [(413, "WARNING")]
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "")
+    assert upload().status_code == 200                                     # an ordinary answer still goes through
+
+
 def test_owner_json_goes_last_so_a_partial_delete_keeps_the_folder_ours(calls, monkeypatch, tmp_path):
     folder = tmp_path / "mine"
     folder.mkdir()

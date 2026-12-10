@@ -1009,6 +1009,7 @@ $("cam-on").addEventListener("click", cameraOn);
 
 // Live eye-contact hint (live-gaze.js): a ring and a short label on the preview while the camera is on.
 let liveGaze = null, liveShareNow = null, recordingGaze = false;
+let liveStatus = null;            // the live hints' last status ("loading" until the model runs), null when they're off
 let liveOff = null;               // why the running live hints gave up (live-gaze's "unavailable" reason), else null
 const GAZE_TEXT = {
   loading: "Loading eye-contact hint…", starting: "Finding your face…", on: "Looking at the camera",
@@ -1032,6 +1033,7 @@ function drawLight(light) {
   $("light-text").textContent = issue ? LIGHT_TEXT[issue] : "";
 }
 function drawLiveGaze(u) {
+  liveStatus = u ? u.status : null;
   drawLight(u && u.light);
   const show = !!u && u.status !== "unavailable";
   // cleared once the hints give up mid-recording, so finishRec doesn't cover the notice with a partial estimate
@@ -1102,7 +1104,8 @@ function startRec() {
   }
   recT0 = performance.now(); recCapped = false;
   if (liveGaze) liveGaze.reset();
-  recordingGaze = true; liveShareNow = null;
+  // still loading, the model would measure only the end of the take: no "Live estimate" for it
+  recordingGaze = liveStatus !== "loading"; liveShareNow = null;
   if (!drawLiveOff()) $("gaze-summary").hidden = true;        // the last take's "Live estimate" goes
   $("rec-time").textContent = "0:00";
   $("rec-badge").hidden = false;
