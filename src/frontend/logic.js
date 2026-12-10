@@ -83,14 +83,15 @@ export function longestLookaway(W) {
 
 // The page's own picks for "Next steps": items {kind, area, instruction, goal: {metric, op, target}, baseline}
 // (the shape of a practice round's follow-up exercise too, so one renderer serves both): one measurable goal
-// per exercise, weakest area first, at most two (plus a follow-up question).
+// per exercise, weakest area first, at most two (plus a follow-up question). Each goal is written as api-service's
+// followups.py writes it, so this card and the server's for the same weakness are one exercise (sameExercise).
 export function localFollowups(r) {
   const g = graded(r), m = measures(r), out = [];
   if (g) {
     const dim = g.highest_priority_weakness || Object.entries(g.scores).sort((a, b) => a[1] - b[1])[0]?.[0];
     const score = dim ? num(g.scores[dim]) : null;
     if (dim && score !== null && score < 5) {
-      out.push({ kind: "content", area: dim, baseline: score, goal: { metric: dim, op: ">", target: score },
+      out.push({ kind: "content", area: dim, baseline: score, goal: { metric: "content.scores." + dim, op: ">=", target: Math.min(5, score + 1) },
         instruction: g.retry_instruction || "Answer the same question again, focusing on " + pretty(dim) + "." });
     }
   }

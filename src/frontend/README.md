@@ -232,7 +232,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   was closed (an upload that fails) still shows in Settings.
 - **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and
   eye contact (in parallel on the server), grading (skipped when there is no question). The server answers once,
-  so the server steps are estimates that never reach 100% before the answer arrives. Cancel stops the upload;
+  so the server steps are estimates that never reach 100% before the answer arrives. Upload is "Done" only once
+  `/analyze` is sent whole (the video, or its `upload_id` after storage answered the `PUT` with 2xx); until then a
+  full bar still reads as uploading. Cancel stops the upload;
   once the video is uploaded the server still finishes and saves the analysis, and a round answer still counts
   toward its round (the page reads the round again, see Practice rounds). Cancel also ends at once a wait for
   `GET /me` (the start-up one, or the one asked after a refused `POST /uploads`) and goes back to Record. After a
@@ -248,7 +250,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   only the browser whose `grc_learner` cookie saved the answer gets them, others get 404). A non-empty list
   (`{followups: [...]}`, a list or one item) replaces the cards, with `data-source` = `api`; a 404 (another
   browser's answer, or a result no longer stored), any other error, no answer or an empty list keeps the local
-  ones. A reply for a result no longer on screen, or older than the latest ask, is dropped. `goal.metric` is a
+  ones. A reply for a result no longer on screen, or older than the latest ask, is dropped, and so is one that
+  comes while an exercise started from this answer is open: the card that opened it stays. The page's own goals
+  are written as `followups.py` writes them (content: `content.scores.<dim>` `>=` one point up, at most 5), so its
+  card and the server's for the same weakness are the same exercise (`sameExercise`). `goal.metric` is a
   tracked measure (`filler_count`, `fillers_per_min`, `duration_s`, `speaking_rate_wpm`, `long_pause_count`,
   `gaze_on_camera`, `score_mean`) or a rubric dimension (`specificity`, `scores.specificity`,
   `content.scores.specificity`, or `score` with `area`); `op` is `<`, `<=`, `>`, `>=`, `==` (or

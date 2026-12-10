@@ -129,7 +129,7 @@ test("localFollowups: content first, at most two, one goal each", () => {
   const xs = localFollowups(r);
   assert.equal(xs.length, 2);
   assert.deepEqual(xs.map((x) => x.area), ["specificity", "fillers"]);
-  assert.deepEqual(xs[0].goal, { metric: "specificity", op: ">", target: 2 });
+  assert.deepEqual(xs[0].goal, { metric: "content.scores.specificity", op: ">=", target: 3 });
   assert.deepEqual(xs[1].goal, { metric: "filler_count", op: "<", target: 3 });
   assert.equal(xs[1].baseline, 5);
 });
@@ -157,6 +157,37 @@ test("localFollowups adds the interviewer's follow-up as an optional extra", () 
   const xs = localFollowups(r);
   assert.equal(xs.at(-1).optional, true);
   assert.equal(xs.at(-1).question, "What would you do differently?");
+});
+
+test("localFollowups writes each goal as api-service's followups.py does, so its card and the server's are the same exercise", () => {
+  // followups.py exercises(): one point up on the weakest dimension (at most 5), then the delivery and eye-contact goals
+  const SERVER = {
+    specificity: { metric: "content.scores.specificity", op: ">=", target: 3 },
+    fillers: { metric: "filler_count", op: "<", target: 3 },
+    length: { metric: "duration_s", op: "<", target: 90 },
+    pace: { metric: "speaking_rate_wpm", op: "between", target: [120, 160] },
+    pauses: { metric: "long_pause_count", op: "<=", target: 1 },
+    "eye contact": { metric: "lookaway_s", op: "<=", target: 4 },
+  };
+  const first = (r, noGrade = true) => { if (noGrade) r.evaluation = null; return localFollowups(r)[0]; };
+  const away = result();
+  away.visual.windows = [0, 2, 4, 6].map((t) => ({ start: t, end: t + 2, face_visible: true, gaze_on_camera_ratio: 0.1 }));
+  const picks = [first(result(), false), first(withAudio({ filler_count: 5 })), first(withAudio({}, { duration_s: 150 })),
+    first(withAudio({ speaking_rate_wpm: 190 })), first(withAudio({ long_pause_count: 3 })), first(away)];
+  for (const x of picks) assert.deepEqual(x.goal, SERVER[x.area], x.area);
+  assert.deepEqual(picks.map((x) => x.area), Object.keys(SERVER));
+  const half = result();
+  half.evaluation.evaluation.scores.specificity = 4.5;                // never above the rubric's 5
+  assert.equal(first(half, false).goal.target, 5);
+  // its card opens the same exercise as the server's card for that weakness: the same kind, title, goal and goal text
+  const r = result();
+  const server = fromFollowup({ kind: "content", area: "specificity", instruction: "Answer again, focusing on specificity.",
+    baseline: 2, goal: SERVER.specificity }, r);
+  const local = fromFollowup(localFollowups(r)[0], r);
+  const open = (x) => ({ parent: "s1", exercise: x, result: r, question: x.question });
+  assert.equal(sameExercise(open(local), open(server)), true);
+  assert.equal(local.goalText, "specificity at least 3 / 5 (now 2 / 5)");
+  assert.equal(local.goalText, server.goalText);
 });
 
 test("metricOf resolves aliases, measures and rubric dimensions", () => {

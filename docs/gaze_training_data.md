@@ -216,7 +216,8 @@ Body: `{}` (this browser: `user_hash` from its cookie) or `{"withdraw_code": "<6
 returned at consent, usable from any device). For every session whose `consent.json` has that hash:
 set `withdrawn_at` to now and delete `calibration_evaluate.parquet` and any calibration clip left. Those
 sessions are found through an index written with each consent, `consents/<user_hash>/<session_id>` (not by
-reading every `consent.json`; the first withdrawal on an older bucket builds it once). Then let the
+reading every `consent.json`; the first withdrawal on an older bucket builds it once); a withdrawn
+session's entry is then removed (a consent given again adds it back). Then let the
 training owner know the hash (or its first 12 characters), so it's removed from existing training
 inputs (see [Withdrawal](#withdrawal-and-deletion)).
 

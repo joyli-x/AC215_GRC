@@ -1444,19 +1444,23 @@ async function runAnalysis(me, f, fields, ui) {
     if (step === "direct") {
       const t = ticket.body;
       stage = "put";
-      const put = await send(me, t.method || "PUT", t.url, f, { headers: t.headers || {}, onProgress: ui.progress, onSent: ui.sent });
+      // Not done (ui.sent) when the PUT's bytes are sent: Cancel before storage answers, or before the /analyze below
+      // is sent, stops it with nothing analyzed, so the page must not show it uploaded yet (index.html's Cancel note).
+      const put = await send(me, t.method || "PUT", t.url, f, { headers: t.headers || {}, onProgress: ui.progress });
       if (me.cancelled) return {};
       step = uploadStep("put", put.status, f.size);
       if (step === "retry") return { ...put, stage };
-      if (step === "direct") { uploadId = t.upload_id; ui.sent(); }
+      if (step === "direct") uploadId = t.upload_id;
       else ui.restart();                                 // the progress bar starts over for the fallback
     }
   }
+  // The upload is done once /analyze is sent whole, with the video or its upload_id: from then on the server has the
+  // answer and finishes it even after Cancel (analysisMayFinish).
   const post = (id) => {
     const fd = new FormData();
     if (id) fd.append("upload_id", id); else fd.append("video", f);
     fields.forEach(([k, v]) => fd.append(k, v));
-    return send(me, "POST", api("/analyze"), fd, { headers: PAGE_HEADERS, ...(id ? {} : { onProgress: ui.progress, onSent: ui.sent }) });
+    return send(me, "POST", api("/analyze"), fd, { headers: PAGE_HEADERS, onSent: ui.sent, ...(id ? {} : { onProgress: ui.progress }) });
   };
   const start = (id) => (id ? post(id) : busyRetry(() => post(""), busy));
   let r = await start(uploadId);
@@ -2220,7 +2224,9 @@ function renderContent(r) {
    browser (keptOnServer; the cookie says whose it is) the server is asked too, and its picks replace them
    (data-source "api") if it answers with any. A 404 (another browser's answer, or its result is no longer stored),
    any other error, no answer or an empty list keeps the page's own. A reply for a result no longer on screen, or
-   older than the last ask, is dropped. `saved`: the GET /sessions/{id} body when reopened from History. */
+   older than the last ask, is dropped, and so is one that comes while an exercise started from this answer is open:
+   the card that opened it stays, so pressing it again goes back to it with its take (openExercise).
+   `saved`: the GET /sessions/{id} body when reopened from History. */
 let picksAsk = 0;
 function renderExercises(r, saved = null) {
   const ask = ++picksAsk;
@@ -2228,7 +2234,7 @@ function renderExercises(r, saved = null) {
   drawExercises(r, localFollowups(r).map((x) => fromFollowup(x, r)));
   if (!keptOnServer(r, saved)) return;
   request("/sessions/" + encodeURIComponent(r.session_id) + "/followups", { method: "POST" }).then((j) => {
-    if (ask !== picksAsk || lastResult !== r) return;
+    if (ask !== picksAsk || lastResult !== r || (retry && retry.parent === r.session_id)) return;
     const xs = serverFollowups(j).map((x) => fromFollowup(x, r));   // all cards made before the box changes
     if (!xs.length) return;
     $("re-exercises").dataset.source = "api";

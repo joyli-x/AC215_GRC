@@ -12,7 +12,8 @@
 // Landmarker result); without it the model fails to load, as it does offline. `env.fire(100)` runs the next frame.
 // With `modelGate` (a promise) the model finishes loading, or fails, only once it resolves (a first visit, a slow network).
 // An XHR's upload ends when its reply comes, unless the route calls `req.bodySent()`: the whole body is sent, and a
-// reply it holds back is still to come (Cancel then aborts an upload that has finished). A reply's `headers` (e.g.
+// reply it holds back is still to come (Cancel then aborts an upload that has finished). As in a browser, a body with a
+// size (a file, not a form) reports its last progress event, all bytes sent, just before. A reply's `headers` (e.g.
 // {"Retry-After": "5"}) are what fetch's `headers.get` and the XHR's getResponseHeader read.
 // pavlos.js runs first, as the classic script it is in index.html; `env.pavlos` is the header's "Ask Pavlos ↗" button.
 // Events sent to `document` (pavlos.js's "pavlos:open") reach the page's document listeners. `env.otherTab(key, value)`
@@ -208,7 +209,13 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     setRequestHeader(k, v) { this.headers[k] = v; }
     send(data) {
       let uploaded = false;
-      const bodySent = () => { if (!uploaded && !this.aborted) { uploaded = true; if (this.upload.onload) this.upload.onload(); } };
+      const bodySent = () => {
+        if (uploaded || this.aborted) return;
+        uploaded = true;
+        const size = data && typeof data.size === "number" ? data.size : null;
+        if (size !== null && this.upload.onprogress) this.upload.onprogress({ lengthComputable: true, loaded: size, total: size });
+        if (this.upload.onload) this.upload.onload();
+      };
       const req = { path: String(this.url).replace(/^\/api/, ""), method: this.method, cookie: env.cookie,
         headers: this.headers, body: data, xhr: true, bodySent: () => { Promise.resolve().then(bodySent); } };
       env.calls.push(req);

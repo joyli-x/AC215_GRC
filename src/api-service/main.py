@@ -1917,11 +1917,35 @@ async def consent_withdraw(request: Request):
         h = current_user(request)
     # Limited per code and per instance; per code (not per browser) so nobody can use up someone
     # else's withdrawals.
-    rate_limit(request, "withdraw", per_browser=10, per_instance=300, who=h)
-    withdrawn = await asyncio.to_thread(withdraw_consents, h)
+    with withdrawal_place():
+        rate_limit(request, "withdraw", per_browser=10, per_instance=300, who=h)
+        withdrawn = await asyncio.to_thread(withdraw_consents, h)
     print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent_withdraw",
                       "user": h[:12], "sessions": len(withdrawn), "status": "ok"}), flush=True)
     return {"user": h[:12], "withdrawn_sessions": len(withdrawn)}
+
+
+WITHDRAWALS_AT_ONCE = 2
+WITHDRAWAL_RETRY_AFTER_S = 30
+_withdrawing = 0                    # withdrawals running on this instance now (under _hits_lock)
+
+
+@contextlib.contextmanager
+def withdrawal_place():
+    """One of this instance's few withdrawal places for the request's whole life. A withdrawal reads and lists
+    each indexed session (a code may have hundreds), so a few at once must not hold every request slot, nor the
+    threads uploads and storage use. Before the per-code budget: a refusal doesn't spend it."""
+    global _withdrawing
+    with _hits_lock:
+        if _withdrawing >= WITHDRAWALS_AT_ONCE:
+            raise HTTPException(429, "Other withdrawals are running on the server right now. Try again in a minute.",
+                                headers={"Retry-After": str(WITHDRAWAL_RETRY_AFTER_S)})
+        _withdrawing += 1
+    try:
+        yield
+    finally:
+        with _hits_lock:
+            _withdrawing -= 1
 
 
 CALIBRATION_DATA = {"calibration_evaluate.parquet", "gaze_task.json", "visual_shadow.json"}
@@ -2008,6 +2032,12 @@ def withdraw_consents(h: str) -> list[str]:
             changed = True
         if changed:                        # a second withdrawal reports 0, not the same sessions again
             withdrawn.append(sid)
+        # Withdrawn and cleaned: off the index, so a later withdrawal doesn't read and list it all over again. A
+        # consent given again meanwhile (session_consent writes consent.json, then its index entry) keeps it.
+        unindex_consent(h, sid)
+        again = store_read_json(sid, "consent.json")
+        if again and again.get("user_hash") == h and not again.get("withdrawn_at"):
+            index_consent(h, sid)
     return withdrawn
 
 

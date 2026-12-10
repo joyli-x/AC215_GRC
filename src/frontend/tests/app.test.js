@@ -4201,7 +4201,8 @@ const API_GOAL = { kind: "content", area: "specificity", instruction: "Name the 
 const API_ASK = { kind: "content", area: "follow-up", optional: true, question: { question_id: "", question_text: ASK },
   instruction: "Answer the interviewer's follow-up as you would in the room." };
 const PICKS = { status: 200, body: { followups: [API_GOAL, API_ASK] } };
-const API_GOAL_TEXT = "Goal: specificity at least 3 / 5 (now 2 / 5)", LOCAL_GOAL_TEXT = "Goal: specificity above 2 / 5";
+// The page's own content goal is written as followups.py writes it, so both cards read the same; their texts differ.
+const API_GOAL_TEXT = "Goal: specificity at least 3 / 5 (now 2 / 5)", LOCAL_TEXT = "Answer the same question again, focusing on specificity.";
 const picksAsked = (env) => env.calls.filter((c) => /^\/sessions\/[^/]+\/followups$/.test(c.path));
 const source = (env) => env.$("re-exercises").dataset.source;
 const cards = (env) => env.$("re-exercises").children;
@@ -4280,7 +4281,7 @@ test("Next steps: a 404, a 500, no answer, an empty list or items with nothing i
       assert.equal(picksAsked(env).length, 1, how);
       assert.equal(source(env), "local", how);
       assert.equal(cards(env).length, 2, how);                       // never left empty
-      assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT, how);
+      assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT, how);
       assert.equal(part(cards(env)[1], "BLOCKQUOTE").textContent, "“" + ASK + "”", how);
       assert.equal(onScreen(env), "results", how);
       assert.equal(env.$("re-notices").children.length, 0, how);    // nothing said about it
@@ -4309,7 +4310,7 @@ test("Next steps: the sample, and an answer whose result isn't kept here (not sa
       assert.equal(onScreen(env), "results", how);
       assert.equal(picksAsked(env).length, 0, how);
       assert.equal(source(env), "local", how);
-      assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT, how);
+      assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT, how);
     } finally { env.cleanup(); }
   }
 });
@@ -4325,9 +4326,11 @@ test("Next steps: the page's own picks show at once while the server is asked; i
     await analyzeVideo(env); await settle();
     assert.equal(picksAsked(env).length, 1);
     assert.equal(source(env), "local");
-    assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT);
+    assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT);
+    assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT);              // the same goal as the server's, written the same way
     reply.resolve(PICKS); await settle();
     assert.equal(source(env), "api");
+    assert.equal(part(cards(env)[0], "P").textContent, API_GOAL.instruction);
     assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT);
   } finally { env.cleanup(); }
 });
@@ -4348,7 +4351,7 @@ test("Next steps: a reply for a result no longer on screen is dropped, and a slo
     assert.equal(env.$("re-sample").hidden, false);
     reply.resolve(PICKS); await settle();
     assert.equal(source(env), "local");
-    assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT);
+    assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT);
   } finally { env.cleanup(); }
   // Analyze (s1, its reply held), then Progress → Open s1, whose reply comes first: the held one arrives last.
   const replies = [];
@@ -5087,4 +5090,102 @@ test("with no take on it, the same exercise opens afresh from the answer Results
     assert.equal(onScreen(env), "retry");
     assert.equal(lastScore(), "3.3 / 5");
   } finally { env.cleanup(); }
+});
+
+/* ---------- round-37 audit: Next steps cards while an exercise is open; a direct upload is done once storage has it ---------- */
+
+test("Next steps: the server's picks that come after a card opened an exercise don't replace the cards, so that card goes back to it with its take", async () => {
+  // the same exercise as the page's own first card, or another one (the server picks from its own summary of the answer)
+  const OTHER = { kind: "content", area: "structure", instruction: "Use STAR.", baseline: 4,
+    goal: { metric: "content.scores.structure", op: ">=", target: 5 } };
+  for (const [how, picks] of [["the same exercise", PICKS], ["another exercise", { status: 200, body: { followups: [OTHER, API_ASK] } }]]) {
+    const reply = deferred();
+    let n = 0;
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/analyze") return ++n === 1 ? retryAware(req) : SERVICE_DOWN;
+      if (req.path === "/sessions/s1/followups") return reply.promise;
+    } });
+    try {
+      await settle();
+      await analyzeVideo(env);                                       // s1, with the page's own picks
+      assert.equal(source(env), "local", how);
+      await pressOn(env, "card");                                    // before the server's picks come
+      const title = env.$("retry-title").textContent, goal = env.$("retry-goal").textContent;
+      reply.resolve(picks); await settle();
+      await takeFails(env, "my-take.webm");
+      await env.nav("results").click();
+      assert.equal(source(env), "local", how);                       // the cards that opened it stay
+      assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT, how);
+      await pressOn(env, "card");                                    // the same card again
+      assert.equal(onScreen(env), "retry", how);
+      assert.equal(env.$("retry-title").textContent, title, how);
+      assert.equal(env.$("retry-goal").textContent, goal, how);
+      assert.match(env.$("file-hint").textContent, /^my-take\.webm/, how);
+      assert.equal(env.$("err-actions").hidden, false, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Next steps: the page's own card is the server's exercise too, so on the answer reopened from Progress it goes back to the exercise with its take", async () => {
+  const stored = { ...WEAK };
+  delete stored.history;
+  let n = 0, asks = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return ++n === 1 ? retryAware(req) : SERVICE_DOWN;
+    if (req.path === "/sessions/s1/followups") return ++asks === 1 ? PICKS : { status: 500, body: { detail: "Internal Server Error" } };
+    if (req.path === "/sessions/s1") return { status: 200, body: { session: { created_at: "2026-12-01T10:00:00Z" }, result: stored } };
+    return pastRoute(req);
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    assert.equal(source(env), "api");
+    await pressOn(env, "card");                                      // the server's card
+    const title = env.$("retry-title").textContent, goal = env.$("retry-goal").textContent;
+    await takeFails(env, "my-take.webm");
+    await env.nav("progress").click(); await settle();
+    await openPast(env); await settle();                             // s1 again: this time only the page's own picks
+    assert.equal(source(env), "local");
+    await pressOn(env, "card");
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-title").textContent, title);
+    assert.equal(env.$("retry-goal").textContent, goal);
+    assert.match(env.$("file-hint").textContent, /^my-take\.webm/);
+  } finally { env.cleanup(); }
+});
+
+test("upload step: 'Done' only once /analyze has the whole answer (a direct upload's PUT answered, then /analyze sent), which is when Cancel lets the server finish it", async () => {
+  const step = () => document.querySelector('#pc-steps [data-step="upload"]');
+  const held = (req, sent) => { if (sent) req.bodySent(); return deferred().promise; };
+  // [case, PUT, /analyze, Done before Cancel]: each reply held, or answered; `true`: its body sent whole
+  const cases = [
+    ["PUT sent, storage not answered", true, null, false],
+    ["PUT answered, /analyze not sent whole", { status: 200 }, false, false],
+    ["PUT answered, /analyze sent whole", { status: 200 }, true, true],
+    ["multipart /analyze sent whole", null, true, true],
+  ];
+  for (const [how, put, analyze, done] of cases) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/uploads") return put ? TICKET : undefined;   // none: local compose, multipart
+      if (req.path === "https://storage.example/put") return put === true ? held(req, true) : put;
+      if (req.path === "/analyze") return held(req, analyze);
+    } });
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      env.$("sid").value = "interview-1";
+      await env.chooseFile("answer.webm", put ? BIG : 2048); await settle();
+      env.$("go").click(); await settle(20);
+      env.every(250);
+      assert.equal(step().dataset.state, done ? "done" : "active", how);
+      assert.equal(step().querySelector(".pstep-sub").textContent, done ? "Done" : "100% of 30.0 MB", how);
+      assert.equal(step().querySelector(".pstep-bar i").style.width, "100%", how);
+      assert.equal(env.$("stage").textContent, done ? "Listening and watching eye contact…" : "Uploading…", how);
+      await env.$("cancel").click(); await settle(20);
+      assert.equal(onScreen(env), "record", how);
+      // Done: the server may still save it under the typed Session ID, so it is cleared; else nothing was analyzed
+      assert.equal(env.$("sid").value, done ? "" : "interview-1", how);
+      assert.equal(env.$("sid-used").hidden, !done, how);
+    } finally { env.cleanup(); }
+  }
 });

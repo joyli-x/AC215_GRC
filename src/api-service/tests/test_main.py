@@ -857,6 +857,57 @@ def test_withdrawal_has_its_own_budget(gaze, monkeypatch):
     assert browser("browser-2").post("/consent/withdraw", json={}).status_code == 200
 
 
+def test_a_withdrawn_session_leaves_the_index_so_withdrawing_again_costs_nothing(gaze, monkeypatch, tmp_path):
+    """Audit: withdrawn sessions stayed indexed for good, so every later withdrawal read each consent.json and
+    listed each folder again: a code with hundreds of declined sessions could hold request slots for minutes."""
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    for sid in ("s1", "s2", "s3"):
+        consent(sid, agree=sid != "s3")
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 2
+    assert main.indexed_consents(user) == []
+    assert all(json.loads((tmp_path / sid / "consent.json").read_text())["withdrawn_at"] for sid in ("s1", "s2", "s3"))
+    work, listing = [], main.store_files
+    monkeypatch.setattr(main, "store_files", lambda sid: work.append(sid) or [])
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 0 and work == []
+    monkeypatch.setattr(main, "store_files", listing)
+    consent("s1")                                     # a new "yes" on a withdrawn session is found again
+    assert main.indexed_consents(user) == ["s1"]
+    assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 1
+
+
+def test_a_consent_given_again_while_its_entry_is_dropped_stays_indexed(gaze, monkeypatch, tmp_path):
+    """The entry goes only while consent.json still holds the withdrawal: a new consent written meanwhile (its own
+    index write may have come before the drop) keeps it, or its withdrawal would never find it."""
+    consent("s1")
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    real = main.unindex_consent
+
+    def consent_again_first(h, sid):
+        record = json.loads((tmp_path / sid / "consent.json").read_text())
+        (tmp_path / sid / "consent.json").write_text(json.dumps({**record, "withdrawn_at": None}))
+        real(h, sid)
+    monkeypatch.setattr(main, "unindex_consent", consent_again_first)
+    main.withdraw_consents(user)
+    assert main.indexed_consents(user) == ["s1"]
+
+
+def test_withdrawals_running_at_once_are_capped_per_instance(gaze, monkeypatch):
+    """A withdrawal can take a while (one read and one listing per session): a few at once mustn't hold every request
+    slot. Refused before its per-code budget is charged, so trying again later works."""
+    monkeypatch.setattr(main, "_withdrawing", main.WITHDRAWALS_AT_ONCE)
+    r = browser().post("/consent/withdraw", json={})
+    assert r.status_code == 429 and r.headers["Retry-After"] and not [k for k in main._hits if k.startswith("withdraw:")]
+    monkeypatch.setattr(main, "_withdrawing", 0)
+    assert browser().post("/consent/withdraw", json={}).status_code == 200 and main._withdrawing == 0
+
+    def broken(h):
+        raise OSError("storage down")
+    monkeypatch.setattr(main, "withdraw_consents", broken)
+    with pytest.raises(OSError):
+        browser().post("/consent/withdraw", json={})
+    assert main._withdrawing == 0                                  # a failed one gives its place back
+
+
 def test_health_probe_is_cached_and_skipped_while_analyzing(monkeypatch):
     probes = []
 
@@ -997,20 +1048,22 @@ def test_a_withdrawal_reads_only_its_own_consents(gaze, monkeypatch, tmp_path):
         {"session_id": "old", "user_hash": user, "training_consent": True, "withdrawn_at": None}))
     assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 2   # s1 and old
     assert json.loads((tmp_path / "old" / "consent.json").read_text())["withdrawn_at"]
+    consent("s3")
     read, real = [], main.store_read_json
     monkeypatch.setattr(main, "store_read_json", lambda sid, name: read.append(sid) or real(sid, name))
     browser().post("/consent/withdraw", json={})
-    assert sorted(set(read)) == ["old", "s1"]                    # not browser-2's, not every folder
+    assert sorted(set(read)) == ["s3"]               # not browser-2's, not every folder, not those withdrawn before
 
 
 def test_withdraw_in_cloud_mode_uses_the_index(gaze, monkeypatch):
     fake = use_fake_bucket(monkeypatch)
     consent("s1")
+    user = main.user_hash(browser().cookies[identity.COOKIE])
+    assert f"consents/{user}/s1" in fake.objects
     fake.objects["sessions/s1/calibration_evaluate.parquet"] = b"features"
     assert browser().post("/consent/withdraw", json={}).json()["withdrawn_sessions"] == 1
     assert "sessions/s1/calibration_evaluate.parquet" not in fake.objects
-    user = main.user_hash(browser().cookies[identity.COOKIE])
-    assert f"consents/{user}/s1" in fake.objects and "consents/.built" in fake.objects
+    assert f"consents/{user}/s1" not in fake.objects and "consents/.built" in fake.objects   # withdrawn: off the index
 
 
 def test_answer_fields_are_bounded(calls):
