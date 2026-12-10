@@ -122,7 +122,8 @@ MEMORY_TOO_LARGE = ("Your practice memory has grown too large to load or save. D
 
 @app.exception_handler(learner_store.TooLarge)
 async def memory_too_large(_request: Request, _exc: Exception):
-    return JSONResponse({"detail": MEMORY_TOO_LARGE}, status_code=413)
+    # "reason" tells the page this 413 from a body too large (nginx's limit, with no reason): it says what to do.
+    return JSONResponse({"detail": MEMORY_TOO_LARGE, "reason": "memory_too_large"}, status_code=413)
 REQUEST_ID = contextvars.ContextVar("request_id", default="")
 
 

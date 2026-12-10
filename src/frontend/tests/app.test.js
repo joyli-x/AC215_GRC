@@ -3418,3 +3418,142 @@ test("calibration: an upload refused as the server busy is sent again by itself 
     } finally { env.cleanup(); }
   }
 });
+
+/* ---------- round-24 audit: a practice memory too large to load or save (413), a busy consent after a reopen ---------- */
+// api-service's 413 when the learner's practice memory is too large (main.py memory_too_large): only deleting it helps.
+const MEMORY_FULL = { status: 413, body: { detail: "Your practice memory has grown too large to load or save. Delete it in " +
+  "Settings (Delete practice memory) to start fresh.", reason: "memory_too_large" } };
+
+test("practice memory too large (413): 'Start a practice round' shows the server's text on Home, never untracked questions instead", async () => {
+  for (const body of [MEMORY_FULL.body, { detail: MEMORY_FULL.body.detail }]) {     // with `reason`, and without (older api-service)
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/practice-rounds") return { status: 413, body };
+      if (req.path === "/questions") return NEW_QUESTION;
+    } });
+    try {
+      await settle();
+      env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+      await env.$("q-go").click();
+      assert.equal(env.$("q-err").hidden, false);
+      assert.equal(env.$("q-err").textContent, MEMORY_FULL.body.detail);
+      assert.equal(count(env, "/questions"), 0);
+      assert.equal(env.$("q-list").children.length, 0);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("practice memory too large (413): a round answer's /analyze shows the server's text, never 'video too large', without 'Try the upload again'", async () => {
+  for (const size of [2048, BIG]) {                                // multipart, and a direct upload
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/practice-rounds") return ROUND;
+      if (req.path === "/uploads" && size === BIG) return TICKET;
+      if (req.path === "https://storage.example/put") return { status: 200 };
+      if (req.path === "/analyze") return MEMORY_FULL;
+    } });
+    try {
+      await settle();
+      env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+      await env.$("q-go").click();
+      await env.$("re-round-next").click();                       // the round's first question, on Record
+      await env.chooseFile("answer.webm", size);
+      await settle();
+      await env.$("go").click();
+      await settle(20);
+      assert.equal(env.$("err-text").textContent, MEMORY_FULL.body.detail, String(size));
+      assert.equal(env.$("err-actions").hidden, true, String(size));
+      assert.equal(count(env, "/analyze"), 1, String(size));
+    } finally { env.cleanup(); }
+  }
+});
+
+test("practice memory too large: a graded round answer the server couldn't save to its round says to delete it, never 'Record it again'", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/practice-rounds") return ROUND;
+    if (req.path === "/analyze") return { status: 200, body: { ...RESULT, question: { question_id: "q1", question_text: "Q1" },
+      practice: { practice_id: "p1", memory_updated: false, error: MEMORY_FULL.body.detail } } };
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await env.$("q-go").click();
+    await env.$("re-round-next").click();
+    await env.chooseFile();
+    await settle();
+    await env.$("go").click();
+    await settle(20);
+    assert.equal(env.$("view-results").hidden, false);
+    const notes = env.$("re-notices").children.map((n) => n.textContent);
+    assert.ok(notes.includes("This answer didn't count toward your practice round. " + MEMORY_FULL.body.detail), notes.join(" | "));
+    assert.doesNotMatch(notes.join(" "), /Record it again/);
+  } finally { env.cleanup(); }
+});
+
+test("practice memory too large (413): Settings and Home's saved round say to delete it; Delete practice memory clears both", async () => {
+  let reads = 0;
+  const env = await loadApp({ storage: { grc_round: JSON.stringify({ practice_id: "p1", answered: {} }) }, route: (req) => {
+    if (req.path === "/learner/memory" && req.method === "GET") return MEMORY_FULL;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return { status: 200, body: { deleted: true } };
+    if (req.path === "/practice-rounds/p1") return ++reads === 1 ? MEMORY_FULL : { status: 503 };
+  } });
+  try {
+    await settle();
+    assert.equal(env.$("round-unread").hidden, false);
+    assert.equal(env.$("round-unread-text").textContent, MEMORY_FULL.body.detail);
+    assert.equal(env.$("round-unread-retry").hidden, true);         // reading it again can't help
+    await env.nav("settings").click(); await settle();
+    assert.equal(env.$("mem-status").textContent, MEMORY_FULL.body.detail);
+    assert.equal(env.$("mem-delete").hidden, false);
+    // Home shown again: read again; a failure of another kind says only that it couldn't be read, with "Try again"
+    await env.nav("practice").click(); await settle();
+    assert.equal(reads, 2);
+    assert.notEqual(env.$("round-unread-text").textContent, MEMORY_FULL.body.detail);
+    assert.equal(env.$("round-unread-retry").hidden, false);
+    await env.nav("settings").click(); await settle();
+    await env.$("mem-delete").click(); await settle();
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
+    assert.match(env.$("mem-status").textContent, /^Nothing saved/);
+    assert.equal(env.storage.has("grc_round"), false);
+    await env.nav("practice").click(); await settle();
+    assert.equal(env.$("round-unread").hidden, true);
+  } finally { env.cleanup(); }
+});
+
+test("calibration: closed and reopened while consent is being saved, a consent refused as the server busy is still sent again by itself", async () => {
+  for (const how of ["reopened", "reopened, closed in the wait", "closed"]) {
+    const first = deferred();
+    let sent = 0;
+    const env = await loadApp({ route: (req) => {
+      if (/\/consent$/.test(req.path)) return ++sent === 1 ? first.promise : CAL_CONSENT;
+    } });
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      env.$("consent").checked = true;
+      const run = env.$("cal-start").click();
+      await settle();
+      assert.equal(env.$("cal-status").textContent, "Saving your consent…", how);
+      await closePopup(env);
+      if (how !== "closed") await env.$("cal-open").click();         // reopened: the run goes on
+      first.resolve(busyFor(2));
+      await settle(20);
+      if (how === "closed") {                                         // given up: no wait, nothing sent again
+        await run;
+        assert.equal(env.$("cal-status").textContent, CAL_CANCELLED, how);
+      } else {
+        assert.equal(env.$("cal-status").textContent, "Server busy, trying again in 2 s…", how);
+        if (how === "reopened") {
+          env.fire(2000);
+          await run;
+          assert.equal(sent, 2, how);
+          assert.equal(env.$("cal-status").textContent, "Camera access is needed for the calibration.", how);   // past the consent
+          continue;
+        }
+        await closePopup(env);                                        // closed again during the wait: given up at once
+        await run;
+        assert.equal(env.$("cal-status").textContent, CAL_CANCELLED, how);
+      }
+      env.fire(2000); await settle(20);
+      assert.equal(sent, 1, how);
+    } finally { env.cleanup(); }
+  }
+});

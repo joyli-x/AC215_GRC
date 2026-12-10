@@ -454,10 +454,18 @@ export const sentence = (s) => { const t = String(s || "").trim(); return !t || 
 // a top-level `rag` is accepted too.
 export const fromRag = (body) =>
   !!(body && (body.rag || (body.detail && typeof body.detail === "object" && !Array.isArray(body.detail) && body.detail.rag)));
+// api-service's 413 when the learner's practice memory is too large to load or save (main.py memory_too_large):
+// {detail, reason: "memory_too_large"}, or the detail alone from an older api-service. Its text says to delete the
+// memory in Settings, the only fix: a shorter video or another try gets the same 413. nginx's own 413 (a request
+// body over its limit) has no detail.
+const MEMORY_TOO_LARGE = /^Your practice memory has grown too large\b/;
+export const memoryTooLarge = (status, body) => status === 413 && !!body &&
+  (body.reason === "memory_too_large" || MEMORY_TOO_LARGE.test(errorDetail(body, status)));
 // "Start a practice round" failed: try untracked POST /questions instead? Not for api-service's own 422s
-// (blank, too long or invalid inputs: show them), but yes for the question service's 4xx (it says `rag`,
-// e.g. no unused question left for this role), for a 403 (no cookie) and for outages.
-export const fallsBackToQuestions = (status, body) => status !== 422 || fromRag(body);
+// (blank, too long or invalid inputs: show them) or its practice memory too large (show how to fix it), but yes
+// for the question service's 4xx (it says `rag`, e.g. no unused question left for this role), for a 403 (no
+// cookie) and for outages.
+export const fallsBackToQuestions = (status, body) => (status !== 422 && !memoryTooLarge(status, body)) || fromRag(body);
 // POST /practice-rounds refused (409) because the practice memory was deleted while it ran (api-service practice.py
 // mutate), here or in another tab. Unlike a stale revision it is never sent again (that would save the deleted résumé
 // and JD anew), and Home doesn't send them to /questions instead: the user has just deleted them.
@@ -477,6 +485,17 @@ export function roundFallbackNote(status, body, cookieEnabled) {
   return "Practice rounds are unavailable right now, so these answers won't count toward a round.";
 }
 const UNTRACKED_TEXT = "These questions aren't part of a round: your answers get feedback but don't count toward one.";
+// A round answer analyzed but not counted toward its round (practice.memory_updated false): why, then "Record it
+// again" where that can help. Not when the practice memory is too large to save: recording again fails the same
+// way, and the server's text says to delete the memory in Settings.
+export function notCountedText(practice, grading) {
+  const e = practice && practice.error;
+  const why = typeof e === "string" ? e : e && typeof e.reason === "string" ? e.reason : "";
+  const head = "This answer didn't count toward your practice round";
+  if (MEMORY_TOO_LARGE.test(why)) return head + ". " + sentence(why);
+  return head + (why ? " (" + why + ")" : grading && grading.status !== "done" ? " because it wasn't graded" : "") +
+    ". Record it again to count it.";
+}
 // "Get my follow-up question" answered 401/404 by api-service itself: the round is gone (memory deleted, maybe in
 // another tab). The question service's 404 comes with `rag` and is not that: the round is still there, but the
 // question its follow-up starts from has left the question bank, so every click gets it (FOLLOWUP_BANK_CHANGED_TEXT).
@@ -716,7 +735,7 @@ export function analysisFailure({ status, body, stage, direct, sent }, { practic
     : !status ? "Couldn't reach the server. Check that the app is running, then try again."
     : bothFailed ? "Both speech and face analysis failed for this video (" + detail + "). Try again in a moment."
     : status === 502 ? "The analysis server couldn't be reached (502). Try again in a moment."
-    : status === 413 ? TOO_LARGE_TEXT
+    : status === 413 && !(body && body.detail) ? TOO_LARGE_TEXT   // nginx's body limit; else the server's (memory too large)
     : status === 409 && sid && !practiceId && !analyzed ? detail + " Clear the Session ID under Advanced, or choose another."
     : detail;
   const canRetry = stage === "cookies" || analyzed || again || mayFinish ? false

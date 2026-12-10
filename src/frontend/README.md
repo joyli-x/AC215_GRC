@@ -38,7 +38,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `question_id` and an `attempt_id` that stays the same when an upload is retried. Results shows "n of 4" and the
   next question. After all four, `POST /practice-rounds/{id}/followup` returns a related question for the weakest
   area; it opens on the Follow-up page with its goal (`content.scores.<dim>`), and the result shows
-  `practice.comparison`. `practice.memory_updated: false` shows a "didn't count toward your round" notice. The active
+  `practice.comparison`. `practice.memory_updated: false` shows a "didn't count toward your round" notice, with "Record it again"
+  unless the practice memory is too large to save (then the server's text, to delete it; `notCountedText`). The active
   round id and answered questions are kept in localStorage `grc_round` (merged, not overwritten, when two tabs
   answer the same round) and restored with `GET /practice-rounds/{id}`. That start-up reply is dropped when the round
   changed while it was out (a new round, a deleted memory, another tab's round in `grc_round`), so a late one never
@@ -47,7 +48,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   and wins for a question it lists (`mergeAnswered`; an older api-service sends none, and this browser's record
   stays), so Home shows the server's score for it. Only a 401/404 drops the saved round (it is gone); any
   other failure of that start-up read (no answer, a 5xx, a 429) keeps `grc_round`, and Home says the round couldn't be
-  loaded, with "Try again" (one read at a time), and reads it again whenever Home is shown. Starting a new round
+  loaded, with "Try again" (one read at a time), and reads it again whenever Home is shown. A 413 for a practice
+  memory too large to load shows the server's text (delete it in Settings) instead, without "Try again". Starting a new round
   meanwhile replaces it, as it would a round on screen (the notice says so). The page reads the round again whenever Home is shown, right
   after a round answer it stopped waiting for (Cancel once the video was sent, a 504, no answer;
   `analysisMayFinish`), and when a round answer's result counts more of the round than the page does
@@ -64,7 +66,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   back to untracked `POST /questions` and says why, with the server's own message when it gave one
   (`roundFallbackNote`; with cookies on, that the server couldn't set up this browser and to reload, never "cookies
   are off"); api-service's own 422s (bad
-  inputs) are shown instead. With cookies off no round is started at all (the button reads "Find questions", Home
+  inputs) are shown instead, and so is its 413 for a practice memory too large to load or save (`memoryTooLarge`:
+  `reason: "memory_too_large"`, or that text from an older api-service), which says to delete it in Settings. With cookies off no round is started at all (the button reads "Find questions", Home
   says rounds need cookies, and the résumé and JD go only to the untracked `POST /questions`, which keeps nothing).
   If a round answer comes back 401/404 and `GET /practice-rounds/{id}` confirms the round is
   gone, the page drops the round and returns Home, keeping the recording (a round follow-up's take goes with its
@@ -127,6 +130,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   its length and the limit before uploading (`MAX_VIDEO_S`, `videoTooLong`). When the browser can't read it (gives
   up after 5 s or on error) the file is sent, the speech and face services measure it, and over 10 minutes
   `/analyze` answers 422 with a message that is shown as is, without "Try the upload again" (`analysisFailure`).
+  A 413 says the video is too large (`TOO_LARGE_TEXT`) only without a `detail` (nginx's body limit); api-service's
+  (a round answer whose practice memory is too large) shows its text, to delete the memory in Settings. Neither
+  offers "Try the upload again": a shorter video gets the same 413.
   A 502 says both speech and face analysis failed only when it carries api-service's own string `detail`; any other
   502 (nginx's HTML page when api-service is unreachable) says the analysis server couldn't be reached.
   A 504 from `/analyze` (nginx stopped waiting), or no answer once the whole request was sent, says the analysis
@@ -202,7 +208,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   held (disabled) until the upload's reply. Start runs a new calibration. While consent is sent and
   the camera is asked for, the status says so ("Saving your consent…", "Waiting for the camera…"); closing the popup
   then gives the calibration up (any camera it gets is stopped), and so does a recording, think time or an analysis
-  started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on.
+  started meanwhile. Reopening the popup before they answer takes that back: the status stays and the run goes on
+  (a consent then refused as the server busy is still sent again by itself).
   During the task the overlay has the keyboard focus (on Cancel), and Calibrate / Re-calibrate do nothing: a popup
   would cover the targets, so only Cancel stops the task. Reopened during the upload, the popup and Settings keep
   "Uploading calibration…" until the outcome arrives; only a reopen after the run clears the old outcome.
@@ -292,7 +299,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   cards link to the matching drill, and the syllabus marks drills suggested by your latest answer.
 - **Settings**: Re-calibrate, practice memory (`GET` / `DELETE /learner/memory`, re-read whenever Settings opens;
   deleting it keeps the history; "Nothing saved" and no Delete button only when the read answered 204: when it
-  fails, Settings says it couldn't check and keeps Delete, and a Delete answered 404 says there was nothing; only the
+  fails, Settings says it couldn't check and keeps Delete (a 413 for a memory too large to load shows the server's
+  text, to delete it), and a Delete answered 404 says there was nothing; only the
   newest read counts, and a read answered after a Delete is ignored, so it can't bring the deleted résumé back;
   a delete status such as "Deleted." or "Couldn't delete: …" goes once a read sent after that Delete answered finds a
   memory again (a slower one sent before it leaves the status), but "Deleting…" stays until the DELETE answers),

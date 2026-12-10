@@ -283,6 +283,19 @@ done
 The same misclassified frames were logged to W&B as each run's `top_errors` table: delete those runs in
 the W&B project (or their `top_errors` artifacts) if W&B logging was on.
 
+Each uploaded `inputs/*/ingest_report.json` lists the user's sessions too (an accepted row holds stats
+taken from their features). Rewrite each without the user's rows:
+
+```zsh
+for f in $(gcloud storage ls "gs://ac215-grc-ml/training/gaze/inputs/*/ingest_report.json"); do
+  gcloud storage cp "$f" report.json &&
+    uv run python -c 'import sys, ingest_sessions as i; print(i.scrub_report(sys.argv[1], sys.argv[2]), "rows")' \
+      report.json "app_${H}" &&
+    gcloud storage cp report.json "$f"
+done
+rm -f report.json
+```
+
 The ML bucket has soft delete turned off (`infra/gcp_setup.sh`), like the sessions and learners
 buckets, so these files can't be restored afterwards.
 

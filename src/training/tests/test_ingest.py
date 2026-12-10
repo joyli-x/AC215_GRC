@@ -220,3 +220,18 @@ def test_a_base_downloaded_one_folder_down_is_refused(sessions, tmp_path):
     assert not (tmp_path / "v2").exists()
     s = ing.ingest(str(sessions), tmp_path / "v2", base=v1)
     assert s["base_clips"] == len(list((v1 / "frames").iterdir()))
+
+
+def test_a_withdrawn_users_rows_can_be_scrubbed_from_uploaded_reports(sessions, tmp_path):
+    """Audit: after a withdrawal, the reports already uploaded kept the user's accepted rows (stats taken from their
+    features). The withdrawal steps run scrub_report on each."""
+    out = tmp_path / "v2"
+    ing.ingest(str(sessions), out)
+    report = out / "ingest_report.json"
+    user = "app_" + ("u1" * 20)[:12]
+    before = json.loads(report.read_text())["sessions"]
+    assert any(r.get("person") == user for r in before)
+    assert ing.scrub_report(report, user) == sum(1 for r in before if r.get("person") == user)
+    after = json.loads(report.read_text())["sessions"]
+    assert not any(r.get("person") == user or str(r.get("clip", "")).startswith(user) for r in after)
+    assert len(after) == len(before) - sum(1 for r in before if r.get("person") == user)

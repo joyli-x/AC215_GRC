@@ -204,6 +204,17 @@ def prune_withdrawn(store: Store, out: Path) -> list[dict]:
     return list(removed.values())
 
 
+def scrub_report(path: Path, person: str) -> int:
+    """Drop one person's rows (app_<12>) from an ingest_report.json: a withdrawal removes their measurements from
+    the reports already uploaded too (an accepted row holds stats taken from their features). Returns the count."""
+    doc = json.loads(Path(path).read_text())
+    rows = doc.get("sessions", [])
+    kept = [r for r in rows if r.get("person") != person and not str(r.get("clip", "")).startswith(person + "_")]
+    doc["sessions"] = kept
+    Path(path).write_text(json.dumps(doc, indent=2) + "\n")
+    return len(rows) - len(kept)
+
+
 # ---------------------------------------------------------------- main
 
 def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:

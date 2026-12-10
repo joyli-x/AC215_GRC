@@ -678,6 +678,7 @@ def test_memory_documents_are_capped_and_an_oversized_one_can_still_be_deleted(s
     big = client.put("/learner/memory", json={"resume_text": "x" * 4000, "job_description": "Backend engineer",
                                                "revision": read()["revision"]})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
+    assert big.json()["reason"] == "memory_too_large"                     # the page tells it from a body too large
     monkeypatch.setattr(learner_store, "MAX_READ_BYTES", 100)            # one written before the cap
     assert client.get("/learner/memory").status_code == 413
     assert client.delete("/learner/memory").status_code == 200

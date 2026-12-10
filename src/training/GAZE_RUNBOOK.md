@@ -425,8 +425,8 @@ App clips copied from `--base` are checked again: if the user has since withdraw
 `consent.json` is gone), they are left out of `--out` and listed as `removed`. `--base` is added to what
 `--out` already holds, never copied over it: running the same command again keeps the newer label files
 (a user's later sessions), adding only the clips and frames `--out` doesn't have. Older input versions
-already in the bucket, and earlier pipeline runs' frame tables and `errors.csv` files (and W&B's
-`top_errors` tables), still need the manual steps in `docs/gaze_training_data.md` ("Withdrawal and deletion").
+already in the bucket, their uploaded `ingest_report.json` rows (`ingest_sessions.scrub_report`), and earlier
+pipeline runs' frame tables and `errors.csv` files (and W&B's `top_errors` tables), still need the manual steps in `docs/gaze_training_data.md` ("Withdrawal and deletion").
 
 ## Reference
 

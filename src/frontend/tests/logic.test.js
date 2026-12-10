@@ -13,6 +13,7 @@ import {
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
   withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText, roundMemoryDeleted, mergeAnswered,
   calibrationStillMeasured, calibrationRetryable, serverBusy, busyWaitSeconds, busyWaitText, BUSY_RETRIES,
+  memoryTooLarge, notCountedText,
 } from "../logic.js";
 
 // A small /analyze result in the shape api-service returns.
@@ -418,6 +419,38 @@ test("the fallback note gives the server's own reason: the question service's (i
   assert.equal(sentence("Done."), "Done.");
   assert.equal(sentence(" Not enough matching questions "), "Not enough matching questions.");
   assert.equal(sentence(""), "");
+});
+
+test("a practice memory too large to load or save (413): the server's text, never 'video too large', no fallback, no 'Record it again'", () => {
+  const text = "Your practice memory has grown too large to load or save. Delete it in Settings (Delete practice memory) to start fresh.";
+  const full = { detail: text, reason: "memory_too_large" }, older = { detail: text };   // older: before api-service sent `reason`
+  assert.equal(memoryTooLarge(413, full), true);
+  assert.equal(memoryTooLarge(413, older), true);
+  assert.equal(memoryTooLarge(413, { detail: "Too big.", reason: "memory_too_large" }), true);
+  assert.equal(memoryTooLarge(413, null), false);                                    // nginx's own 413: its body limit
+  assert.equal(memoryTooLarge(413, { detail: "That video is larger than 500 MB." }), false);
+  assert.equal(memoryTooLarge(500, full), false);
+  // a round answer's /analyze: that text, without "Try the upload again" (a shorter video gets the same 413)
+  for (const direct of [true, false]) {
+    assert.deepEqual(analysisFailure({ status: 413, body: full, stage: "analyze", direct, sent: true }, { practiceId: "r1", cookieEnabled: true }),
+      { msg: text, canRetry: false });
+  }
+  assert.deepEqual(analysisFailure({ status: 413, body: { detail: "That video is larger than 500 MB." }, stage: "analyze" }),
+    { msg: "That video is larger than 500 MB.", canRetry: false });
+  assert.deepEqual(analysisFailure({ status: 413, body: null, stage: "analyze", direct: true }), { msg: TOO_LARGE_TEXT, canRetry: false });
+  // "Start a practice round": shown on Home, not swapped for untracked questions
+  assert.equal(fallsBackToQuestions(413, full), false);
+  assert.equal(fallsBackToQuestions(413, older), false);
+  // a graded round answer the server couldn't save to the round (200, practice.memory_updated false)
+  assert.equal(notCountedText({ memory_updated: false, error: text }, { status: "done" }),
+    "This answer didn't count toward your practice round. " + text);
+  assert.equal(notCountedText({ memory_updated: false, error: "Memory storage unavailable; retry with the same attempt_id" }, { status: "done" }),
+    "This answer didn't count toward your practice round (Memory storage unavailable; retry with the same attempt_id). Record it again to count it.");
+  assert.equal(notCountedText({ memory_updated: false, error: { reason: "Round is full" } }, { status: "done" }),
+    "This answer didn't count toward your practice round (Round is full). Record it again to count it.");
+  assert.equal(notCountedText({ memory_updated: false }, { status: "failed" }),
+    "This answer didn't count toward your practice round because it wasn't graded. Record it again to count it.");
+  assert.equal(notCountedText({ memory_updated: false }, null), "This answer didn't count toward your practice round. Record it again to count it.");
 });
 
 test("cookies off: rounds and calibration say they need cookies; an answer sent without the cookie says it wasn't kept", () => {

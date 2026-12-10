@@ -7,6 +7,7 @@ import {
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
   fallsBackToQuestions, roundMemoryDeleted, ROUND_MEMORY_DELETED_TEXT, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
+  memoryTooLarge, notCountedText,
   calibrationStillMeasured, calibrationRetryable, serverBusy, BUSY_RETRIES, busyWaitSeconds, busyWaitText,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT, mergeAnswered,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
@@ -127,13 +128,14 @@ async function call(path, opts = {}) {
 // The instance-busy 429 (logic.js serverBusy) on a call that starts an analysis or a calibration: the same call again
 // after its Retry-After, up to BUSY_RETRIES times, so Cloud Run can send it to an instance with room. `say(s)` shows
 // the wait (s seconds, then 0 once it is over). `signal` (Cancel, the popup closed) ends the wait at once: the 429
-// is then the answer, as is the last one. Any other answer comes back as it is, at once.
+// is then the answer, as is the last one. It may be a function giving the signal, read as each wait starts (a reopened
+// calibration popup replaces the one its close aborted). Any other answer comes back as it is, at once.
 async function busyRetry(send, { say, signal = null }) {
   let r = await send();
   for (let n = 0; n < BUSY_RETRIES && serverBusy(r.status, r.body); n++) {
     const s = busyWaitSeconds(r.retryAfter);
     say(s);
-    const waited = await pause(s * 1000, signal);
+    const waited = await pause(s * 1000, typeof signal === "function" ? signal() : signal);
     say(0);
     if (!waited) break;
     r = await send();
@@ -364,7 +366,7 @@ $("q-go").addEventListener("click", async () => {
         $("round-panel").scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       } catch (e) {
-        // a problem with the inputs, or the memory deleted meanwhile: say so, don't fall back
+        // a problem with the inputs, the memory deleted meanwhile or too large to save: say so, don't fall back
         if (e.memoryDeleted || !fallsBackToQuestions(e.status, e.body)) throw e;
         note = roundFallbackNote(e.status, e.body, navigator.cookieEnabled);   // the server's reason (403: no cookie), if any
       }
@@ -384,9 +386,12 @@ $("q-go").addEventListener("click", async () => {
    which round is active and which of its questions were answered (localStorage grc_round). */
 let round = null;                 // {practice_id, questions, answered: {question_id: {session_id, mean}}, progress, followup}
 let roundUnread = false;          // the saved round's last read failed (no answer, 5xx, 429): Home offers to read it again
+let roundUnreadWhy = "";          // that failure was the 413 for a memory too large to load: the server's text, no "Try again"
+const ROUND_UNREAD_TEXT = $("round-unread-text").textContent;   // any other failure: index.html has its wording
 let restoring = false;            // that read is out: one at a time
 let memory = null;                // GET /learner/memory, or null when there is none
 let memoryUnknown = false;        // the last GET /learner/memory failed: there may be a memory we couldn't read
+let memoryTooBig = "";            // its failure was the 413 for a memory too large to load (the server's text), or ""
 
 // A 409 for a stale revision re-reads the memory and goes once more. Not when the memory was deleted meanwhile (the
 // server's 409 says so, or a Delete was sent from this page since: memDeletesSent): a retry would save the deleted
@@ -424,7 +429,7 @@ window.addEventListener("storage", (e) => {
   renderRound();
 });
 let roundSeq = 0;                 // bumped by setRound: a start-up restore answered after a change is dropped
-function setRound(r) { round = r; roundSeq++; roundUnread = false; saveRound(); renderRound(); }
+function setRound(r) { round = r; roundSeq++; roundUnread = false; roundUnreadWhy = ""; saveRound(); renderRound(); }
 const roundTotal = () => (round ? round.questions.length : 0);
 const roundAnswered = () => (round ? round.questions.filter((q) => round.answered[q.question_id]).length : 0);
 const roundQuestion = (q, i) => ({ ...q, practice_id: round.practice_id, round_index: i });
@@ -438,6 +443,8 @@ function renderRound() {
   const panel = $("round-panel");
   panel.hidden = !round;
   $("round-unread").hidden = !!round || !roundUnread;
+  $("round-unread-text").textContent = roundUnreadWhy || ROUND_UNREAD_TEXT;
+  $("round-unread-retry").hidden = !!roundUnreadWhy;     // reading it again can't help until the memory is deleted
   $("round-unread-retry").disabled = restoring;
   if (!round) { $("re-round").hidden = true; return; }
   const n = roundAnswered(), total = roundTotal();
@@ -589,17 +596,19 @@ function recordRoundAnswer(r) {
 }
 
 // Returning learners: their saved résumé/JD (GET /learner/memory; 204 = none) and active round.
-// A failed read is not "nothing saved": Settings says it couldn't check, and keeps Delete (memoryUnknown).
+// A failed read is not "nothing saved": Settings says it couldn't check, and keeps Delete (memoryUnknown). A memory
+// too large to load (413) says so instead, with the server's advice to delete it (memoryTooBig).
 // Only the newest read counts, and none sent before a Delete answered (memorySeq): a late one would bring it back.
 // memDeleteEnd: memorySeq when the last Delete answered, so only a read sent after that clears its status.
 let memorySeq = 0, memDeleteEnd = 0;
 let prefilled = null;             // {jd, cv}: what the memory filled Home's fields with, so Delete clears only that
 async function loadMemory() {
   const seq = ++memorySeq;
-  let m = null, unknown = false;
-  try { m = (await request("/learner/memory")) || null; } catch { unknown = true; }
+  let m = null, unknown = false, tooBig = "";
+  try { m = (await request("/learner/memory")) || null; }
+  catch (e) { unknown = true; tooBig = memoryTooLarge(e.status, e.body) ? e.message : ""; }
   if (seq !== memorySeq) return memory;
-  memory = m; memoryUnknown = unknown;
+  memory = m; memoryUnknown = unknown; memoryTooBig = tooBig;
   const p = (memory && memory.profile) || {};
   if (p.job_description && p.resume_text && !$("jd").value && !$("cv").value) {
     $("jd").value = p.job_description; $("cv").value = p.resume_text; $("q-saved").hidden = false;
@@ -611,7 +620,8 @@ async function loadMemory() {
 // Its reply counts only if the round is still the one it asked for: none set or dropped here meanwhile (roundSeq, a
 // new round or a deleted memory), and still the saved one (another tab may have saved its own).
 // Only a 401/404 means the round is gone. Any other failure (no answer, 5xx, 429) is "not read yet": grc_round is
-// kept, and Home says so with "Try again"; it is also read again whenever Home is shown (rereadRound).
+// kept, and Home says so with "Try again"; it is also read again whenever Home is shown (rereadRound). A memory too
+// large to load (413) shows the server's text instead, which says to delete it in Settings (that drops the round).
 async function restoreRound() {
   const saved = savedRound(), seq = roundSeq;
   if (!saved || !saved.practice_id) { roundUnread = false; renderRound(); return; }   // dropped meanwhile, maybe in another tab
@@ -623,12 +633,12 @@ async function restoreRound() {
     if (!unchanged()) return;
     round = { practice_id: saved.practice_id, questions: j.questions || [], answered: savedRound().answered || {},
       progress: j.progress, followup: j.followup || null };
-    roundUnread = false;
+    roundUnread = false; roundUnreadWhy = "";
     takeServerAnswers(j);
   } catch (e) {
     if (!unchanged()) return;
     if (e.status === 401 || e.status === 404) setRound(null);
-    else roundUnread = true;
+    else { roundUnread = true; roundUnreadWhy = memoryTooLarge(e.status, e.body) ? e.message : ""; }
   } finally { restoring = false; renderRound(); }
 }
 $("round-unread-retry").addEventListener("click", () => restoreRound());
@@ -656,8 +666,8 @@ function renderMemory(afterDelete = false) {
   const cm = memory && memory.coaching_memory;
   $("mem-delete").hidden = !memory && !memoryUnknown;      // hidden only when GET said 204 (none)
   if (memoryUnknown) {
-    $("mem-status").textContent = "Couldn't check your practice memory right now, so it may still hold your résumé " +
-      "and job description. Open Settings again to retry, or delete it below.";
+    $("mem-status").textContent = memoryTooBig || "Couldn't check your practice memory right now, so it may still hold " +
+      "your résumé and job description. Open Settings again to retry, or delete it below.";
     return;
   }
   if (!memory) { $("mem-status").textContent = "Nothing saved. Memory starts when you start a practice round."; return; }
@@ -695,7 +705,7 @@ $("mem-delete").addEventListener("click", async () => {
   // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does. One
   // on screen (Record or the follow-up page, opened while the DELETE was out) can't be sent any more: back to Home.
   memorySeq++;                                            // a read still out started before this answer: ignore it
-  memory = null; memoryUnknown = false;
+  memory = null; memoryUnknown = false; memoryTooBig = "";
   const onScreen = ["record", "retry"].includes(current) && stillOn(current) && !!(question && question.practice_id);
   if (onScreen) roundLost(ROUND_DELETED_TEXT); else if (dropRoundSelection()) chosen = true;
   renderMemory();
@@ -1645,14 +1655,14 @@ async function calibrate() {
   const consent = $("consent").checked;            // the choice sent now; the box can still change before the upload
   // Until the task starts, closing the popup gives the calibration up, and so does a recording, think time or an
   // analysis started meanwhile: its overlay and second camera would cover them. Closing it also ends a wait to send
-  // the consent again to a busy server (ctl).
+  // the consent again to a busy server (ctl, read when the wait starts: reopening the popup replaces an aborted one).
   const w = calWait = { closed: false, ctl: new AbortController() };
   const gaveUp = () => w.closed || isRecording() || !!prep || !!job;
   let camStream;
   try {
     // 1. consent (sent before the task; false is a valid answer)
     setCalStatus("Saving your consent…");
-    try { await sendConsent(sid, consent, calSay("Saving your consent…", w.ctl.signal)); }
+    try { await sendConsent(sid, consent, calSay("Saving your consent…", () => w.ctl.signal)); }
     catch (e) { setCalStatus(w.closed && serverBusy(e.status, e.body) ? CAL_CANCELLED_TEXT : e.message); return; }
     if (gaveUp()) { setCalStatus(CAL_CANCELLED_TEXT); return; }
     // 2. camera
@@ -1710,7 +1720,7 @@ async function calibrate() {
   await uploadCal({ sid, video: new Blob(parts, { type: "video/webm" }), task, consent });
 }
 // The calibration's calls are sent again to a busy server (busyRetry): the wait is said in the popup and Settings,
-// then `text` again. `signal`: what ends the wait early (the popup closed before the task), or none.
+// then `text` again. `signal`: what ends the wait early (the popup closed before the task), or a function giving it, or none.
 const calSay = (text, signal = null) => ({ say: (s) => setCalStatus(s ? busyWaitText(s) : text), signal });
 // POST /sessions/{sid}/consent with this choice; a yes shows its withdrawal code. The last one sent is what counts.
 async function sendConsent(sid, agree, busy) {
@@ -1772,9 +1782,10 @@ $("st-recal").addEventListener("click", reopenCalibration);
 // During the task it does nothing: the popup would cover the task's targets (only the overlay's Cancel stops it).
 // Reopened while consent, the camera or the upload is awaited: that run goes on, and its status
 // ("Waiting for the camera…", "Uploading calibration…") stays. Only once the run is over is the old outcome cleared.
+// The close aborted its controller, so a new one: a busy consent answered after this is still sent again (busyRetry).
 function reopenCalibration() {
   if (cal && !cal.over) return;
-  if (calWait) calWait.closed = false;
+  if (calWait) { calWait.closed = false; if (calWait.ctl.signal.aborted) calWait.ctl = new AbortController(); }
   if (!calBusy) setCalStatus(calNote());
   openCalibration();
 }
@@ -1832,11 +1843,7 @@ function renderResults(r) {
   const unsaved = historyNote(r.history, navigator.cookieEnabled);   // history down, or no cookie (nothing kept)
   if (unsaved) note(unsaved, true);
   const pr = r.practice;
-  if (pr && pr.memory_updated === false) {
-    const why = typeof pr.error === "string" ? pr.error : pr.error && pr.error.reason ? pr.error.reason : "";
-    note("This answer didn't count toward your practice round" + (why ? " (" + why + ")" : r.grading && r.grading.status !== "done" ? " because it wasn't graded" : "") +
-      ". Record it again to count it.");
-  }
+  if (pr && pr.memory_updated === false) note(notCountedText(pr, r.grading));   // why, and "Record it again" where it can help
   if (pr && pr.comparison) {
     const c = pr.comparison;
     note(pretty(c.target_dimension) + ": " + c.baseline + " → " + c.current + " / 5 compared with your weakest round answer. " + (c.notice || ""), true);
