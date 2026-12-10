@@ -977,8 +977,11 @@ def live():
 @app.get("/ready")
 def ready():
     if os.environ.get("RUNTIME_ENV") == "kubernetes":
-        if not os.environ.get("DATABASE_URL", "").startswith("postgresql") or not SESSIONS_BUCKET or GAZE_USER_HASH_SALT == "dev-salt-not-for-production":
-            raise HTTPException(503, "Kubernetes requires Postgres, shared GCS storage and a shared non-default salt")
+        # LEARNERS_BUCKET too: without it practice memory (résumés, JDs) would go to the sessions bucket,
+        # which audio and visual can read
+        if (not os.environ.get("DATABASE_URL", "").startswith("postgresql") or not SESSIONS_BUCKET or not LEARNERS_BUCKET
+                or GAZE_USER_HASH_SALT == "dev-salt-not-for-production"):
+            raise HTTPException(503, "Kubernetes requires Postgres, shared GCS storage (sessions and learners) and a shared non-default salt")
     backend = history_status()
     if backend == "down":
         raise HTTPException(503, "Session history is unavailable")

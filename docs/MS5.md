@@ -41,8 +41,9 @@ Only the frontend is exposed by Ingress. Audio, visual, RAG, database and vector
 cluster-internal Services. GKE workloads obtain Google API access through Workload Identity;
 service-account keys are not mounted into Pods. Model and code publishers use separate GitHub identities.
 
-Kubernetes API readiness refuses a pod-local SQLite backend, missing GCS storage or the default
-hash salt. History uses Postgres; learner memory uses the existing generation-checked GCS store.
+Kubernetes API readiness refuses a pod-local SQLite backend, missing GCS storage (the sessions bucket
+and the learners bucket) or the default hash salt. History uses Postgres; learner memory uses the
+existing generation-checked GCS store in its own bucket, which only api-service can read.
 Media files are passed as `gs://` URIs. Audio/visual use request-local temporary workspaces rather
 than a cross-node hostPath. Postgres and Chroma are single-instance StatefulSets with PVCs: this
 is persistent project infrastructure, not a claim of a highly available database cluster.
@@ -91,6 +92,7 @@ configured, main CI and the scheduled data checks activate automatically. A skip
 | `PIPELINE_SERVICE_ACCOUNT` | `pipeline@<project>.iam.gserviceaccount.com` |
 | `APP_DOMAIN`, `APP_URL` | DNS name pointed at `grc-frontend`, and `https://<name>` |
 | `SESSIONS_BUCKET`, `ML_BUCKET` | Existing session and ML buckets |
+| `LEARNERS_BUCKET` (optional) | Practice-memory bucket; `infra/k8s/render.py` defaults to `ac215-grc-learners` |
 | `SMOKE_VIDEO_URI` | A consented reference clip with audible speech and a visible face, accessible to the deployer |
 | `TRAINING_BASE_INPUTS_URI` | Fixed curated team dataset folder with `labels/` and `frames/`; never an earlier app-ingest snapshot |
 

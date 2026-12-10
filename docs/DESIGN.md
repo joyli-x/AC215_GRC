@@ -91,7 +91,7 @@ What each screen calls:
 |---|---|
 | Home | `GET /companies`, `POST /practice-rounds` (falls back to `POST /questions`), `GET /practice-rounds/{id}`, `GET /learner/memory` |
 | Record | `POST /analyze` (video or `upload_id`, question; `parent_session_id` for a retry; `practice_id`, `question_id`, `attempt_id` in a round); on Cloud Run first `POST /uploads` and a `PUT` of the video to the signed URL; calibrate (its own session id): `POST /sessions/{id}/consent`, `POST /sessions/{id}/calibration` |
-| Results | `GET /sessions/{id}` (first vs this attempt), `POST /practice-rounds/{id}/followup`. Next steps need no call: the page picks them (`logic.js`, `localFollowups`; `#re-exercises` has `data-source="local"`) |
+| Results | `GET /sessions/{id}` (first vs this attempt), `POST /practice-rounds/{id}/followup`. Next steps: `POST /sessions/{id}/followups` for an answer saved to this browser's history (`#re-exercises` gets `data-source="api"`); otherwise, or when it fails or returns nothing, the page's own picks (`logic.js`, `localFollowups`; `data-source="local"`) |
 | Drills | `POST /questions` (drill prompts from the bank, matched by competency) |
 | Progress | `GET /progress`, `GET /sessions`, `GET /sessions/{id}` |
 | Settings | `GET /me` (short browser id), `DELETE /sessions`, `POST /consent/withdraw`, `GET` / `DELETE /learner/memory` |

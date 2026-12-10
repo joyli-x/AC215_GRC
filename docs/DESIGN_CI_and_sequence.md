@@ -30,7 +30,8 @@ sequenceDiagram
     API->>S: save result.json
     API-->>FE: merged feedback
     FE-->>U: Results screen
-    FE->>FE: next steps picked by the page (logic.js localFollowups)
+    FE->>API: POST /sessions/{id}/followups (saved answers only)
+    API-->>FE: retry goals + optional follow-up question (else the page's own picks, logic.js localFollowups)
     Note over FE,API: Tracked rounds, similar-question exercises and persistent memory<br/>use the API contract in docs/LLM_RAG_MS4.md.<br/>Every call carries the HttpOnly grc_learner cookie, never a user id.
 ```
 

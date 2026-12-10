@@ -1,5 +1,6 @@
 // app.js wiring, in a fake browser (tests/fake-dom.js): start-up order, the menu lock during an analysis, what is
-// refused before an upload, think time and recording, rounds, Settings' memory, the calibration and the Back buttons. Run: cd src/frontend && npm test
+// refused before an upload, think time and recording, rounds, Results' next steps (the server's picks or the page's own),
+// Settings' memory, the calibration and the Back buttons. Run: cd src/frontend && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3852,5 +3853,263 @@ test("a recording set aside for a drill comes back with its own 'Live estimate',
     assert.match(env.$("file-hint").textContent, /^Recorded answer/);
     assert.equal(env.$("gaze-summary").hidden, false);
     assert.equal(env.$("gaze-summary").textContent, mine);
+  } finally { env.cleanup(); }
+});
+
+/* ---------- Next steps: POST /sessions/{id}/followups (api-service followups.py), else the page's own picks ---------- */
+const ASK = "What would you measure next time?";
+// A graded answer with a weak area and the grader's follow-up question (with a stray space, as text can come).
+const WEAK = { ...RESULT, evaluation: { evaluation: { scores: { relevance: 4, structure: 4, specificity: 2 },
+  highest_priority_weakness: "specificity", recommended_follow_up: ASK + " " } } };
+// The server's picks, in followups.py's shape: a content goal, then the optional follow-up question.
+const API_GOAL = { kind: "content", area: "specificity", instruction: "Name the tool, the number and the people involved.",
+  baseline: 2, goal: { metric: "content.scores.specificity", op: ">=", target: 3 } };
+const API_ASK = { kind: "content", area: "follow-up", optional: true, question: { question_id: "", question_text: ASK },
+  instruction: "Answer the interviewer's follow-up as you would in the room." };
+const PICKS = { status: 200, body: { followups: [API_GOAL, API_ASK] } };
+const API_GOAL_TEXT = "Goal: specificity at least 3 / 5 (now 2 / 5)", LOCAL_GOAL_TEXT = "Goal: specificity above 2 / 5";
+const picksAsked = (env) => env.calls.filter((c) => /^\/sessions\/[^/]+\/followups$/.test(c.path));
+const source = (env) => env.$("re-exercises").dataset.source;
+const cards = (env) => env.$("re-exercises").children;
+const part = (card, tag) => card.children.find((c) => c.tagName === tag);
+const goalOf = (card) => card.children.find((c) => c.className === "goal")?.textContent;
+// A retry's answer comes back as its own saved session, s2.
+const retryAware = (req) => (req.body.get("parent_session_id")
+  ? { status: 200, body: { ...WEAK, session_id: "s2", question: { question_id: req.body.get("question_id"), question_text: req.body.get("question_text") },
+    history: { saved: true, parent_session_id: req.body.get("parent_session_id") } } }
+  : { status: 200, body: WEAK });
+
+test("Next steps: a saved answer's picks come from POST /sessions/{id}/followups (cookie, page header), and its goal opens a retry of it", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return retryAware(req);
+    if (req.path === "/sessions/s1/followups") return PICKS;
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env); await settle();
+    const asked = picksAsked(env);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].path, "/sessions/s1/followups");
+    assert.equal(asked[0].method, "POST");
+    assert.equal(asked[0].cookie, true);
+    assert.equal(asked[0].headers["X-GRC-Page"], "1");
+    assert.equal(source(env), "api");
+    assert.equal(cards(env).length, 2);
+    assert.equal(part(cards(env)[0], "P").textContent, API_GOAL.instruction);
+    assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT);
+    await part(cards(env)[0], "BUTTON").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-goal").textContent, API_GOAL_TEXT);
+    await env.chooseFile("retry-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    const sent = env.calls.filter((c) => c.path === "/analyze").at(-1).body;
+    assert.equal(sent.get("parent_session_id"), "s1");
+    assert.equal(sent.get("question_text"), "Tell me about a project.");
+    assert.equal(onScreen(env), "results");
+    assert.equal(env.$("goal-hero").hidden, false);               // the server's goal, checked on the new answer
+    assert.match(env.$("re-goal-check").children[0].children[1].textContent, /^Specificity: 2 \/ 5 → 2 \/ 5 \(goal: specificity at least 3 \/ 5\)$/);
+  } finally { env.cleanup(); }
+});
+
+test("Next steps: the server's picks may come as {followups: [...]}, a list, or a single item", async () => {
+  for (const body of [{ followups: [API_GOAL] }, [API_GOAL, API_ASK], API_GOAL]) {
+    const how = JSON.stringify(body).slice(0, 20);
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/analyze") return { status: 200, body: WEAK };
+      if (req.path === "/sessions/s1/followups") return { status: 200, body };
+    } });
+    try {
+      await settle();
+      await analyzeVideo(env); await settle();
+      assert.equal(source(env), "api", how);
+      assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Next steps: a 404, a 500, no answer, an empty list or items with nothing in them keep the page's own picks (data-source local)", async () => {
+  const replies = {
+    404: () => ({ status: 404, body: { detail: "No saved session with that id for this browser." } }),
+    500: () => ({ status: 500, body: { detail: "Internal Server Error" } }),
+    network: () => Promise.reject(new Error("unreachable")),
+    empty: () => ({ status: 200, body: { followups: [] } }),
+    junk: () => ({ status: 200, body: { followups: [null, {}, { kind: "content", question: { question_id: "" } }] } }),
+  };
+  for (const [how, reply] of Object.entries(replies)) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/analyze") return { status: 200, body: WEAK };
+      if (req.path === "/sessions/s1/followups") return reply();
+    } });
+    try {
+      await settle();
+      await analyzeVideo(env); await settle();
+      assert.equal(picksAsked(env).length, 1, how);
+      assert.equal(source(env), "local", how);
+      assert.equal(cards(env).length, 2, how);                       // never left empty
+      assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT, how);
+      assert.equal(part(cards(env)[1], "BLOCKQUOTE").textContent, "“" + ASK + "”", how);
+      assert.equal(onScreen(env), "results", how);
+      assert.equal(env.$("re-notices").children.length, 0, how);    // nothing said about it
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Next steps: the sample, and an answer whose result isn't kept here (not saved, not stored, a saved grade), never ask the server", async () => {
+  const kept = { saved: true, parent_session_id: null };
+  const results = {
+    sample: { ...WEAK, session_id: "sample", sample: true, history: kept },
+    "not saved": { ...WEAK, history: { saved: false, reason: "history_unavailable" } },
+    "ID taken": { ...WEAK, history: { saved: false, reason: "session_id_taken" } },
+    "not stored": { ...WEAK, history: { ...kept, result_stored: false } },
+    "saved grade": { ...WEAK, audio: null, visual: null, unavailable: [{ service: "storage" }], history: { saved: false, reason: "graded_earlier" } },
+    "no history": { ...WEAK, history: undefined },
+  };
+  for (const [how, result] of Object.entries(results)) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/sample" || req.path === "/analyze") return { status: 200, body: result };
+      if (/\/followups$/.test(req.path)) return PICKS;
+    } });
+    try {
+      await settle();
+      if (result.sample) { await env.$("sample").click(); await settle(); } else { await analyzeVideo(env); await settle(); }
+      assert.equal(onScreen(env), "results", how);
+      assert.equal(picksAsked(env).length, 0, how);
+      assert.equal(source(env), "local", how);
+      assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Next steps: the page's own picks show at once while the server is asked; its picks replace them when they come", async () => {
+  const reply = deferred();
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return { status: 200, body: WEAK };
+    if (req.path === "/sessions/s1/followups") return reply.promise;
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env); await settle();
+    assert.equal(picksAsked(env).length, 1);
+    assert.equal(source(env), "local");
+    assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT);
+    reply.resolve(PICKS); await settle();
+    assert.equal(source(env), "api");
+    assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT);
+  } finally { env.cleanup(); }
+});
+
+test("Next steps: a reply for a result no longer on screen is dropped, and a slow reply never replaces a newer one", async () => {
+  // Analyze (s1), then the sample: s1's late picks stay off the sample's page.
+  let reply = deferred();
+  let env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return { status: 200, body: WEAK };
+    if (req.path === "/sample") return { status: 200, body: { ...WEAK, session_id: "sample", sample: true } };
+    if (req.path === "/sessions/s1/followups") return reply.promise;
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env); await settle();
+    await env.nav("practice").click();
+    await env.$("sample").click(); await settle();
+    assert.equal(env.$("re-sample").hidden, false);
+    reply.resolve(PICKS); await settle();
+    assert.equal(source(env), "local");
+    assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT);
+  } finally { env.cleanup(); }
+  // Analyze (s1, its reply held), then Progress → Open s1, whose reply comes first: the held one arrives last.
+  const replies = [];
+  const newer = { status: 200, body: { followups: [{ ...API_GOAL, instruction: "The newer pick." }] } };
+  env = await loadApp({ route: (req) => {
+    if (req.path === "/sessions/s1/followups") { reply = deferred(); replies.push(reply); return reply.promise; }
+    if (req.path === "/analyze") return { status: 200, body: WEAK };
+    if (req.path === "/sessions/s1") return { status: 200, body: { session: { created_at: "2026-12-01T10:00:00Z" }, result: WEAK } };
+    return pastRoute(req);
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env); await settle();
+    await env.nav("progress").click(); await settle();
+    await openPast(env); await settle();
+    assert.equal(replies.length, 2);
+    replies[1].resolve(newer); await settle();
+    assert.equal(part(cards(env)[0], "P").textContent, "The newer pick.");
+    replies[0].resolve(PICKS); await settle();
+    assert.equal(source(env), "api");
+    assert.equal(cards(env).length, 1);
+    assert.equal(part(cards(env)[0], "P").textContent, "The newer pick.");
+  } finally { env.cleanup(); }
+});
+
+test("Next steps: the server's optional follow-up question is offered once, and opens a retry of this answer with that question", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return retryAware(req);
+    if (/^\/sessions\/s\d\/followups$/.test(req.path)) return PICKS;
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env); await settle();
+    const asks = cards(env).filter((c) => part(c, "BLOCKQUOTE"));
+    assert.equal(asks.length, 1);
+    assert.equal(part(asks[0], "BLOCKQUOTE").textContent, "“" + ASK + "”");
+    assert.match(asks[0].className, /\boptional\b/);
+    assert.equal(part(asks[0], "H3").textContent, "Answer the interviewer's follow-up");
+    await part(asks[0], "BUTTON").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-q-label").textContent, "The interviewer's follow-up");
+    assert.equal(env.$("retry-q").textContent, ASK);
+    assert.equal(env.$("retry-goal").textContent, "We'll compare this attempt with your first one.");
+    // "Suggest a question" doesn't offer the same follow-up again (the grader's text has a stray space)
+    await env.$("retry-regen").click();
+    assert.equal(env.$("retry-q").textContent, ASK);
+    assert.match(env.$("retry-alt-status").textContent, /^To get suggestions/);
+    await env.chooseFile("followup-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    const sent = env.calls.filter((c) => c.path === "/analyze").at(-1).body;
+    assert.equal(sent.get("question_text"), ASK);
+    assert.equal(sent.get("question_id"), "");                     // free text: never the bank question's id
+    assert.equal(sent.get("parent_session_id"), "s1");
+    assert.equal(env.$("re-q").textContent, ASK);
+  } finally { env.cleanup(); }
+});
+
+test("Next steps: 'Try a different question' doesn't offer the interviewer's follow-up once it was answered", async () => {
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return retryAware(req);
+    if (/^\/sessions\/s\d\/followups$/.test(req.path)) return PICKS;
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env); await settle();
+    await part(cards(env).find((c) => part(c, "BLOCKQUOTE")), "BUTTON").click();
+    await env.chooseFile("followup-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.$("re-q").textContent, ASK);
+    await env.$("re-another").click(); await settle();
+    assert.equal(onScreen(env), "practice");                        // Home's "Type a question", not the same follow-up
+  } finally { env.cleanup(); }
+});
+
+test("Next steps: an answer opened from History asks for the server's picks too (its stored result has no `history`)", async () => {
+  const stored = { ...WEAK };
+  delete stored.history;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/sessions/s1") return { status: 200, body: { session: { created_at: "2026-12-01T10:00:00Z" }, result: stored } };
+    if (req.path === "/sessions/s1/followups") return PICKS;
+    if (req.path === "/analyze") return retryAware(req);
+    return pastRoute(req);
+  } });
+  try {
+    await settle();
+    await env.nav("progress").click(); await settle();
+    await openPast(env); await settle();
+    assert.equal(onScreen(env), "results");
+    assert.equal(picksAsked(env).length, 1);
+    assert.equal(source(env), "api");
+    assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT);
+    await part(cards(env)[0], "BUTTON").click();
+    assert.equal(env.$("retry-goal").textContent, API_GOAL_TEXT);
+    await env.chooseFile("retry-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.calls.filter((c) => c.path === "/analyze").at(-1).body.get("parent_session_id"), "s1");
   } finally { env.cleanup(); }
 });

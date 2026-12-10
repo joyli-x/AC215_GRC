@@ -229,12 +229,20 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   `GET /me` (the start-up one, or the one asked after a refused `POST /uploads`) and goes back to Record. After a
   round answer refused with 401/404, Cancel also stops the check whether the round still exists, and the error is shown.
 - **Results**: metrics on the left (content scores, speech, eye contact); on the right, "Next steps recommended":
-  the page's own picks (`localFollowups` in `logic.js`; api-service has no follow-ups endpoint), items
-  `{kind, area, instruction, goal: {metric, op, target}, baseline}` (content: rubric's weakest dimension;
-  delivery: fillers, length, pace, long pauses; eye contact: only look-aways of 6 s or more);
-  `#re-exercises[data-source]` is `local`. `goal.metric` is a tracked measure (`filler_count`, `fillers_per_min`,
-  `duration_s`, `speaking_rate_wpm`, `long_pause_count`, `gaze_on_camera`, `score_mean`) or a rubric dimension
-  (`specificity`, `scores.specificity`, or `score` with `area`); `op` is `<`, `<=`, `>`, `>=`, `==` (or
+  items `{kind, area, instruction, goal: {metric, op, target}, baseline}` (content: rubric's weakest dimension;
+  delivery: fillers, length, pace, long pauses; eye contact: only look-aways of 6 s or more), at most two, plus
+  an optional follow-up question (`{kind: "content", area: "follow-up", optional: true, question}`, the grader's
+  `recommended_follow_up`; answering it is a retry of this answer with that question and no `question_id`).
+  The page's own picks (`localFollowups` in `logic.js`) show at once with `#re-exercises[data-source]` = `local`.
+  For an answer api-service keeps for this browser (`keptOnServer`: not the sample, `history.saved` with its result
+  stored, or reopened from History) the page also sends `POST /sessions/{id}/followups` (api-service `followups.py`;
+  only the browser whose `grc_learner` cookie saved the answer gets them, others get 404). A non-empty list
+  (`{followups: [...]}`, a list or one item) replaces the cards, with `data-source` = `api`; a 404 (another
+  browser's answer, or a result no longer stored), any other error, no answer or an empty list keeps the local
+  ones. A reply for a result no longer on screen, or older than the latest ask, is dropped. `goal.metric` is a
+  tracked measure (`filler_count`, `fillers_per_min`, `duration_s`, `speaking_rate_wpm`, `long_pause_count`,
+  `gaze_on_camera`, `score_mean`) or a rubric dimension (`specificity`, `scores.specificity`,
+  `content.scores.specificity`, or `score` with `area`); `op` is `<`, `<=`, `>`, `>=`, `==` (or
   `lt`/`le`/`gt`/`ge`/`eq`) or `between` with `[low, high]`. With nothing to suggest, it says "nothing stands
   out" only when speech and face were both measured; otherwise it says what wasn't. When the speech or eye-contact
   service failed (named in the result's `unavailable`) it says that feedback was unavailable and to try again

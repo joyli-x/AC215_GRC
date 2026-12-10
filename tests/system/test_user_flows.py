@@ -165,11 +165,11 @@ def test_question_record_results_retry_progress(app: Page, clip: Path):
 
 
 def test_exercise_starts_a_retry_with_a_goal(app: Page, clip: Path):
-    """The mocked grader always scores specificity below 5/5, so the page's own picks start with a
-    content exercise that carries a goal; it opens the retry page and the retry is checked against it."""
+    """The mocked grader always scores specificity below 5/5, so the gateway's picks (POST /sessions/{id}/followups)
+    start with a content exercise that carries a goal; it opens the retry page and the retry is checked against it."""
     choose_first_question(app)
     upload_and_analyze(app, clip)
-    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "local")
+    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "api")
     cards = app.locator("#re-exercises .exercise:not(.optional)")
     expect(cards.first).to_be_visible()
     expect(cards.first.locator(".goal")).to_contain_text("Goal:")
@@ -183,7 +183,7 @@ def test_exercise_starts_a_retry_with_a_goal(app: Page, clip: Path):
     shot(app, "2b_exercise_result")
 
 
-# ---------- next steps: the page's own picks (logic.js localFollowups), no server call ----------
+# ---------- next steps: the page's own picks (logic.js localFollowups), when the gateway has none ----------
 def _graded(result: dict) -> dict:
     """The rubric block of an /analyze result (the same lookup as logic.js graded)."""
     e = result["evaluation"]
@@ -195,8 +195,12 @@ def _answers_with_fillers(page: Page, fillers: list[int]) -> list[dict]:
     the reply so the page's picks are known: every rubric score 5/5, no interviewer follow-up, a 30 s answer
     at 140 wpm with no long pauses, eye contact on camera, and the next filler count from `fillers`.
     localFollowups then has exactly one thing to pick: "fillers under 3" when the count is 3 or more.
+    The gateway's own picks come from the saved, unedited result, so POST /sessions/{id}/followups answers 404
+    here, as for a result it no longer holds: the page then uses its own picks.
     Returns the edited replies, in order."""
     left, served = list(fillers), []
+    page.route(re.compile(r".*/api/sessions/[^/]+/followups$"),
+               lambda route: route.fulfill(status=404, json={"detail": "The saved analysis for this session is no longer available."}))
 
     def handle(route):
         r = route.fetch()
@@ -218,7 +222,7 @@ def _answers_with_fillers(page: Page, fillers: list[int]) -> list[dict]:
 
 
 def _watch_followup_calls(page: Page) -> list[str]:
-    """Any request to a /followups URL. The page computes next steps itself; nothing should ask a server."""
+    """Every request to a /followups URL (the page asks the gateway once per saved answer it shows)."""
     urls = []
     page.on("request", lambda req: urls.append(req.url) if "/followups" in req.url else None)
     return urls
@@ -250,12 +254,12 @@ def test_next_steps_are_the_pages_own_filler_goal_and_the_retry_checks_it(app: P
     expect(line).to_contain_text("Fillers: 6 → 4 (goal: fillers under 3)")
     expect(app.locator("#goal-head")).to_have_text("Not yet, but closer.")
     expect(app.locator("#re-attempt")).to_have_text("attempt 2")       # saved as a retry of the first answer
-    assert asked == [], f"the page asked a server for next steps: {asked}"
+    assert len(asked) == 2, asked                                      # once per answer; both 404: own picks
 
 
-def test_nothing_to_fix_says_so_without_asking_a_server(app: Page, clip: Path):
-    """No weak area (all 5/5, 0 fillers, steady pace, on camera): no exercise, the explicit "nothing stands
-    out" state, and no request for next steps."""
+def test_nothing_to_fix_says_so(app: Page, clip: Path):
+    """No weak area (all 5/5, 0 fillers, steady pace, on camera) and no picks from the gateway: no exercise and
+    the explicit "nothing stands out" state."""
     asked = _watch_followup_calls(app)
     _answers_with_fillers(app, [0])
     choose_first_question(app)
@@ -264,7 +268,7 @@ def test_nothing_to_fix_says_so_without_asking_a_server(app: Page, clip: Path):
     expect(box).to_have_attribute("data-source", "local")
     expect(box.locator(".exercise")).to_have_count(0)
     expect(box.locator(".placeholder")).to_have_text(re.compile(r"^Nothing stands out to fix in this answer\."))
-    assert asked == [], f"the page asked a server for next steps: {asked}"
+    assert len(asked) == 1, asked
 
 
 def test_leaving_the_retry_page_drops_the_retry(app: Page, clip: Path):

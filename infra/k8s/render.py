@@ -55,6 +55,8 @@ def manifests(project, region, repository, tag, namespace="grc", domain="", mode
 
     config = {"RUNTIME_ENV": "kubernetes", "GOOGLE_CLOUD_PROJECT": project, "GOOGLE_CLOUD_LOCATION": "global",
               "SESSIONS_BUCKET": os.environ.get("SESSIONS_BUCKET", "ac215-grc-sessions"),
+              # résumés, JDs and rounds: their own bucket, which only api-service can read (infra/gcp_setup.sh)
+              "LEARNERS_BUCKET": os.environ.get("LEARNERS_BUCKET") or "ac215-grc-learners",
               "AUDIO_URL": "http://audio:8000", "VISUAL_URL": "http://visual:8000", "RAG_URL": "http://interview-rag:8080",
               "CHROMA_HOST": "chromadb", "CHROMA_PORT": "8000", "CHROMA_COLLECTION_SUFFIX": tag[:12], "MOCK": "0"}
     add("ConfigMap", config_name, data=config, immutable=True)

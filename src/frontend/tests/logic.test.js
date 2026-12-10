@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   num, fmt, pct, clock, questionOf, notGradedReason, graded, measures, longestLookaway,
-  localFollowups, goalCheck, metricOf, goalText, fromFollowup, verdict, STAR, TIPS, prepPhase, thinkSeconds, reviewMoments,
+  localFollowups, goalCheck, metricOf, goalText, fromFollowup, serverFollowups, keptOnServer, verdict, STAR, TIPS, prepPhase, thinkSeconds, reviewMoments,
   paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText,
   errorDetail, sentence, fromRag, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT,
   historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary, noIdentity, identityText, UPLOAD_LOST_AGAIN_TEXT,
@@ -222,6 +222,46 @@ test("fromFollowup: content items get STAR, follow-up questions replace the ques
   assert.equal(f.question.question_text, "Why that tool?");
   assert.equal(f.cta, "Answer the follow-up");
   assert.equal(f.goal, null);
+});
+
+test("fromFollowup: the server's follow-up question object (no question_id), trimmed; one without text is no question", () => {
+  const f = fromFollowup({ kind: "content", area: "follow-up", optional: true, question: { question_id: "", question_text: " Why that tool? " },
+    instruction: "Answer it." }, result());
+  assert.deepEqual(f.question, { question_id: "", question_text: "Why that tool?" });
+  assert.deepEqual(f.followup, f.question);
+  assert.equal(f.kind, "Follow-up question");
+  assert.equal(f.optional, true);
+  const empty = fromFollowup({ kind: "content", area: "relevance", question: { question_id: "" }, instruction: "Answer again." }, result());
+  assert.equal(empty.followup, null);
+  assert.equal(empty.question.question_text, result().question.question_text);   // the answer's own question
+  assert.equal(empty.cta, "Re-answer this question");
+});
+
+test("serverFollowups: {followups: [...]}, a list or one item; items with nothing to do are dropped", () => {
+  const goal = { kind: "delivery", area: "fillers", instruction: "Pause.", goal: { metric: "filler_count", op: "<", target: 3 } };
+  const ask = { kind: "content", area: "follow-up", optional: true, question: { question_id: "", question_text: "Why?" } };
+  assert.deepEqual(serverFollowups({ followups: [goal, ask] }), [goal, ask]);
+  assert.deepEqual(serverFollowups([goal]), [goal]);
+  assert.deepEqual(serverFollowups(goal), [goal]);
+  assert.deepEqual(serverFollowups({ followups: [] }), []);
+  assert.deepEqual(serverFollowups({ followups: [null, {}, { kind: "content", question: { question_id: "" } }, "x"] }), []);
+  assert.deepEqual(serverFollowups({ followups: "nope" }), []);
+  for (const j of [null, undefined, "", 3, {}]) assert.deepEqual(serverFollowups(j), [], String(j));
+});
+
+test("keptOnServer: only a saved answer of this browser's whose result is stored (or one reopened from History)", () => {
+  const r = (history, more = {}) => ({ session_id: "s1", history, ...more });
+  assert.equal(keptOnServer(r({ saved: true, parent_session_id: null })), true);
+  assert.equal(keptOnServer(r({ saved: true, result_stored: false })), false);
+  assert.equal(keptOnServer(r({ saved: false, reason: "no_cookie" })), false);
+  assert.equal(keptOnServer(r({ saved: false, reason: "graded_earlier" })), false);
+  assert.equal(keptOnServer(r(undefined)), false);
+  assert.equal(keptOnServer(r({ saved: true }, { sample: true })), false);
+  assert.equal(keptOnServer(r({ saved: true }, { session_id: "" })), false);
+  // reopened: GET /sessions/{id} gave its stored result, which has no `history` of its own
+  assert.equal(keptOnServer(r(undefined), { session: {}, result: {} }), true);
+  assert.equal(keptOnServer(r(undefined), { session: {}, result: null }), false);
+  assert.equal(keptOnServer(r(undefined, { sample: true }), { session: {}, result: {} }), false);
 });
 
 test("fromFollowup accepts a baseline object and unknown kinds", () => {

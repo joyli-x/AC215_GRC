@@ -124,6 +124,23 @@ export function localFollowups(r) {
   return picked;
 }
 
+// Whether api-service keeps this answer's full result for this browser, so POST /sessions/{id}/followups can pick from
+// it: not the sample; saved to history with its result stored, or reopened from History (`saved`, the GET
+// /sessions/{id} body, has its result; a stored result has no `history` of its own).
+export function keptOnServer(r, saved) {
+  if (!r || r.sample || !r.session_id) return false;
+  if (saved) return !!saved.result;
+  const h = r.history;
+  return !!h && h.saved === true && h.result_stored !== false;
+}
+// POST /sessions/{id}/followups's answer as a list: {followups: [...]}, a list, or one item. Items with no
+// instruction, goal or follow-up question are dropped.
+export function serverFollowups(j) {
+  const list = Array.isArray(j) ? j : j && typeof j === "object" ? ("followups" in j ? j.followups : [j]) : [];
+  return (Array.isArray(list) ? list : []).filter((x) => x && typeof x === "object" &&
+    (x.instruction || (x.goal && x.goal.metric) || followupOf(x)));
+}
+
 // One line per goal: before → now, and whether `metric op target` holds for the new answer.
 export function goalCheck(goal, r) {
   if (!goal) return [];
@@ -205,13 +222,18 @@ export const TIPS = {
 };
 TIPS.fillers_per_min = TIPS.filler_count; TIPS.pause_count = TIPS.long_pause_count; TIPS.gaze_on_camera = TIPS.lookaway;
 
+// An item's follow-up question, the grader's text or api-service's {question_id: "", question_text}, trimmed; null
+// without text.
+function followupOf(item) {
+  const raw = item && (item.question || item.follow_up_question);
+  const text = String((raw && typeof raw === "object" ? raw.question_text : raw) || "").trim();
+  return text ? { question_id: (raw && raw.question_id) || "", question_text: text } : null;
+}
+
 export function fromFollowup(item, r) {
   const goal = item.goal && item.goal.metric ? item.goal : null;
   const kind = String(item.kind || "");
-  let q = questionOf(r);
-  const fq = item.question || item.follow_up_question;
-  if (typeof fq === "string" && fq.trim()) q = { question_id: "", question_text: fq.trim() };
-  else if (fq && fq.question_text) q = { question_id: fq.question_id || "", question_text: fq.question_text };
+  const fq = followupOf(item), q = fq || questionOf(r);
   const baseline = num(item.baseline) ?? (item.baseline && num(item.baseline.value));
   const metric = goal ? metricOf(goal, item.area) : null;
   const dim = metric && metric.key.startsWith("score:") ? metric.key.slice(6) : null;
@@ -226,7 +248,7 @@ export function fromFollowup(item, r) {
     goal: goal ? { metric: goal.metric, op: goal.op, target: goal.target, area: item.area, baseline } : null,
     tips: TIPS[tipKey] || (kind === "content" ? STAR : []),
     star: kind === "content" && !fq,
-    question: q, followup: fq ? q : null,
+    question: q, followup: fq,
     cta: fq ? "Answer the follow-up" : q ? "Re-answer this question" : "Try it",
   };
 }

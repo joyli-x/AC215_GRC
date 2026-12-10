@@ -28,6 +28,7 @@ jobs:
       APP_URL: ${{ vars.APP_URL }}
       APP_DOMAIN: ${{ vars.APP_DOMAIN }}
       SESSIONS_BUCKET: ${{ vars.SESSIONS_BUCKET }}
+      LEARNERS_BUCKET: ${{ vars.LEARNERS_BUCKET }}     # empty: render.py's default
       SMOKE_VIDEO_URI: ${{ vars.SMOKE_VIDEO_URI }}
       SMOKE_VIDEO: /tmp/grc-smoke.webm
       EVIDENCE_DIR: /tmp/grc-deploy-evidence

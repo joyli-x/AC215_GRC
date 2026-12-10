@@ -132,9 +132,12 @@ Illustrative response fields:
 }
 ~~~
 
-There is no /sessions/{id}/followups endpoint: next steps after an untracked answer are
-picked by the page itself (src/frontend/logic.js, localFollowups; the cards in
-#re-exercises carry data-source="local").
+Next steps after an answer come from POST /sessions/{id}/followups (api-service followups.py, from the
+saved result: measurable retry goals and, when the grader gave one, an optional free-text follow-up question
+without a bank question_id). It answers only for this browser's own saved session (identity cookie; 404
+otherwise), with no model call. When the answer isn't saved, or the call fails or returns nothing, the page
+picks them itself (src/frontend/logic.js, localFollowups). The cards in #re-exercises carry
+data-source="api" or "local".
 
 ### Identity and durable memory
 

@@ -21,7 +21,7 @@ Tests distinguish deterministic behavior from live model quality.
   dependencies): the page's pure logic in src/frontend/logic.js. Reading an /analyze
   result (fillers per minute, content mean, gaze fallback), look-aways (a missing face is
   not looking away; glances under 6 s are not an exercise), choosing at most two
-  exercises, the page's own next steps (`localFollowups`; there is no followups endpoint),
+  exercises, the page's own next steps (`localFollowups`, used when `POST /sessions/{id}/followups` has none),
   goal checks (met / not yet / not measurable) and before/after verdicts. `gaze.test.js` and
   `lighting.test.js` compare the live hints with frames scored by the visual service's Python
   code (`tests/fixtures/`; CI regenerates the fixtures and fails if they changed).

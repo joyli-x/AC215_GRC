@@ -5,19 +5,31 @@ import pytest
 import main
 
 
-@pytest.mark.parametrize("database,bucket,salt", [
-    ("", "shared", "a" * 64), ("sqlite:///local", "shared", "a" * 64),
-    ("postgresql+psycopg://db", "", "a" * 64),
-    ("postgresql+psycopg://db", "shared", "dev-salt-not-for-production"),
+@pytest.mark.parametrize("database,bucket,learners,salt", [
+    ("", "shared", "learners", "a" * 64), ("sqlite:///local", "shared", "learners", "a" * 64),
+    ("postgresql+psycopg://db", "", "learners", "a" * 64),
+    ("postgresql+psycopg://db", "shared", "", "a" * 64),
+    ("postgresql+psycopg://db", "shared", "learners", "dev-salt-not-for-production"),
 ])
-def test_kubernetes_requires_shared_state(monkeypatch, database, bucket, salt):
+def test_kubernetes_requires_shared_state(monkeypatch, database, bucket, learners, salt):
     monkeypatch.setenv("RUNTIME_ENV", "kubernetes")
     monkeypatch.setenv("DATABASE_URL", database)
     monkeypatch.setattr(main, "SESSIONS_BUCKET", bucket)
+    monkeypatch.setattr(main, "LEARNERS_BUCKET", learners)
     monkeypatch.setattr(main, "GAZE_USER_HASH_SALT", salt)
     client = TestClient(main.app)
     assert client.get("/ready").status_code == 503
     assert client.get("/live").status_code == 200
+
+
+def test_kubernetes_with_every_shared_store_is_ready(monkeypatch):
+    monkeypatch.setenv("RUNTIME_ENV", "kubernetes")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://db")
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "shared")
+    monkeypatch.setattr(main, "LEARNERS_BUCKET", "learners")
+    monkeypatch.setattr(main, "GAZE_USER_HASH_SALT", "a" * 64)
+    monkeypatch.setattr(main, "history_status", lambda: "postgres")
+    assert TestClient(main.app).get("/ready").status_code == 200
 
 
 def test_database_outage_and_pod_identity(monkeypatch):

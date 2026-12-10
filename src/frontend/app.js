@@ -4,7 +4,7 @@ import {
   num, mean, median, fmt, pct, pretty, qualityTips, prepPhase, thinkSeconds, reviewMoments,
   PACE, paceSeries, paceSummary, findHedges, hedgeCounts,
   clock, when, questionOf, NOT_GRADED, notGradedReason, graded,
-  measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
+  measures, localFollowups, serverFollowups, keptOnServer, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
   fallsBackToQuestions, roundMemoryDeleted, ROUND_MEMORY_DELETED_TEXT, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
   memoryTooLarge, notCountedText,
@@ -883,7 +883,8 @@ $("retry-regen").addEventListener("click", async () => {
       if (q) { mine.suggested = [...seen, q.question_text]; return useRetryQuestion(q, "A new question for your role"); }
     }
     const g = mine.result ? graded(mine.result) : null;
-    const follow = g && g.recommended_follow_up;
+    // trimmed, as Next steps shows it, so the follow-up being answered isn't offered again
+    const follow = g && String(g.recommended_follow_up || "").trim();
     if (follow && !seen.has(follow)) {   // what an interviewer would ask next about this answer
       mine.suggested = [...seen, follow];
       return useRetryQuestion({ question_id: "", question_text: follow }, "The interviewer's follow-up");
@@ -1843,7 +1844,7 @@ function openResult(r, saved, from = "practice") {
   $("results-back").textContent = "← Back to " + ({ progress: "progress", drills: "drills" }[from] || "home");
   lastResult = r;
   $("nav-results").disabled = false;
-  renderResults(r);
+  renderResults(r, saved);
   // Opened from another page (Progress' Open) it is a new visit to Results: an earlier one leaves the trail, so the
   // page it was opened from goes on it, and Back goes there and on, never round between the two. An answer's own
   // result (from Record or the Follow-up page) still cuts the trail back to an earlier Results.
@@ -1853,7 +1854,7 @@ function openResult(r, saved, from = "practice") {
   showRoundStatus(r);
 }
 
-function renderResults(r) {
+function renderResults(r, saved = null) {
   const v = r.visual || null, a = r.audio || null, mm = (a && a.metrics) || {};
   // A saved grade without its full result (api-service saved_grade_result: `storage` in `unavailable`, no speech or
   // face data): one notice says so (historyNote), and the cards don't say "unavailable, try again later".
@@ -1931,7 +1932,7 @@ function renderResults(r) {
   $("re-face").hidden = !(v && visible.length);
   if (v && visible.length) renderFace(v, W, visible);
   renderReview(r);
-  renderExercises(r);
+  renderExercises(r, saved);
 }
 
 /* ----- Pace over time and hedging words (Speech card) ----- */
@@ -2142,12 +2143,28 @@ function renderContent(r) {
   list("How sure the grader is", g.uncertainty);
 }
 
-/* ---------- next steps: the page's own picks (logic.js localFollowups) ----------
+/* ---------- next steps: POST /sessions/{id}/followups (api-service followups.py), else the page's own picks ----------
    Items {kind, area, instruction, goal: {metric, op, target}, baseline}; kind is "content" (the rubric's weakest
-   dimension) or a delivery kind (fillers, length, pace, long pauses; eye contact: look-aways of 6 s or more). */
-function renderExercises(r) {
+   dimension) or a delivery kind (fillers, length, pace, long pauses; eye contact: look-aways of 6 s or more), plus
+   an optional follow-up question {kind: "content", area: "follow-up", optional: true, question}. The page's own
+   picks (logic.js localFollowups) show at once, as data-source "local". For an answer api-service keeps for this
+   browser (keptOnServer; the cookie says whose it is) the server is asked too, and its picks replace them
+   (data-source "api") if it answers with any. A 404 (another browser's answer, or its result is no longer stored),
+   any other error, no answer or an empty list keeps the page's own. A reply for a result no longer on screen, or
+   older than the last ask, is dropped. `saved`: the GET /sessions/{id} body when reopened from History. */
+let picksAsk = 0;
+function renderExercises(r, saved = null) {
+  const ask = ++picksAsk;
   $("re-exercises").dataset.source = "local";
   drawExercises(r, localFollowups(r).map((x) => fromFollowup(x, r)));
+  if (!keptOnServer(r, saved)) return;
+  request("/sessions/" + encodeURIComponent(r.session_id) + "/followups", { method: "POST" }).then((j) => {
+    if (ask !== picksAsk || lastResult !== r) return;
+    const xs = serverFollowups(j).map((x) => fromFollowup(x, r));   // all cards made before the box changes
+    if (!xs.length) return;
+    $("re-exercises").dataset.source = "api";
+    drawExercises(r, xs);
+  }).catch(() => { /* the page's own picks stay */ });
 }
 
 // Compact cards for the "Next steps recommended" column. The evidence ("why this one", the meter,
@@ -2477,7 +2494,7 @@ async function anotherQuestion() {
   }
   if (!stillHere()) return;
   if (!q) {
-    const g = r ? graded(r) : null, follow = g && g.recommended_follow_up;
+    const g = r ? graded(r) : null, follow = g && String(g.recommended_follow_up || "").trim();   // as Next steps has it
     if (follow && !seen.has(follow)) { q = { question_id: "", question_text: follow }; label = "The interviewer's follow-up"; }
   }
   if (q) {
