@@ -510,6 +510,18 @@ export const CALIBRATION_NEEDS_COOKIES_TEXT = "The calibration needs cookies, an
 export const calibrationStillMeasured = (status, body) => status === 409 && /still being measured/i.test(errorDetail(body, status));
 // Sending the same clip again can help: no answer, busy (429), a server error, or still being measured.
 export const calibrationRetryable = (status, body) => !status || status === 429 || status >= 500 || calibrationStillMeasured(status, body);
+
+// api-service's 429 when this instance already runs its share of analyses (main.py _room). Cloud Run may send the
+// same request to another instance, or start one, so the page sends it again by itself (app.js busyRetry): up to
+// BUSY_RETRIES times, Retry-After seconds apart. Not its other 429s: this browser's own 2 analyses, or a rate limit.
+export const serverBusy = (status, body) => status === 429 && /^The server is busy analyzing other answers\b/.test(errorDetail(body, status));
+export const BUSY_RETRIES = 3;
+// The wait before the next try: the reply's Retry-After in seconds (10 without one, or for a date), from 2 to 30.
+export function busyWaitSeconds(header) {
+  const s = String(header ?? "").trim() ? Number(header) : NaN;
+  return Number.isFinite(s) ? Math.min(30, Math.max(2, Math.round(s))) : 10;
+}
+export const busyWaitText = (s) => "Server busy, trying again in " + s + " s…";
 // The Advanced Session ID: api-service refuses one from a browser without its cookie (403), and only after the whole
 // video has arrived, so with cookies off it is refused here, before anything is uploaded.
 export const SESSION_ID_NEEDS_COOKIES_TEXT = "A Session ID needs cookies, and cookies are turned off in this browser. " +

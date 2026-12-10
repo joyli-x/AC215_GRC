@@ -12,7 +12,7 @@ import {
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
   withdrawCode, parseWithdrawCodes, addWithdrawCode, withdrawCodesFrom, withdrawnText, roundMemoryDeleted, mergeAnswered,
-  calibrationStillMeasured, calibrationRetryable,
+  calibrationStillMeasured, calibrationRetryable, serverBusy, busyWaitSeconds, busyWaitText, BUSY_RETRIES,
 } from "../logic.js";
 
 // A small /analyze result in the shape api-service returns.
@@ -836,4 +836,23 @@ test("a calibration upload: kept for 'Upload again' after no answer, 429, a 5xx 
   for (const [status, body] of [[409, taken], [403, { detail: "needs cookies" }], [422, { detail: "gaze_task must be JSON" }]]) {
     assert.equal(calibrationRetryable(status, body), false, String(status));
   }
+});
+
+test("the instance-busy 429 is tried again by itself; the per-browser cap, rate limits and other errors are not", () => {
+  const busy = { detail: "The server is busy analyzing other answers. Try again in a few minutes." };
+  assert.equal(serverBusy(429, busy), true);
+  assert.equal(BUSY_RETRIES, 3);
+  for (const [status, body] of [
+    [429, { detail: "This browser already has 2 answers being analyzed. Wait for one to finish, then try again." }],
+    [429, { detail: "Too many requests from this browser right now. Wait a few minutes and try again." }],
+    [429, { detail: "Rate exceeded." }], [429, null], [503, busy], [0, null],
+  ]) assert.equal(serverBusy(status, body), false, status + " " + JSON.stringify(body));
+});
+
+test("the wait before trying a busy server again: its Retry-After seconds, 10 s without one, kept between 2 and 30 s", () => {
+  for (const [header, s] of [["5", 5], [" 7 ", 7], ["2", 2], ["30", 30], ["1", 2], ["0", 2], ["-4", 2], ["120", 30], ["4.6", 5],
+    [null, 10], [undefined, 10], ["", 10], ["soon", 10], ["Wed, 09 Dec 2026 10:00:00 GMT", 10]]) {
+    assert.equal(busyWaitSeconds(header), s, String(header));
+  }
+  assert.equal(busyWaitText(5), "Server busy, trying again in 5 s…");
 });

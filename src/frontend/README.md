@@ -100,6 +100,13 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   would refuse the whole video the same way, only after receiving all of it. `/analyze` itself answers 429 when
   this browser already has 2 answers being analyzed or the server is busy with others (api-service `running`;
   `/uploads` says so before the PUT): its message, with "Try the upload again", which uploads the video anew.
+  The one 429 that says the server (this instance) is busy with other answers (`serverBusy`) is first sent again by
+  itself where the analysis starts, `POST /uploads` or a multipart `/analyze` (`busyRetry` in `app.js`): up to 3
+  times, after its `Retry-After` seconds (10 without one, kept between 2 and 30: `busyWaitSeconds`), while the
+  processing page says "Server busy, trying again in N s…", so Cloud Run can send it to an instance with room.
+  Cancel ends the wait at once. Still busy after that, its message and "Try the upload again" as above. The other
+  429s (this browser's 2 analyses, a rate limit) aren't sent again by themselves, and neither is an `/analyze` with
+  an `upload_id`: the server drops that upload however it answers.
   `POST /uploads` answers 403 when the request had no cookie (it couldn't be found again): the page asks `GET /me`
   and asks for the ticket once more; still refused, a file of 30 MiB or less goes as multipart and a larger one
   says the server couldn't set up this browser (reload), without "Try the upload again". When that `GET /me`
@@ -180,7 +187,11 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   place (`withdrawCodesFrom`). Settings shows the newest. Cancel stops the task at once. With cookies off the popup
   says the calibration needs cookies and Start refuses before the task (consent and the clip would reach the server
   as two different browsers); a 403 from either call is shown with the server's message. When analyses are already running, api-service refuses
-  the consent with a 429 before the task; places that fill during the minute can still get the upload a 429. After a
+  the consent with a 429 before the task; places that fill during the minute can still get the upload a 429. The 429
+  that says the server is busy with other answers is sent again by itself, as an answer's is (up to 3 times, after its
+  `Retry-After`, the popup and Settings saying "Server busy, trying again in N s…"): the consent before the task until
+  the popup is closed (then the calibration is cancelled), the upload (and a consent sent again before it) also with
+  the popup closed, as the upload goes on. After a
   429, a 5xx, no answer, or a 409 saying an earlier upload of the same calibration is still being measured (its text
   shown as is; `calibrationRetryable`), the clip and step times are kept and "Upload again" sends them as they are
   (same session, no new task), until the popup is closed or a new calibration starts (an upload that fails after the
@@ -297,11 +308,14 @@ the system and the toggle in the top bar overrides it (localStorage `grc_theme`)
 Back buttons: Record → Home, Follow-up → Results (or Drills), Results → Home (or Progress or Drills when opened from
 there), Drills, Progress and Settings → the page you came from. Those three retrace the way you came (Record → Settings →
 Progress: Back, Back is Record), and one opened again from the menu goes back where it went the first time, so Back
-never bounces between two of them. They skip the processing screen, and a Follow-up page whose retry has ended
-(answered, or its round deleted); one still open comes back with its take, however the way there went (a page
+never bounces between two of them. They skip the processing screen, a Follow-up page whose retry has ended
+(answered, or its round deleted), and Record once nothing is chosen there and no take of its own waits (its answer
+was analyzed, which clears Home's pick and Record's question box: the next question is picked on Home). A Follow-up
+page still open comes back with its take, however the way there went (a page
 opened again from the menu that was behind it keeps it on the trail). Results' Back to Progress or Drills counts as
 a Back, so their own Back never returns to Results. A past answer opened from Progress is a new visit to Results: Back goes to Progress,
-then on the way Progress was reached (an open Follow-up page with its take, Settings, Record), never round between the two.
+then on the way Progress was reached (an open Follow-up page with its take, Settings, Record while a question is
+chosen there), never round between the two.
 
 Identity: api-service's HttpOnly cookie `grc_learner` is the only browser identity (history, practice memory,
 rounds, consent and withdrawal). Same-origin requests send it on their own; the page sends no `X-Client-ID` or

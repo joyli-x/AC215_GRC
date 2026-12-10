@@ -7,7 +7,7 @@ import {
   measures, localFollowups, goalCheck, goalText, STAR, fromFollowup,
   verdict, metricOf, skillOf, noExercisesText,
   fallsBackToQuestions, roundMemoryDeleted, ROUND_MEMORY_DELETED_TEXT, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT, historyNote, forgetText,
-  calibrationStillMeasured, calibrationRetryable,
+  calibrationStillMeasured, calibrationRetryable, serverBusy, BUSY_RETRIES, busyWaitSeconds, busyWaitText,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT, mergeAnswered,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
   uploadRoute, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
@@ -94,8 +94,8 @@ function identify() {
 // one, so it can't make the browser swap its cookie. Sent on every API call (fetch and XHR to /api), never to storage.
 const PAGE_HEADERS = { "X-GRC-Page": "1" };
 
-// One API call: {status, body}; status 0 when the server can't be reached (or the call was aborted, `opts.signal`:
-// call() then stops waiting for GET /me too).
+// One API call: {status, body, retryAfter}; status 0 when the server can't be reached (or the call was aborted,
+// `opts.signal`: call() then stops waiting for GET /me too). retryAfter: the Retry-After header, or null (busyRetry).
 // A 204 or an empty reply has body null. fetchApi doesn't wait for meReady: only the GET /me calls above use it.
 async function fetchApi(path, opts = {}) {
   let r;
@@ -103,7 +103,7 @@ async function fetchApi(path, opts = {}) {
   catch { return { status: 0, body: null }; }
   let body = null;
   if (r.status !== 204) { try { body = await r.json(); } catch { /* empty or not JSON */ } }
-  return { status: r.status, body };
+  return { status: r.status, body, retryAfter: r.headers.get("Retry-After") };
 }
 // Waits for `p`, but no longer than until `signal` aborts (Cancel during a wait for GET /me); then resolves undefined.
 function untilAborted(p, signal) {
@@ -124,9 +124,36 @@ async function call(path, opts = {}) {
   if (aborted()) return { status: 0, body: null };
   return fixed ? { ...(await fetchApi(path, opts)), afterMe: true } : r;
 }
-// The same, throwing an Error with the server's message (and .status, .body) unless it's a 2xx.
-async function request(path, opts = {}) {
-  const { status, body } = await call(path, opts);
+// The instance-busy 429 (logic.js serverBusy) on a call that starts an analysis or a calibration: the same call again
+// after its Retry-After, up to BUSY_RETRIES times, so Cloud Run can send it to an instance with room. `say(s)` shows
+// the wait (s seconds, then 0 once it is over). `signal` (Cancel, the popup closed) ends the wait at once: the 429
+// is then the answer, as is the last one. Any other answer comes back as it is, at once.
+async function busyRetry(send, { say, signal = null }) {
+  let r = await send();
+  for (let n = 0; n < BUSY_RETRIES && serverBusy(r.status, r.body); n++) {
+    const s = busyWaitSeconds(r.retryAfter);
+    say(s);
+    const waited = await pause(s * 1000, signal);
+    say(0);
+    if (!waited) break;
+    r = await send();
+  }
+  return r;
+}
+// Resolves true after `ms`, or false as soon as `signal` aborts.
+function pause(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal && signal.aborted) return resolve(false);
+    const stop = () => { clearTimeout(timer); resolve(false); };
+    const timer = setTimeout(() => { if (signal) signal.removeEventListener("abort", stop); resolve(true); }, ms);
+    if (signal) signal.addEventListener("abort", stop, { once: true });
+  });
+}
+// The same, throwing an Error with the server's message (and .status, .body) unless it's a 2xx. `busy`: busyRetry's
+// {say, signal}, for a call the instance-busy 429 is tried again on.
+async function request(path, { busy = null, ...opts } = {}) {
+  const send = () => call(path, opts);
+  const { status, body } = busy ? await busyRetry(send, busy) : await send();
   if (!status) throw new Error("Couldn't reach the server. Check that the app is running and try again.");
   if (status < 200 || status >= 300) {
     const e = new Error(identityText(status, body, navigator.cookieEnabled));   // never "cookies are off" when they're on
@@ -182,9 +209,11 @@ document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click
 // user is still on the page they clicked from and nothing is recording, counting down or being analyzed.
 const stillOn = (view) => current === view && !job && !prep && !isRecording();
 // Back on Progress, Settings and Drills: the last page on the trail that still applies, else Home. A Follow-up page
-// counts while its retry is set (it comes back with its take); never a half-finished upload.
-const backTo = () => [...trail].reverse().find((v) => !["processing", current].includes(v) && (v !== "retry" || retry))
-  || "practice";
+// counts while its retry is set (it comes back with its take); never a half-finished upload. Record counts while a
+// question (or "no question") is chosen or its own take waits: not once an answer cleared Home's pick (onResult).
+const recordReady = () => chosen || (!!file && !retry);
+const backTo = () => [...trail].reverse().find((v) => !["processing", current].includes(v) && (v !== "retry" || retry)
+  && (v !== "record" || recordReady())) || "practice";
 $("progress-back").addEventListener("click", () => show(backTo()));
 $("settings-back").addEventListener("click", () => show(backTo()));
 $("drills-back").addEventListener("click", () => show(backTo()));
@@ -1228,6 +1257,7 @@ const STEP_SUB = {
 };
 const SR_TEXT = { upload: "Uploading", speech: "Listening and watching eye contact", grade: "Grading your content" };
 let lastSpoken = "";
+// `extra.busy`: the page waits to try a busy server again (busyRetry): said for the upload step and read out.
 function drawSteps(p, extra = {}) {
   STEPS.forEach((k) => {
     const li = document.querySelector('#pc-steps [data-step="' + k + '"]');
@@ -1235,15 +1265,15 @@ function drawSteps(p, extra = {}) {
     li.dataset.state = s.state;
     li.querySelector(".pstep-bar i").style.width = Math.round(s.frac * 100) + "%";
     let sub = STEP_SUB[k] || "";
-    if (k === "upload") sub = s.state === "done" ? "Done" : extra.uploadText || "Starting…";
+    if (k === "upload") sub = s.state === "done" ? "Done" : extra.busy || extra.uploadText || "Starting…";
     else if (s.state === "skipped") sub = "Skipped: no question, so content isn't graded";
     else if (k === "grade" && s.state === "waiting") sub = "Starts once the transcript is ready";
     else if (s.state === "done") sub = "Done";
     li.querySelector(".pstep-sub").textContent = sub;
   });
   const now = STEPS.find((k) => p.steps[k].state === "active");
-  const text = now ? SR_TEXT[now] || SR_TEXT.speech : "Done";
-  if (text !== lastSpoken) { $("stage").textContent = text + "…"; lastSpoken = text; }
+  const text = extra.busy || (now ? SR_TEXT[now] || SR_TEXT.speech : "Done") + "…";
+  if (text !== lastSpoken) { $("stage").textContent = text; lastSpoken = text; }
   $("pc-slow").hidden = !p.slow;
 }
 function startTips() {
@@ -1254,9 +1284,9 @@ function startTips() {
   tipTimer = setInterval(next, 7000);
 }
 
-// One XMLHttpRequest (for its upload progress) as a promise: {status, body, sent}, status 0 when nothing came back;
-// `sent`: the whole request went out (so a lost /analyze may still be running on the server). The job keeps it so
-// Cancel can abort it.
+// One XMLHttpRequest (for its upload progress) as a promise: {status, body, sent, retryAfter}, status 0 when nothing
+// came back; `sent`: the whole request went out (so a lost /analyze may still be running on the server); retryAfter:
+// the Retry-After header (busyRetry). The job keeps it so Cancel can abort it.
 function send(me, method, url, data, { headers = {}, onProgress = null, onSent = null } = {}) {
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();
@@ -1267,7 +1297,7 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
     Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
     if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
     x.upload.onload = () => { sent = true; if (onSent) onSent(); };
-    x.onload = () => resolve({ status: x.status, body: x.response, sent });
+    x.onload = () => resolve({ status: x.status, body: x.response, sent, retryAfter: x.getResponseHeader("Retry-After") });
     x.onerror = x.onabort = () => resolve({ status: 0, body: null, sent });
     x.send(data);
   });
@@ -1286,14 +1316,18 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
 // upload again" sends it anew, once: analysisFailed). Resolves {status, body, stage, direct, sent, stuck}; stage says
 // which call answered. Cancel (me.ctl) also ends the waits for GET /me at once: the start-up one here, and the one
 // call() asks after a refused POST /uploads.
+// The call that starts the analysis, POST /uploads or a multipart /analyze, refused as the server busy is sent again
+// by itself (busyRetry; Cancel ends its wait). Not an /analyze with an upload_id: the server drops that upload
+// however it answers, so "Try the upload again" uploads it anew.
 async function runAnalysis(me, f, fields, ui) {
   const route = uploadRoute(f.size, navigator.cookieEnabled);
   await untilAborted(meReady, me.ctl.signal);          // as call() does: the XHRs below don't go through it
   if (me.cancelled) return {};
+  const busy = { say: ui.busy, signal: me.ctl.signal };
   let step = "multipart", stage = "ticket", uploadId = "", stuck = false;
   if (route === "ticket") {
-    const ticket = await call("/uploads", { method: "POST", headers: { "content-type": "application/json" }, signal: me.ctl.signal,
-      body: JSON.stringify({ filename: f.name, content_type: videoType(f.name, f.type), size: f.size }) });
+    const ticket = await busyRetry(() => call("/uploads", { method: "POST", headers: { "content-type": "application/json" },
+      signal: me.ctl.signal, body: JSON.stringify({ filename: f.name, content_type: videoType(f.name, f.type), size: f.size }) }), busy);
     if (me.cancelled) return {};
     step = uploadStep("ticket", ticket.status, f.size, ticket.body, navigator.cookieEnabled);
     if (step === "needs_cookies") return { status: 0, body: null, stage: "cookies" };
@@ -1317,10 +1351,11 @@ async function runAnalysis(me, f, fields, ui) {
     fields.forEach(([k, v]) => fd.append(k, v));
     return send(me, "POST", api("/analyze"), fd, { headers: PAGE_HEADERS, ...(id ? {} : { onProgress: ui.progress, onSent: ui.sent }) });
   };
-  let r = await post(uploadId);
+  const start = (id) => (id ? post(id) : busyRetry(() => post(""), busy));
+  let r = await start(uploadId);
   if (uploadId && !me.cancelled && uploadLost(r.status, r.body, f.size)) {
     uploadId = ""; ui.restart();
-    r = await post("");
+    r = await start("");
   }
   return { ...r, stage: "analyze", direct: !!uploadId, stuck };
 }
@@ -1369,17 +1404,19 @@ async function analyze() {
   $("pc-file").textContent = fileSource === "recorded" ? "Recorded answer" : f.name;
   $("pc-nav").hidden = true;
   const t0 = performance.now(), hasQuestion = !!q, durationS = fileSeconds;
-  let uploadFrac = 0, uploadedAt = null, uploadText = "";
+  let uploadFrac = 0, uploadedAt = null, uploadText = "", busyText = "";
   const tick = () => {
     const now = performance.now();
     $("elapsed").textContent = Math.round((now - t0) / 1000) + " s";
     drawSteps(analysisProgress({ uploadFrac, hasQuestion, durationS,
-      sinceUpload: uploadedAt === null ? null : (now - uploadedAt) / 1000 }), { uploadText });
+      sinceUpload: uploadedAt === null ? null : (now - uploadedAt) / 1000 }), { uploadText, busy: busyText });
   };
   const ui = {
     progress: (loaded, total) => { uploadFrac = loaded / total; uploadText = Math.round(uploadFrac * 100) + "% of " + (total / 1048576).toFixed(1) + " MB"; },
     sent: () => { uploadFrac = 1; if (uploadedAt === null) uploadedAt = performance.now(); },
     restart: () => { uploadFrac = 0; uploadedAt = null; uploadText = ""; },
+    // waiting `s` seconds to try a busy server again (0: over): the upload step says so, and starts over after it
+    busy: (s) => { busyText = s ? busyWaitText(s) : ""; ui.restart(); tick(); },
   };
   tick();
   clearInterval(stageTimer);
@@ -1484,7 +1521,8 @@ function onResult(r, sentSid = "", f = file) {
   if (sentSid && $("sid").value.trim() === sentSid) $("sid").value = "";   // a typed Session ID names one answer
   setRetry(null);
   resetAnswer();
-  if (wasHomePick) { chosen = false; picked = null; question = null; }   // Home no longer offers it as "ready"
+  // Home no longer offers it as "ready", and Record's box no longer names it: the next answer goes without it
+  if (wasHomePick) { chosen = false; picked = null; question = null; drawChosen(); }
   openResult(r, null, from);
 }
 
@@ -1580,7 +1618,7 @@ document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("clic
 function setCalStatus(text) { $("cal-status").textContent = text; $("st-cal-status").textContent = text; }
 const CAL_CANCELLED_TEXT = "Calibration cancelled, nothing uploaded.";
 const CAL_CAMERA_STOPPED_TEXT = "The camera stopped, so the calibration wasn't saved. Start it again.";
-let calWait = null;               // {closed} while calibrate waits for consent and the camera, before the task starts
+let calWait = null;               // {closed, ctl} while calibrate waits for consent and the camera, before the task starts
 let calBusy = false;              // from Start until the run's outcome (consent, camera, task, upload)
 // {sid, video, task, consent}: a recorded task whose upload was refused as busy (429), failed (5xx), got no answer or
 // found an earlier upload still being measured (409). "Upload again" sends the same clip and step times (no new task),
@@ -1606,14 +1644,16 @@ async function calibrate() {
   const sid = "cal" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "_" + randomId().slice(0, 12);
   const consent = $("consent").checked;            // the choice sent now; the box can still change before the upload
   // Until the task starts, closing the popup gives the calibration up, and so does a recording, think time or an
-  // analysis started meanwhile: its overlay and second camera would cover them.
-  const w = calWait = { closed: false };
+  // analysis started meanwhile: its overlay and second camera would cover them. Closing it also ends a wait to send
+  // the consent again to a busy server (ctl).
+  const w = calWait = { closed: false, ctl: new AbortController() };
   const gaveUp = () => w.closed || isRecording() || !!prep || !!job;
   let camStream;
   try {
     // 1. consent (sent before the task; false is a valid answer)
     setCalStatus("Saving your consent…");
-    try { await sendConsent(sid, consent); } catch (e) { setCalStatus(e.message); return; }
+    try { await sendConsent(sid, consent, calSay("Saving your consent…", w.ctl.signal)); }
+    catch (e) { setCalStatus(w.closed && serverBusy(e.status, e.body) ? CAL_CANCELLED_TEXT : e.message); return; }
     if (gaveUp()) { setCalStatus(CAL_CANCELLED_TEXT); return; }
     // 2. camera
     setCalStatus("Waiting for the camera…");
@@ -1669,24 +1709,28 @@ async function calibrate() {
     screen: { width_px: window.screen.width, height_px: window.screen.height }, steps: c.steps };
   await uploadCal({ sid, video: new Blob(parts, { type: "video/webm" }), task, consent });
 }
+// The calibration's calls are sent again to a busy server (busyRetry): the wait is said in the popup and Settings,
+// then `text` again. `signal`: what ends the wait early (the popup closed before the task), or none.
+const calSay = (text, signal = null) => ({ say: (s) => setCalStatus(s ? busyWaitText(s) : text), signal });
 // POST /sessions/{sid}/consent with this choice; a yes shows its withdrawal code. The last one sent is what counts.
-async function sendConsent(sid, agree) {
+async function sendConsent(sid, agree, busy) {
   const j = await request("/sessions/" + sid + "/consent", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ training_consent: agree, consent_version: CONSENT_VERSION }) });
+    body: JSON.stringify({ training_consent: agree, consent_version: CONSENT_VERSION }), busy });
   if (j && j.training_consent && j.withdraw_code) showCode(j.withdraw_code);
 }
 // The server keeps measurements by the consent it holds for the session, so a box changed since that was sent (while
 // consent was saved or the camera awaited, or before "Upload again") is sent first. The box is held from then until
-// the reply: the clip goes with the choice it shows. Refused as busy (429: places filled during the minute), a server
-// error, no answer or still being measured: sending the same clip again can help, so it is kept for "Upload again"
-// while the popup is open. Not after the popup was closed during the upload.
+// the reply: the clip goes with the choice it shows. Refused as the server busy (places filled during the minute), both
+// are sent again by itself (busyRetry), also with the popup closed: the upload goes on. Refused as busy after that
+// (429), a server error, no answer or still being measured: sending the same clip again can help, so it is kept for
+// "Upload again" while the popup is open. Not after the popup was closed during the upload.
 async function uploadCal(k) {
   const box = $("consent");
   box.disabled = true;
   try {
     if (box.checked !== k.consent) {
       setCalStatus("Saving your consent…");
-      await sendConsent(k.sid, box.checked);
+      await sendConsent(k.sid, box.checked, calSay("Saving your consent…"));
       k.consent = box.checked;
     }
     const fd = new FormData();
@@ -1694,7 +1738,7 @@ async function uploadCal(k) {
     fd.append("gaze_task", JSON.stringify(k.task));
     setCalStatus("Uploading calibration…");
     // already_measured: an earlier upload of this session (its reply lost) kept the measurements; saved all the same
-    const j = await request("/sessions/" + k.sid + "/calibration", { method: "POST", body: fd });
+    const j = await request("/sessions/" + k.sid + "/calibration", { method: "POST", body: fd, busy: calSay("Uploading calibration…") });
     setCalStatus("Calibration saved" + (j.keep_features ? " · measurements kept for training (thank you)" : " · nothing kept for training") +
       (j.status === "partial" ? " · face analysis was unavailable, so no measurements were made" : ""));
   } catch (e) {
@@ -1734,9 +1778,10 @@ function reopenCalibration() {
   if (!calBusy) setCalStatus(calNote());
   openCalibration();
 }
-// Closed (✕ or Esc) while consent or the camera is awaited: calibrate gives up when they answer. Closed during the
-// upload: the upload goes on, and its outcome still shows in Settings. Closed after a failed upload: its kept clip goes.
-$("cal-dialog").addEventListener("close", () => { if (calWait) calWait.closed = true; keepCal(null); });
+// Closed (✕ or Esc) while consent or the camera is awaited: calibrate gives up when they answer, and a wait to send the
+// consent again to a busy server ends at once. Closed during the upload: the upload goes on (its waits for a busy
+// server too), and its outcome still shows in Settings. Closed after a failed upload: its kept clip goes.
+$("cal-dialog").addEventListener("close", () => { if (calWait) { calWait.closed = true; calWait.ctl.abort(); } keepCal(null); });
 $("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = true; if (cal.wake) cal.wake(); } });
 
 /* ================= Results ================= */

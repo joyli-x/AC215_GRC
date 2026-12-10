@@ -2341,7 +2341,8 @@ test("a round answer whose result counts more of the round than the page does (a
   } finally { env.cleanup(); }
 });
 
-// api-service's 429s for analyses already running (main.py `running`): per browser, or the whole instance.
+// api-service's 429s for analyses already running (main.py `running`): per browser, or the whole instance. The page
+// tries the instance-busy one again by itself where it starts an analysis or a calibration (round-23 tests below).
 const RUNNING = { status: 429, body: { detail: "This browser already has 2 answers being analyzed. Wait for one to finish, then try again." } };
 const SERVER_BUSY = { status: 429, body: { detail: "The server is busy analyzing other answers. Try again in a few minutes." } };
 
@@ -2371,7 +2372,7 @@ test("calibration busy (429, analyses already running): the server's message in 
   let refuse = true;
   const env = await loadApp({ ...CAMERA, route: (req) => {
     if (/\/consent$/.test(req.path)) return CAL_CONSENT;
-    if (/\/calibration$/.test(req.path)) return refuse ? SERVER_BUSY : { status: 200, body: { keep_features: false, status: "complete" } };
+    if (/\/calibration$/.test(req.path)) return refuse ? RUNNING : { status: 200, body: { keep_features: false, status: "complete" } };
   } });
   try {
     await settle();
@@ -2380,7 +2381,7 @@ test("calibration busy (429, analyses already running): the server's message in 
     await settle(20);
     await calSteps(env);
     await run;
-    assert.equal(env.$("cal-status").textContent, "Upload failed: " + SERVER_BUSY.body.detail);
+    assert.equal(env.$("cal-status").textContent, "Upload failed: " + RUNNING.body.detail);
     assert.equal(env.$("st-cal-status").textContent, env.$("cal-status").textContent);
     assert.equal(env.$("cal-start").disabled, false);
     refuse = false;
@@ -2488,7 +2489,7 @@ test("'Delete practice memory' clears Home's job description and résumé only w
 });
 
 test("calibration: an upload refused as busy (429), failed (5xx) or not answered keeps the clip: 'Upload again' sends the same clip and step times, with no new task", async () => {
-  const firsts = [["429", () => SERVER_BUSY], ["503", () => ({ status: 503 })], ["no answer", () => Promise.reject(new Error("unreachable"))]];
+  const firsts = [["429", () => RUNNING], ["503", () => ({ status: 503 })], ["no answer", () => Promise.reject(new Error("unreachable"))]];
   for (const [how, first] of firsts) {
     const sent = [];
     const env = await loadApp({ ...CAMERA, route: (req) => {
@@ -2526,7 +2527,7 @@ test("calibration: a clip kept for 'Upload again' goes when the popup is closed 
     let uploads = 0;
     const held = deferred();
     const refusal = how === "422" ? { status: 422, body: { detail: "gaze_task must be JSON" } }
-      : how === "403" ? { status: 403, body: { detail: "Calibration needs cookies." } } : SERVER_BUSY;
+      : how === "403" ? { status: 403, body: { detail: "Calibration needs cookies." } } : RUNNING;
     const env = await loadApp({ ...CAMERA, route: (req) => {
       if (/\/consent$/.test(req.path)) return CAL_CONSENT;
       if (/\/calibration$/.test(req.path)) {
@@ -2643,8 +2644,8 @@ test("calibration: the consent box changed after Start (while consent is saved, 
 test("calibration: the consent box changed before 'Upload again' is sent before the clip; held while the clip is out; a refused consent keeps the clip", async () => {
   for (const how of ["unticked", "ticked", "unticked, consent refused as busy"]) {
     const first = how !== "ticked", held = deferred();
-    const s = calServer([() => SERVER_BUSY, () => held.promise]);
-    if (how.includes("refused")) s.consentReply = () => (s.consents.length === 2 ? SERVER_BUSY : null);
+    const s = calServer([() => RUNNING, () => held.promise]);
+    if (how.includes("refused")) s.consentReply = () => (s.consents.length === 2 ? RUNNING : null);
     const env = await loadApp({ ...CAMERA, route: s.route });
     try {
       await settle();
@@ -2660,7 +2661,7 @@ test("calibration: the consent box changed before 'Upload again' is sent before 
       if (how.includes("refused")) {
         await env.$("cal-retry").click();
         assert.deepEqual(s.order, ["consent:true", "calibration", "consent:false"], how);   // no clip under the old consent
-        assert.equal(env.$("cal-status").textContent, "Upload failed: " + SERVER_BUSY.body.detail, how);
+        assert.equal(env.$("cal-status").textContent, "Upload failed: " + RUNNING.body.detail, how);
         assert.equal(env.$("cal-retry").hidden, false, how);         // kept: the next try sends the choice again
       }
       const again = env.$("cal-retry").click();
@@ -3131,7 +3132,8 @@ test("Back after Progress → Open never loops between Results and Progress: it 
     assert.deepEqual([await pressBack(env), await pressBack(env)], ["progress", "retry"]);
     assert.match(env.$("file-hint").textContent, /^retry-take\.webm/);
   } finally { env.cleanup(); }
-  // without a Follow-up page: Results → See progress (or Settings, then Progress) → Open, then Back retraces to Home
+  // without a Follow-up page: Results → See progress (or Settings, then Progress) → Open, then Back retraces to Home,
+  // past Record: the answer cleared Home's pick, so Record has nothing to send it with (round-23 tests below)
   for (const via of [["re-progress"], ["settings", "progress"]]) {
     env = await loadApp({ route: pastRoute });
     try {
@@ -3142,7 +3144,7 @@ test("Back after Progress → Open never loops between Results and Progress: it 
       await openPast(env); await settle();
       const backs = [];
       while (onScreen(env) !== "practice" && backs.length < 6) backs.push(await pressBack(env));
-      assert.deepEqual(backs, ["progress", ...via.slice(0, -1), "record", "practice"], via.join(" → "));
+      assert.deepEqual(backs, ["progress", ...via.slice(0, -1), "practice"], via.join(" → "));
     } finally { env.cleanup(); }
   }
   // a past answer opened again from the menu after Progress left the trail: Back goes to Progress, then Home
@@ -3189,4 +3191,230 @@ test("a video the page refuses (its type, over 500 MB, empty, not a video) only 
     assert.match(env.calls.find((c) => c.path === "/analyze").body.get("video").name, /^answer-.*\.webm$/);
     assert.equal(onScreen(env), "results");
   } finally { env.cleanup(); }
+});
+
+/* ---------- round-23 audit: Record after an answer, a busy server tried again ---------- */
+// A practice round of two questions whose first answer is counted, for Back after a round answer.
+const ROUND_AB = { status: 200, body: { practice_id: "pab", questions: [{ question_id: "q1", question_text: "Q1 text" }, { question_id: "q2", question_text: "Q2 text" }], progress: {} } };
+const roundAbRoute = (req) => {
+  if (req.path === "/practice-rounds") return ROUND_AB;
+  if (req.path === "/practice-rounds/pab") return { status: 200, body: { ...ROUND_AB.body, answered: { q1: { session_id: "pab_x", mean: 4 } } } };
+  if (req.path === "/analyze") {
+    return { status: 200, body: { ...RESULT, session_id: "pab_x", question: { question_id: "q1", question_text: "Q1 text" },
+      practice: { practice_id: "pab", memory_updated: true, progress: { answered: 1 } } } };
+  }
+  return pastRoute(req);
+};
+
+test("after an answer, Record's question box no longer names the answered question, and Back after Progress → Open goes on to Home, not Record", async () => {
+  const picks = {
+    "a typed question": async (env) => { env.$("own-q").value = "Tell me about a conflict."; await env.$("own-q-go").click(); },
+    "a round question": async (env) => {
+      env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+      await env.$("q-go").click(); await settle();
+      await env.$("round-list").children[0].children.at(-1).click();
+    },
+  };
+  for (const [what, pick] of Object.entries(picks)) {
+    for (const via of [["re-progress"], ["settings", "progress"]]) {
+      const how = what + ", " + via.join(" → ");
+      const env = await loadApp({ route: roundAbRoute });
+      try {
+        await settle();
+        await pick(env);
+        assert.equal(onScreen(env), "record", how);
+        const asked = env.$("q-chosen-text").textContent;
+        assert.ok(asked, how);
+        await env.chooseFile("a.webm"); await settle();
+        await env.$("go").click(); await settle(20);
+        assert.equal(onScreen(env), "results", how);
+        assert.equal(env.$("q-chosen-label").textContent, "No question", how);   // what the next answer would go with
+        assert.notEqual(env.$("q-chosen-text").textContent, asked, how);
+        for (const v of via) await (v === "re-progress" ? env.$(v) : env.nav(v)).click();
+        await settle();
+        await openPast(env); await settle();
+        const backs = [];
+        while (onScreen(env) !== "practice" && backs.length < 6) backs.push(await pressBack(env));
+        assert.deepEqual(backs, ["progress", ...via.slice(0, -1), "practice"], how);
+        assert.equal(env.$("q-continue").hidden, true, how);                // nothing chosen: Home offers no "continue"
+      } finally { env.cleanup(); }
+    }
+  }
+});
+
+test("Back still returns to Record while a question is chosen there, also once an answer was analyzed and a new one picked", async () => {
+  const env = await loadApp({ route: pastRoute });
+  try {
+    await settle();
+    await analyzeVideo(env);                                            // "no question" picked, answered: Results
+    env.$("own-q").value = "A second question";
+    await env.nav("practice").click();
+    await env.$("own-q-go").click();
+    assert.equal(env.$("q-chosen-text").textContent, "A second question");
+    await env.nav("settings").click(); await env.nav("progress").click(); await settle();
+    assert.deepEqual([await pressBack(env), await pressBack(env)], ["settings", "record"]);
+    assert.equal(env.$("q-chosen-text").textContent, "A second question");
+  } finally { env.cleanup(); }
+});
+
+// The instance-busy 429 with its Retry-After (seconds), or without one.
+const busyFor = (s) => ({ ...SERVER_BUSY, headers: s === undefined ? {} : { "Retry-After": String(s) } });
+const count = (env, path) => env.paths().filter((p) => p === path).length;
+
+test("POST /uploads refused as the server busy: tried again by itself after Retry-After, saying so on the processing page", async () => {
+  let busy = 2;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/uploads") return busy-- > 0 ? busyFor(4) : TICKET;
+    if (req.path === "https://storage.example/put") return { status: 200 };
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env, BIG);
+    assert.equal(count(env, "/uploads"), 1);
+    assert.equal(onScreen(env), "processing");
+    assert.equal(env.$("stage").textContent, "Server busy, trying again in 4 s…");
+    env.fire(4000); await settle(20);
+    assert.equal(count(env, "/uploads"), 2);
+    assert.equal(env.$("stage").textContent, "Server busy, trying again in 4 s…");
+    env.fire(4000); await settle(20);
+    assert.equal(count(env, "/uploads"), 3);
+    assert.equal(onScreen(env), "results");
+    assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("upload_id"), "u1.webm");
+  } finally { env.cleanup(); }
+});
+
+test("POST /uploads still busy after 3 more tries (10 s apart without Retry-After): the server's message with 'Try the upload again'", async () => {
+  const env = await loadApp({ route: (req) => { if (req.path === "/uploads") return busyFor(); } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    for (let n = 1; n <= 3; n++) {
+      assert.equal(count(env, "/uploads"), n);
+      assert.equal(env.$("stage").textContent, "Server busy, trying again in 10 s…", String(n));
+      env.fire(10000); await settle(20);
+    }
+    assert.equal(count(env, "/uploads"), 4);
+    assert.equal(count(env, "/analyze"), 0);
+    assert.equal(onScreen(env), "record");
+    assert.equal(env.$("err-text").textContent, SERVER_BUSY.body.detail);
+    assert.equal(env.$("err-actions").hidden, false);
+  } finally { env.cleanup(); }
+});
+
+test("Cancel while the page waits to try a busy server again: back to Record at once, and nothing more is sent", async () => {
+  const env = await loadApp({ route: (req) => { if (req.path === "/uploads") return busyFor(); } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    assert.equal(onScreen(env), "processing");
+    await env.$("cancel").click(); await settle(20);
+    assert.equal(onScreen(env), "record");
+    env.fire(10000); await settle(20);
+    assert.equal(count(env, "/uploads"), 1);
+    assert.equal(env.$("err").hidden, true);
+    assert.equal(onScreen(env), "record");
+  } finally { env.cleanup(); }
+});
+
+test("other 429s from POST /uploads (this browser's 2 analyses, a rate limit) are not tried again by themselves", async () => {
+  for (const busy of [RUNNING, BUSY, { ...RUNNING, headers: { "Retry-After": "5" } }]) {
+    const env = await loadApp({ route: (req) => { if (req.path === "/uploads") return busy; } });
+    try {
+      await settle();
+      await analyzeVideo(env);
+      assert.equal(onScreen(env), "record", busy.body.detail);
+      assert.equal(env.$("err-text").textContent, busy.body.detail);
+      assert.equal(count(env, "/uploads"), 1, busy.body.detail);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a multipart /analyze (no direct upload here) refused as the server busy is sent again by itself; one with an upload_id isn't (its upload is gone)", async () => {
+  let busy = 1;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return busy-- > 0 ? busyFor(3) : { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env);                                            // /uploads 404: the video goes to /analyze itself
+    assert.equal(count(env, "/analyze"), 1);
+    assert.equal(env.$("stage").textContent, "Server busy, trying again in 3 s…");
+    env.fire(3000); await settle(20);
+    const sent = env.calls.filter((c) => c.path === "/analyze");
+    assert.equal(sent.length, 2);
+    assert.ok(sent.every((c) => c.body.get("video")), "the video both times");
+    assert.equal(onScreen(env), "results");
+  } finally { env.cleanup(); }
+});
+
+test("calibration: consent refused as the server busy is sent again by itself after Retry-After; closing the popup during the wait gives it up", async () => {
+  for (const how of ["waited", "popup closed"]) {
+    let busy = 1;
+    const env = await loadApp({ route: (req) => {
+      if (/\/consent$/.test(req.path)) return how === "popup closed" || busy-- > 0 ? busyFor(2) : CAL_CONSENT;
+    } });
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      env.$("consent").checked = true;
+      const run = env.$("cal-start").click();
+      await settle();
+      assert.equal(env.$("cal-status").textContent, "Server busy, trying again in 2 s…", how);
+      assert.equal(env.$("st-cal-status").textContent, env.$("cal-status").textContent, how);
+      if (how === "popup closed") {
+        await closePopup(env);
+        await run;
+        assert.equal(env.$("st-cal-status").textContent, CAL_CANCELLED, how);
+        env.fire(2000); await settle(20);
+        assert.equal(env.paths().filter((p) => /\/consent$/.test(p)).length, 1, how);
+      } else {
+        env.fire(2000);
+        await run;
+        assert.equal(env.paths().filter((p) => /\/consent$/.test(p)).length, 2, how);
+        assert.equal(env.$("cal-status").textContent, "Camera access is needed for the calibration.", how);   // past the consent
+      }
+    } finally { env.cleanup(); }
+  }
+});
+
+test("calibration: an upload refused as the server busy is sent again by itself (same clip and step times), also with the popup closed; after 3 more, 'Upload again'", async () => {
+  for (const how of ["saved", "still busy"]) {
+    const sent = [];
+    const env = await loadApp({ ...CAMERA, route: (req) => {
+      if (/\/consent$/.test(req.path)) return CAL_CONSENT;
+      if (/\/calibration$/.test(req.path)) {
+        sent.push({ task: req.body.get("gaze_task"), video: req.body.get("video") });
+        return how === "still busy" || sent.length <= 2 ? busyFor(how === "saved" ? 3 : undefined) : { status: 200, body: { keep_features: false, status: "complete" } };
+      }
+    } });
+    try {
+      await settle();
+      await env.$("cal-open").click();
+      const run = env.$("cal-start").click();
+      await settle(20);
+      await calSteps(env);
+      await settle(20);
+      assert.equal(sent.length, 1, how);
+      const wait = how === "saved" ? 3 : 10;
+      assert.equal(env.$("cal-status").textContent, "Server busy, trying again in " + wait + " s…", how);
+      if (how === "saved") {
+        await closePopup(env);                                          // the upload goes on, as one under way does
+        env.fire(3000); await settle(20);
+        assert.equal(sent.length, 2, how);
+        env.fire(3000);
+        await run;
+        assert.equal(sent.length, 3, how);
+        assert.ok(sent.every((x) => x.task === sent[0].task && x.video === sent[0].video), how);
+        assert.match(env.$("st-cal-status").textContent, /^Calibration saved/, how);
+      } else {
+        for (let n = 0; n < 3; n++) { env.fire(10000); await settle(20); }
+        await run;
+        assert.equal(sent.length, 4, how);
+        assert.equal(env.$("cal-status").textContent, "Upload failed: " + SERVER_BUSY.body.detail, how);
+        assert.equal(env.$("cal-retry").hidden, false, how);             // kept for "Upload again"
+      }
+      assert.equal(env.recorders.length, 1, how);                       // no new task
+    } finally { env.cleanup(); }
+  }
 });

@@ -9,7 +9,8 @@
 // With `face` the live hints' model loads (tests/fake-mediapipe.js) and each frame it reads is face() (a Face
 // Landmarker result); without it the model fails to load, as it does offline. `env.fire(100)` runs the next frame.
 // An XHR's upload ends when its reply comes, unless the route calls `req.bodySent()`: the whole body is sent, and a
-// reply it holds back is still to come (Cancel then aborts an upload that has finished).
+// reply it holds back is still to come (Cancel then aborts an upload that has finished). A reply's `headers` (e.g.
+// {"Retry-After": "5"}) are what fetch's `headers.get` and the XHR's getResponseHeader read.
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
 
@@ -71,6 +72,11 @@ export class FakeEl {
 }
 
 const adopt = (parent, xs) => { for (const x of xs) if (x instanceof FakeEl) x._parent = parent; };
+// A reply's header (a route gives them as `headers: {"Retry-After": "5"}`), found whatever its case; null when absent.
+const header = (res, k) => {
+  const hit = Object.entries(res.headers || {}).find(([name]) => name.toLowerCase() === k.toLowerCase());
+  return hit ? String(hit[1]) : null;
+};
 
 export const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 // Lets pending promise callbacks and 0-ms timers run.
@@ -167,7 +173,7 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     if (signal && signal.aborted) return Promise.reject(new Error("aborted"));
     const aborted = signal ? [new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("aborted"))))] : [];
     return Promise.race([reply(req).then((res) => ({
-      status: res.status,
+      status: res.status, headers: { get: (k) => header(res, k) },
       json: async () => { if (res.body === undefined) throw new SyntaxError("empty"); return res.body; },
     })), ...aborted]);
   });
@@ -183,12 +189,13 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
       env.calls.push(req);
       reply(req).then((res) => {
         if (this.aborted) return;
-        this.status = res.status; this.response = res.body === undefined ? null : res.body;
+        this.status = res.status; this.response = res.body === undefined ? null : res.body; this.res = res;
         bodySent();
         if (this.onload) this.onload();
       });
     }
     abort() { this.aborted = true; if (this.onabort) this.onabort(); }
+    getResponseHeader(k) { return this.res ? header(this.res, k) : null; }
   });
   // app.js's intervals (health pill, progress steps) must not keep the test process alive
   const realSetInterval = globalThis.setInterval, realClearInterval = globalThis.clearInterval;
