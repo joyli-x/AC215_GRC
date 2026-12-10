@@ -254,7 +254,9 @@ def _record(result: dict, user: str, parent_session_id: str | None) -> dict:
 PAGE_SIZE = 200
 PROGRESS_POINTS = 500       # newest answers /progress plots; its first, latest and counts are over every row
 RETRIES_SHOWN = 100         # newest retries of one answer GET /sessions/{id} lists
-HISTORY_PER_BROWSER = 120   # history reads per browser in main's rate window (a Progress visit is 2, a result 1-2)
+# History reads per browser in main's rate window. Progress is 2 reads and is loaded again on every Back to it, an
+# opened result 2 (the answer, its follow-ups): one Open-and-Back is 4, so 300 is 75 results reviewed in 10 minutes.
+HISTORY_PER_BROWSER = 300
 HISTORY_PER_INSTANCE = 3000
 
 

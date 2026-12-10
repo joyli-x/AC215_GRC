@@ -20,8 +20,9 @@ from learner_store import Conflict, LearnerStore, TooLarge, empty_document, now
 
 COOKIE = browser.COOKIE
 # Reads load the whole document (up to 4 MiB), so like history reads they have a budget of their own: far above
-# what the page asks for, but a script can't loop on them forever.
-MEMORY_READS_PER_BROWSER = 120
+# what the page asks for, but a script can't loop on them forever. Every route that loads it is charged (GET memory,
+# GET round, follow-up, text answer, new round), whatever it answers.
+MEMORY_READS_PER_BROWSER = 300
 MEMORY_READS_PER_INSTANCE = 3000
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -305,6 +306,7 @@ def install(app, gateway):
         if gateway.MOCK:
             raise HTTPException(503, gateway.MOCK_NO_ROUNDS)
         browser.require(request, "practice rounds")
+        reading(request)                      # the document is loaded before any refusal below
         token = identity(request)
         document = await asyncio.to_thread(lambda: store(gateway).read(token))   # the client is built off the loop
         revive_from = tombstone_revision(document)
@@ -375,6 +377,7 @@ def install(app, gateway):
     async def text_answer(practice_id: str, body: AnswerInput, request: Request):
         if not body.answer_text.strip():
             raise HTTPException(422, "answer_text cannot be blank")
+        reading(request)                      # a refused or re-sent answer loads the document too
         digest = hashlib.sha256(body.answer_text.encode()).hexdigest()
         prepared = await asyncio.to_thread(prepare_answer, gateway, request, practice_id, body.question_id,
                                            body.attempt_id, digest, lambda: gateway.rate_limit(request))

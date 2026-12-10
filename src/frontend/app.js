@@ -167,11 +167,19 @@ async function request(path, { busy = null, ...opts } = {}) {
 
 /* ---------- views ---------- */
 // Next to "Try the upload again": how long the take is kept where the answer kit is. A Follow-up page's take goes when
-// the page is left by Home, Drills or its own Back (leaveRetry); only Settings' and Progress' Back come back to it.
+// the page is left by Home, Drills or its own Back (leaveRetry); Settings', Progress' and Results' Back come back to it.
 const KEPT_ON_RECORD_TEXT = "Your recording is kept until you record or choose another.";
-const KEPT_ON_EXERCISE_TEXT = "Your recording is kept while you stay on this exercise (Back from Settings or Progress returns here); " +
-  "Home, Drills or this page's Back discards it.";
-// `back`: Results' Back, to a fixed page (resultsFrom) that may no longer be on the trail.
+const KEPT_ON_EXERCISE_TEXT = "Your recording is kept while you stay on this exercise (Back from Settings, Progress or Results " +
+  "returns here); Home, Drills or this page's Back discards it.";
+// Results' Back: the page Results was opened from (resultsFrom). Home and Drills would end a Follow-up page still
+// open (the menu's Results tab leads there from it), so Back goes to that page instead, with its take; a past answer
+// opened from Progress goes back to Progress, whose Back then returns to it.
+const resultsBack = () => (retry && resultsFrom !== "progress" ? "retry" : resultsFrom);
+function drawResultsBack() {
+  const to = resultsBack();
+  $("results-back").textContent = "← Back to " + (to === "retry" ? "the exercise" : { progress: "progress", drills: "drills" }[to] || "home");
+}
+// `back`: Results' Back, to a page (resultsBack) that may no longer be on the trail.
 function show(name, back = false) {
   if (["practice", "record", "drills"].includes(name)) leaveRetry();   // a retry lives on its own page
   if (name === "record" || name === "retry") {
@@ -182,8 +190,8 @@ function show(name, back = false) {
   // A page already on the trail cuts it back to there (Back retraces the way and never bounces between two pages);
   // any other puts the page being left on it, except on a Back. An open Follow-up or drill page (retry set) that the
   // cut would drop, or that is the page being left, goes back on the end: Back on Settings and Progress returns to it
-  // with its take, however the way there went. Their own Back never puts it back (it would have picked that page),
-  // and its own Back ends the retry, so Back can't loop.
+  // with its take, however the way there went (Results' Back too: resultsBack). Their own Back never puts it back (it
+  // would have picked that page), and its own Back ends the retry, so Back can't loop.
   if (name !== current && name !== "processing") {
     const i = trail.indexOf(name);
     const keepRetry = !!retry && name !== "retry" && i >= 0 && (current === "retry" || trail.indexOf("retry") > i);
@@ -202,7 +210,7 @@ function show(name, back = false) {
   // run with nothing on screen showing it.
   if (!["record", "retry"].includes(name) && !isRecording()) cameraOff();
   if (name === "record") drawSidNote();
-  if (name !== "results") $("rv-video").pause();
+  if (name === "results") drawResultsBack(); else $("rv-video").pause();
   if (name === "progress") loadProgress();
   if (name === "drills") renderDrills();
   if (name === "settings") { showCode(); loadMemory(); loadMe(); }   // always what the server has now
@@ -757,6 +765,7 @@ function setRetry(r) {
   const ended = !r && !!retry;
   if (ended) question = picked;            // back to the Practice page's own question
   retry = r;
+  drawResultsBack();                       // a Delete's answer can end a round follow-up under Results
   $("rec-goal").hidden = true; $("rec-limit").textContent = "";
   $("retry-alt").open = false; $("retry-alt-status").textContent = ""; $("retry-own").value = "";
   if (!r) { if (ended) restoreRecordTake(); return; }
@@ -1209,7 +1218,7 @@ function cancelPrep() {
 function recControlsBack() {
   $("rec-start").hidden = false; $("rec-stop").hidden = true;
   $("rec-redo").hidden = !(file && fileSource === "recorded");
-  $("go").disabled = !file || checkingLength;
+  $("go").disabled = !file || checkingLength || choosing;
 }
 $("prep-skip").addEventListener("click", () => { if (prep) { prep.t0 = performance.now() - prep.thinkS * 1000; tickPrep(); } });
 $("prep-cancel").addEventListener("click", () => { cancelPrep(); $("rec-start").focus(); });
@@ -1250,24 +1259,16 @@ function setFile(f, source = "upload", seconds = null) {
   goHint();
   if (!f) return;
   // A chosen video replaces the last take, so the Record tab stops showing it: Analyze sends the video. A refused
-  // one never gets here (chooseUpload); a take's answer before it went when it started (startRec), so an empty take
-  // leaves none.
+  // one never gets here (chooseUpload reads its length first, so nothing here refuses it later); a take's answer
+  // before it went when it started (startRec), so an empty take leaves none.
   if (source !== "recorded") clearTake();
   const problem = fileProblem(f);
   if (problem) return showError(problem);
   file = f; fileSource = source; fileSeconds = seconds;
-  if (seconds === null) {
-    readDuration(f).then((s) => {
-      if (file !== f || s === null) return;
-      fileSeconds = s;
-      const tooLong = videoTooLong(s);
-      if (tooLong && !job) { setFile(null); showError(tooLong); }
-    });
-  }
   attemptFor = null;                       // a new answer: analyze() gives it a new attempt_id
   const mb = (f.size / 1048576).toFixed(1) + " MB";
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
-  $("go").disabled = false;
+  $("go").disabled = choosing;             // a take handed over while a video is being chosen waits for it too
   goHint();
 }
 // Why the page can't send this file, or "" (its type, over MAX_MB, empty).
@@ -1278,14 +1279,17 @@ function fileProblem(f) {
   if (!f.size) return "That recording is empty. Check your camera and try again.";
   return "";
 }
-// Analyze's hint when nothing is under way: what it needs first, or what the answer is sent with.
+// Analyze's hint when nothing is under way: what it needs first, or what the answer is sent with; while a chosen
+// video's length is read (chooseUpload), that it waits for it.
+const CHECKING_LENGTH_TEXT = "Checking the video's length…";
 function goHint() {
-  $("go-hint").textContent = !file ? "Record or choose a video first." : question ? "" : "No question chosen: content won't be graded.";
+  $("go-hint").textContent = choosing ? CHECKING_LENGTH_TEXT : !file ? "Record or choose a video first."
+    : question ? "" : "No question chosen: content won't be graded.";
 }
 // An uploaded video's length in seconds, read from its metadata by a detached <video> (nothing is sent). Resolves
 // null when the browser can't tell (an unknown format, no duration in the file) within DURATION_WAIT_MS: then the
-// video is sent, and the speech and face services measure it: over 10 minutes, POST /analyze answers 422 with
-// a message that is shown as is (no "Try the upload again"). One read per file, so Analyze waits for the same one.
+// video is taken and sent, and the speech and face services measure it: over 10 minutes, POST /analyze answers 422
+// with a message that is shown as is (no "Try the upload again"). One read per file, so Analyze waits for the same one.
 const DURATION_WAIT_MS = 5000;
 let durationRead = { file: null, seconds: null };
 function readDuration(f) {
@@ -1311,13 +1315,31 @@ function readDuration(f) {
 // Not while a recording runs (the Upload tab leaves it running): when it stops it would replace the chosen video.
 const RECORDING_BUSY_TEXT = "You're still recording: go back to “Record here” and stop it first, then choose a video.";
 // A file the page refuses only says why: the answer before it (a take with its player, another video) stays as it was.
-function chooseUpload(f) {
+// So its length is read before it replaces that answer (at most DURATION_WAIT_MS, Analyze waiting): over the limit it
+// is refused too, and one the browser can't measure is taken. A later choice (also one refused), a take (recT0) or
+// think time started, the answer reset or the page left meanwhile wins: the video is dropped. A take stopped before
+// the choice and handed over meanwhile doesn't: the video replaces it, as it would right after Stop (finishRec).
+let choice = 0, choosing = false;           // the last video chosen; true while its length is read
+async function chooseUpload(f) {
   if (!f) return;
   if (isRecording()) return showError(RECORDING_BUSY_TEXT);
+  const mine = ++choice, gen = answerGen, take = recT0, view = current;
   const problem = fileProblem(f);
-  if (problem) return showError(problem);
-  answerGen++;
-  setFile(f);
+  if (problem) { if (choosing) endChoosing(); return showError(problem); }
+  choosing = true; $("go").disabled = true; goHint();
+  const seconds = await readDuration(f);
+  if (mine !== choice) return;              // a later choice decides
+  const tooLong = videoTooLong(seconds);
+  if (gen === answerGen && recT0 === take && stillOn(view)) {
+    if (!tooLong) { choosing = false; answerGen++; return setFile(f, "upload", seconds); }
+    showError(tooLong);
+  }
+  endChoosing();
+}
+// Analyze back for the answer on the page, unless a take or Analyze's own length check has it.
+function endChoosing() {
+  choosing = false;
+  if (!isRecording() && !checkingLength) { $("go").disabled = !file || !!prep; goHint(); }
 }
 $("choose").addEventListener("click", () => { if (isRecording()) showError(RECORDING_BUSY_TEXT); else $("file").click(); });
 // The input is cleared once its file is read: a browser fires "change" only for a selection that differs from what
@@ -1447,15 +1469,15 @@ let lostFile = null;              // the video whose direct upload /analyze coul
 let identityFile = null;          // the video /analyze refused for want of the cookie on the last try, after a GET /me
 async function analyze() {
   // Not during think time or a recording: the recorder would start (or keep going) behind the processing page.
-  if (!file || job || checkingLength || prep || isRecording()) return;
-  // A chosen video's length first (at most DURATION_WAIT_MS): over the limit the server would refuse it, but only
-  // after the whole upload.
+  if (!file || job || checkingLength || choosing || prep || isRecording()) return;
+  // A chosen video whose length the browser didn't give when it was chosen (chooseUpload): read once more (at most
+  // DURATION_WAIT_MS), since over the limit the server would refuse it, but only after the whole upload.
   if (fileSeconds === null && fileSource !== "recorded") {
     const f = file;
-    checkingLength = true; $("go").disabled = true; $("go-hint").textContent = "Checking the video's length…";
+    checkingLength = true; $("go").disabled = true; $("go-hint").textContent = CHECKING_LENGTH_TEXT;
     try { const s = await readDuration(f); if (file === f && s !== null) fileSeconds = s; }
     finally { checkingLength = false; }
-    if (file !== f) return;                  // replaced or refused (setFile) meanwhile
+    if (file !== f || choosing) return;      // replaced, or another video being chosen, meanwhile
     $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
     if (prep || isRecording()) return;       // "Start recording" meanwhile: cancelPrep gives Analyze back
     $("go").disabled = false;
@@ -1885,8 +1907,7 @@ $("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = tru
 // Opens a result on the Results screen. `saved` is the GET /sessions/{id} body when reopening.
 function openResult(r, saved, from = "practice") {
   if (saved && saved.session) r._created_at = saved.session.created_at;
-  resultsFrom = from;
-  $("results-back").textContent = "← Back to " + ({ progress: "progress", drills: "drills" }[from] || "home");
+  resultsFrom = from;                      // its Back's label: show (drawResultsBack)
   lastResult = r;
   $("nav-results").disabled = false;
   renderResults(r, saved);
@@ -2556,7 +2577,7 @@ async function anotherQuestion() {
 $("re-another").addEventListener("click", anotherQuestion);
 $("re-progress").addEventListener("click", () => show("progress"));
 // a Back: Results never goes on the trail here, so Progress' or Drills' own Back can't come back to it (show)
-$("results-back").addEventListener("click", () => show(resultsFrom, true));
+$("results-back").addEventListener("click", () => show(resultsBack(), true));
 $("dl").addEventListener("click", () => {
   if (!lastResult) return;
   const plain = { ...lastResult };
