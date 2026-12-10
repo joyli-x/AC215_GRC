@@ -1,0 +1,68 @@
+name: Deploy to GKE
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: grc-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: >-
+      vars.WIF_PROVIDER != '' && vars.GCP_PROJECT != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT }}
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      REPOSITORY: ${{ vars.ARTIFACT_REPOSITORY || 'grc' }}
+      TAG: ${{ github.event.workflow_run.head_sha }}
+      APP_URL: ${{ vars.APP_URL }}
+      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+      SESSIONS_BUCKET: ${{ vars.SESSIONS_BUCKET }}
+      SMOKE_VIDEO_URI: ${{ vars.SMOKE_VIDEO_URI }}
+      SMOKE_VIDEO: /tmp/grc-smoke.webm
+      EVIDENCE_DIR: /tmp/grc-deploy-evidence
+      IMAGES_JSON: /tmp/grc-images.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Validate configuration and reject superseded commits
+        run: |
+          : "${PROJECT:?Set GCP_PROJECT}" "${APP_URL:?Set APP_URL}" "${APP_DOMAIN:?Set APP_DOMAIN}" "${SMOKE_VIDEO_URI:?Set SMOKE_VIDEO_URI}" "${SESSIONS_BUCKET:?Set SESSIONS_BUCKET}"
+          git fetch origin main --depth=1
+          test "$(git rev-parse FETCH_HEAD)" = "$TAG"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.GKE_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and publish the tested code version
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          bash infra/k8s/build.sh
+      - uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION }}
+      - name: Deploy, wait and exercise the real public API
+        run: |
+          gcloud storage cp "$SMOKE_VIDEO_URI" "$SMOKE_VIDEO"
+          bash infra/k8s/deploy.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gke-release-${{ env.TAG }}
+          path: /tmp/grc-deploy-evidence/
+          if-no-files-found: warn

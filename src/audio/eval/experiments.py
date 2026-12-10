@@ -55,7 +55,7 @@ def _find_repo_root(start: Path) -> Path:
     for parent in start.parents:
         if (parent / ".git").exists():
             return parent
-    return start.parents[1]
+    return start.parents[1] if len(start.parents) > 1 else start.parent
 
 
 REPO_ROOT = _find_repo_root(SERVICE_ROOT)

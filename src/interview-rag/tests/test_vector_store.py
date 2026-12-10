@@ -63,3 +63,29 @@ def test_collection_records_data_version(collection):
     assert col.count() == 60
     assert col.metadata["data_version"] == "test-v1" and col.metadata["data_hash"] == "abc"
     assert col.get(ids=["q001"], include=["metadatas"])["metadatas"][0]["role__backend_engineer"] is True
+
+
+def test_release_loader_preserves_previous_collection_for_rollback(monkeypatch):
+    client = chromadb.EphemeralClient()
+    bank = fake_bank(n=4)
+    collections = []
+    try:
+        monkeypatch.setenv("CHROMA_COLLECTION_SUFFIX", "old-commit")
+        previous = vector_store.load_bank(client, bank, {"data_hash": "old"}, reset=True)
+        collections.append(previous.name)
+        monkeypatch.setenv("CHROMA_COLLECTION_SUFFIX", "new-commit")
+        updated = fake_bank(n=2)
+        updated["questions"][0]["question_text"] = "updated question"
+        current = vector_store.load_bank(client, updated, {"data_hash": "new"}, reset=True)
+        collections.append(current.name)
+        assert previous.name != current.name
+        assert current.count() == 2
+        # A reset for the new release must leave the running/rollback revision usable.
+        monkeypatch.setenv("CHROMA_COLLECTION_SUFFIX", "old-commit")
+        restored = client.get_collection(vector_store.collection_name(bank["metadata"]), embedding_function=None)
+        assert restored.count() == 4
+        assert restored.get(ids=["q000"])["documents"] == ["question 0"]
+        assert restored.metadata["data_hash"] == "old"
+    finally:
+        for name in collections:
+            client.delete_collection(name)

@@ -51,15 +51,18 @@ UV_PYTHON=3.12 uv sync --frozen            # interview-rag: add --all-groups (kf
 printf '[run]\nomit =\n    .venv/*\n    tests/*\n    test*.py\n    */test_*.py\n' > .coveragerc
 UV_PYTHON=3.12 uv run --frozen --with pytest-cov pytest -m "not integration and not system" -rs \
   <--cov flags below> --cov-config=.coveragerc --cov-report=term-missing --cov-fail-under=70
+
+In CI the same tests run inside each service's own image (`infra/ci/unit.sh <service>`, which
+also declares the coverage sources), so the interpreter and system packages are the Dockerfile's.
 ~~~
 
 | Service | Python | `--cov` | Local run, 2026-12-09 |
 |---|---|---|---|
-| api-service | 3.12 | `main practice sessions_db identity learner_store learner_memory` | 94 passed, 89% |
+| api-service | 3.12 | `main practice identity learner_store learner_memory sessions_db followups` | 94 passed, 89% |
 | audio | 3.11 | `app` (needs `ffmpeg` on the PATH, else the media tests skip) | 134 passed, 1 skipped (the real-Whisper test, opt-in with `RUN_WHISPERX=1`; it skips in CI too), 93% |
-| visual | 3.11 | `api pipeline config shadow mock scripts` | 17 passed, 1 skipped, 81% (the skip needs `models/face_landmarker.task`; with it: passes, as in CI) |
-| interview-rag | 3.12 | `main selection vector_store observability mock personalization` | 67 passed (incl. the kfp pipeline compile test), 85% |
-| training | 3.12 | `train gate ingest_sessions gaze_tasks make_gaze_table` | 66 passed, 79% |
+| visual | 3.11 | `api pipeline config shadow serving mock scripts` | 17 passed, 1 skipped, 81% (the skip needs `models/face_landmarker.task`; with it: passes, as in CI) |
+| interview-rag | 3.12 | `main selection vector_store observability mock personalization bank_workflow` | 67 passed (incl. the kfp pipeline compile test), 85% |
+| training | 3.12 | `train gate ingest_sessions gaze_tasks make_gaze_table release prepare_inputs` | 66 passed, 79% |
 
 Every service passes the 70% gate, so no gate is lowered. Weakest modules: training `gaze_tasks.py`
 41% (Vertex pipeline component bodies) and `gate.py` 69%, visual `scripts/landmarks.py` 36% (runs
@@ -107,6 +110,12 @@ uv run python ../frontend/tests/fixtures/make_gaze_fixture.py
 uv run python ../frontend/tests/fixtures/make_lighting_fixture.py
 ~~~
 
+The exact coverage sources are declared in `infra/ci/unit.sh`. Cloud deployment scripts, Vertex
+submission wrappers and one-off data-science scripts are outside the service coverage denominator;
+Vertex compilation and Kubernetes schema validation are separate checks. See the
+[module/function gap inventory](evidence/ms5/coverage-gaps.md), rather than treating coverage as
+proof of live model quality or successful cloud deployment.
+
 ## HTTP backend flow without Docker
 
 Install the locked dependencies into both service virtual environments first
@@ -153,20 +162,20 @@ uv run --with pytest --with pytest-playwright --with httpx \
 
 .github/workflows/ci.yml runs on every push and pull request:
 
-1. Ruff, ESLint and the frontend unit tests (with a coverage report), from `npm ci`.
+1. Ruff, ESLint and the frontend unit tests (with a coverage report), from `npm ci`; Kubernetes
+   manifest validation, the deployment-script unit tests and the Vertex pipeline compile.
 2. The JS/Python parity fixtures, regenerated and diffed against the committed ones.
-3. Service-specific pytest jobs on each Dockerfile's Python, coverage XML artifacts and a 70%
-   minimum per service. audio installs ffmpeg, visual downloads the MediaPipe model,
-   interview-rag installs kfp, so their media, landmarker and pipeline tests run instead of
-   skipping; `-rs` prints any remaining skip with its reason.
-4. Docker builds (CI overrides), plus the production audio image with models when audio changed.
+3. Every Python service runs pytest inside its own image (`infra/ci/unit.sh`) on every push and PR,
+   with a 70% line-coverage minimum per service and a coverage-gap report; api-service's history
+   tests use a real Postgres (`TEST_DATABASE_URL`). The frontend tests also run in a Node image.
+4. Docker builds (CI overrides).
 5. Real gateway plus mocked downstream Compose stack: HTTP integration and backend
    system tests, then the Playwright browser tests. A missing browser test file fails
    the build instead of being skipped.
 
-Main/milestone4 pushes run every service. PRs use the existing changed-service filter;
-a shared CI/Compose change runs all services. Test output appears in job logs.
-Coverage XML is uploaded per service. Browser screenshots and test results are uploaded
+All PRs and pushes run all first-party services; the changed-service filter has been removed.
+Kubernetes schemas, deployment shell syntax and infrastructure regressions are also checked.
+Coverage XML and uncovered-line/function inventories are uploaded per service. Browser screenshots and test results are uploaded
 on every run; container logs are printed and saved when a step fails.
 
 ## Manual acceptance after frontend integration
@@ -183,3 +192,11 @@ For an answer over 32 MiB on Cloud Run, check that it uploads (the page uses `PO
 Save a frontend screenshot or short demo showing this full user flow for the course.
 Do not represent fixture scores or a cross-question score difference as evidence of
 real coaching accuracy or measured learning.
+
+## MS5 live acceptance and model delivery
+
+See [MS5](MS5.md) for GKE, automatic code/model rollout and scaling. `infra/k8s/smoke.py` uses a
+real speaking clip, rejects mocked inference, checks a freshly graded retry and its persisted
+comparison, and can reuse its own random test identity across replica changes. Cloud runs and
+held-out model metrics are separate from deterministic unit/browser results. Current locally
+measured results and remaining evidence are in [the MS5 evidence index](evidence/ms5/README.md).

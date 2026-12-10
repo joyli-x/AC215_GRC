@@ -18,6 +18,11 @@ retired: real question selection and grading now run in [the app](https://fronte
 
 ## Milestone 5: frontend changes so far
 
+Kubernetes deployment, full-service CI with a 70% backend line-coverage gate, automatic main
+deployment and gated gaze-model retraining/release are documented in [the MS5 runbook](docs/MS5.md).
+See [validation and outstanding cloud evidence](docs/evidence/ms5/README.md) for what has actually
+been exercised. The existing Cloud Run setup and earlier frontend work below are retained.
+
 | Change | What the user sees | Where |
 |---|---|---|
 | Live eye-contact hint | While recording, a ring around the camera preview turns green when you look at the camera, amber after about a second of looking away, dashed when your face is out of view. Runs in the browser with the same model file and on-camera rule (12°/15°) as the visual service; frames are not uploaded. Can be turned off; if the model can't load, recording works as before | `src/frontend/live-gaze.js`, `gaze.js` |

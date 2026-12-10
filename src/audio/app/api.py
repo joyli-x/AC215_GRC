@@ -48,7 +48,7 @@ def analyze(req: AnalyzeRequest):
     if not uri:
         raise HTTPException(status_code=422, detail={"error": "media_uri is required", "stage": "request"})
     try:
-        return run_pipeline(req.session_id, uri)
+        return run_pipeline(req.session_id, uri)   # works in a private temporary folder, deleted afterwards
     except StageError as e:
         if isinstance(e.original, MediaTooLong):   # a fixed code, so api-service can tell the user the limit
             raise HTTPException(status_code=422, detail={"error": "video_too_long",

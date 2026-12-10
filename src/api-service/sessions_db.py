@@ -18,6 +18,7 @@ is stored.
 Endpoints (installed by install()):
   GET    /sessions               this browser's saved answers, newest first
   GET    /sessions/{session_id}  one saved answer: summary row, full result, retry chain
+  POST   /sessions/{session_id}/followups  retry goals and an optional new question
   GET    /progress               per-metric series across sessions, first vs latest
   DELETE /sessions               forget this browser's history, and the answers' stored results
 The browser is known by its cookie: curl needs a cookie jar (curl -c jar -b jar ...).
@@ -37,6 +38,8 @@ from fastapi import HTTPException, Query, Request
 from sqlalchemy import (JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
                         create_engine, delete, func, insert, select, tuple_)
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
+
+from followups import exercises
 
 metadata = MetaData()
 
@@ -381,6 +384,14 @@ def install(app, gateway):
             raise unavailable(exc) from exc
         result = gateway.store_read_json(session_id, "result.json") if owns_files(session_id, user) else None
         return {"session": row, "result": result, "attempts": chain, "retries": retries}
+
+    @app.post("/sessions/{session_id}/followups")
+    def sessions_followups(session_id: str, request: Request):
+        """Exercises and an optional answerable follow-up, private to this browser's saved result."""
+        saved = sessions_get(session_id, request)
+        if saved["result"] is None:
+            raise HTTPException(404, "The saved analysis for this session is no longer available.")
+        return {"followups": exercises(saved["result"], saved["session"])}
 
     @app.get("/progress")
     def sessions_progress(request: Request):

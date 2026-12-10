@@ -814,6 +814,61 @@ def test_round_falls_back_to_untracked_questions(app: Page):
     expect(app.locator("#q-list")).to_contain_text("won't count toward a round")
 
 
+# These integration regressions must use the real gateway, with only downstream inference mocked.
+# In particular, never stub /analyze, /sessions/*/followups or /practice-rounds here.
+def test_real_session_followups_and_retry_evaluation(app: Page, clip: Path):
+    app.click("#opt-own-toggle")
+    app.fill("#own-q", "Tell me about a project you led.")
+    app.click("#own-q-go")
+    with app.expect_response(re.compile(r"/api/sessions/[^/]+/followups$")) as picked:
+        upload_and_analyze(app, clip)
+    assert picked.value.status == 200
+    items = picked.value.json()["followups"]
+    assert items and items[0]["goal"]
+    expect(app.locator("#re-exercises")).to_have_attribute("data-source", "api")
+    first_sid = app.locator("#re-sid").inner_text().removeprefix("session ")
+    app.locator("#re-exercises .exercise button").first.click()
+    expect(app.locator("#view-retry")).to_be_visible()
+    expect(app.locator("#retry-goal")).to_contain_text("Goal:")
+    with app.expect_response("**/api/analyze") as graded:
+        upload_and_analyze(app, clip)
+    result = graded.value.json()
+    assert result["grading"]["status"] == "done" and result["evaluation"]["evaluation"]["scores"]
+    assert result["history"]["parent_session_id"] == first_sid
+    expect(app.locator("#goal-hero")).to_be_visible()
+    expect(app.locator("#cmp-table")).to_be_visible()
+    expect(app.locator("#re-attempt")).to_have_text("attempt 2")
+
+
+def test_real_round_related_question_and_evaluation(app: Page, clip: Path):
+    app.click("#opt-jd-toggle")
+    app.fill("#jd", JD)
+    app.fill("#cv", CV)
+    app.click("#q-go")
+    expect(app.locator("#round-list li")).to_have_count(4)
+    app.locator("#round-list li").first.get_by_role("button").click()
+    for i in range(4):
+        upload_and_analyze(app, clip)
+        expect(app.locator("#re-round-count")).to_have_text(f"{i + 1} of 4")
+        app.click("#re-round-next")
+    with app.expect_response(re.compile(r"/api/practice-rounds/[^/]+/followup$")) as selected:
+        app.click("#round-get-followup")
+    assert selected.value.status == 200
+    followup = selected.value.json()
+    expect(app.locator("#round-followup")).to_contain_text(followup["question"]["question_text"])
+    app.click("#round-answer-followup")
+    expect(app.locator("#retry-q")).to_have_text(followup["question"]["question_text"])
+    with app.expect_response("**/api/analyze") as graded:
+        upload_and_analyze(app, clip)
+    result = graded.value.json()
+    assert result["question"]["question_id"] == followup["question"]["question_id"]
+    assert result["grading"]["status"] == "done" and result["practice"]["memory_updated"] is True
+    comparison = result["practice"]["comparison"]
+    expect(app.locator("#re-notices")).to_contain_text(
+        f"{comparison['baseline']} → {comparison['current']} / 5 compared with your weakest round answer")
+    expect(app.locator("#goal-hero")).to_be_visible()
+
+
 def test_saved_practice_memory_prefills_and_can_be_deleted(app: Page):
     profile = {"schema_version": 1, "revision": 3, "updated_at": "2026-12-01T00:00:00Z",
                "profile": {"job_description": JD, "resume_text": CV},

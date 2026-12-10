@@ -241,3 +241,6 @@ tests/system/screenshots/
 
 # Node (src/frontend): dependencies come from package-lock.json via `npm ci`
 node_modules/
+
+# Short-lived credentials written by google-github-actions/auth
+gha-creds-*.json

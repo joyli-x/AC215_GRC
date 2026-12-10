@@ -362,6 +362,13 @@ or send a Session ID.
 Health pill: `GET /health` once a minute while the tab is visible, one at a time, given up after 10 s ("unreachable");
 a service reported `starting` (waking from zero) shows as "starting", not "down".
 
+**Ask Pavlos** (header and Results): a lighthearted guidance dialog showing a fictional $100/session
+price. Choose a topic to prepare a `mailto:` draft to Pavlos Protopapas at the address on his
+[Harvard faculty profile](https://seas.harvard.edu/person/pavlos-protopapas). The user sends it from
+their email app; no answer data is attached automatically and there is no booking or payment flow.
+The independent classic script `pavlos.js` lets this dialog work in a direct `file://` preview too.
+The interview app itself uses ES modules and `/api`, so run it over HTTP as described below.
+
 ## Run it
 
 With the whole stack: `docker compose up`, then open http://localhost:3000.
@@ -382,3 +389,7 @@ cd src/frontend && npm install && npm run lint && npm test
 ```
 
 Browser tests for the whole flow are in `tests/system/test_user_flows.py` (see docs/TESTING.md).
+The `test_real_session_followups_and_retry_evaluation` and `test_real_round_related_question_and_evaluation`
+regressions use the real gateway without stubbing business API routes; downstream inference is mocked.
+For a local run without Docker, run `tests/run_backend_smoke.py --browser` with pytest-playwright and
+httpx in the invoking Python environment and Chrome installed. It uses a local proxy in place of nginx.

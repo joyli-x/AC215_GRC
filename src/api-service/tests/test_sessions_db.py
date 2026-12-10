@@ -199,6 +199,52 @@ def test_other_browsers_cannot_read_or_reuse_a_session(client):
     assert analyze(client, session_id="mine").status_code == 200
 
 
+def test_followup_question_is_answerable_and_retry_gets_fresh_scores(client, monkeypatch):
+    monkeypatch.setitem(RAG, "evaluation", {**RAG["evaluation"],
+        "recommended_follow_up": "What would you do differently next time?"})
+    first = analyze(client).json()
+    response = client.post(f"/sessions/{first['session_id']}/followups", json={})
+    assert response.status_code == 200
+    items = response.json()["followups"]
+    assert items[0]["goal"] == {"metric": "content.scores.structure", "op": ">=", "target": 3}
+    followup = items[-1]["question"]
+    assert followup == {"question_id": "", "question_text": "What would you do differently next time?"}
+
+    # Resubmitting the question returned by the actual endpoint calls the grader again with free text.
+    calls = []
+
+    async def improved(service, url, payload):
+        if service == "rag":
+            calls.append(payload)
+            return {"evaluation": {"scores": {"structure": 4, "relevance": 4}}}
+        return {"audio": AUDIO, "visual": VISUAL}[service]
+
+    monkeypatch.setattr(main, "post_json", improved)
+    again = analyze(client, parent_session_id=first["session_id"], **followup).json()
+    assert again["grading"]["status"] == "done"
+    assert calls[0]["question"] == followup["question_text"] and "question_id" not in calls[0]
+    chain = client.get(f"/sessions/{again['session_id']}").json()["attempts"]
+    assert [attempt["scores"]["structure"] for attempt in chain] == [2, 4]
+
+
+def test_followups_enforce_ownership_and_missing_results(client):
+    analyze(client, session_id="mine")
+    url = "/sessions/mine/followups"
+    assert page_client().post(url).status_code == 404            # another browser
+    main.store_delete("mine", "result.json")
+    assert client.post(url).status_code == 404
+
+
+def test_ungraded_followups_do_not_invent_content_scores(client, monkeypatch):
+    async def no_speech(service, url, payload):
+        return {"audio": {"transcript": "", "metrics": {}}, "visual": {"windows": []}}[service]
+
+    monkeypatch.setattr(main, "post_json", no_speech)
+    first = analyze(client).json()
+    response = client.post(f"/sessions/{first['session_id']}/followups")
+    assert response.status_code == 200 and response.json() == {"followups": []}
+
+
 def test_progress_and_delete_endpoints_remove_the_stored_results(client, tmp_path):
     analyze(client, session_id="p1")
     analyze(client, session_id="p2")

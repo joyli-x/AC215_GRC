@@ -1,5 +1,8 @@
 # Cloud setup (Milestone 3)
 
+For the Kubernetes target and automated code/model release workflows, see [MS5](../docs/MS5.md)
+and `infra/k8s/`. The Cloud Run instructions below remain available as the earlier deployment target.
+
 Everything the team shares on GCP, created once by `gcp_setup.sh`, and the deploy script for api-service.
 Each service owner keeps their own deploy script next to their service and follows the names below.
 

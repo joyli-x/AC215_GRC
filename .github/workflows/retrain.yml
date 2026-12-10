@@ -1,0 +1,171 @@
+name: Retrain and release gaze model
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+jobs:
+  train:
+    if: >-
+      vars.WIF_PROVIDER != '' && vars.GCP_PROJECT != '' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    concurrency:
+      group: grc-training
+      cancel-in-progress: false
+    outputs:
+      approved: ${{ steps.verify.outputs.approved }}
+      manifest: ${{ steps.submission.outputs.manifest }}
+      run_id: ${{ steps.submission.outputs.run_id }}
+      commit: ${{ steps.commit.outputs.sha }}
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT }}
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      REPOSITORY: ${{ vars.ARTIFACT_REPOSITORY || 'grc' }}
+      ML_BUCKET: ${{ vars.ML_BUCKET }}
+      BASE_INPUTS_URI: ${{ vars.TRAINING_BASE_INPUTS_URI }}
+      SESSIONS_BUCKET: ${{ vars.SESSIONS_BUCKET }}
+      PIPELINE_SA: ${{ vars.PIPELINE_SERVICE_ACCOUNT }}
+      EVENT: ${{ github.event_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - name: Require a successful CI run for this exact main commit
+        id: commit
+        run: |
+          COMMIT=$(git rev-parse HEAD)
+          : "${PROJECT:?}" "${ML_BUCKET:?}" "${BASE_INPUTS_URI:?}" "${SESSIONS_BUCKET:?}" "${PIPELINE_SA:?}"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=$COMMIT" --jq '.total_count > 0' | grep -qx true
+          echo "sha=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "COMMIT=$COMMIT" >> "$GITHUB_ENV"
+          SOURCE_VERSION=$(git log -1 --format=%H -- src/training src/visual/scripts src/visual/pyproject.toml src/visual/uv.lock data.dvc)
+          echo "SOURCE_VERSION=$SOURCE_VERSION" >> "$GITHUB_ENV"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.TRAINING_AUTOMATION_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked training dependencies
+        working-directory: src/training
+        run: uv sync --frozen
+      - name: Prepare consented inputs and detect data/code changes
+        id: inputs
+        run: |
+          FLAGS=()
+          if [ "$EVENT" = workflow_dispatch ]; then FLAGS+=(--force); fi
+          src/training/.venv/bin/python src/training/prepare_inputs.py \
+            --base-uri "$BASE_INPUTS_URI" --sessions-uri "gs://$SESSIONS_BUCKET/sessions" \
+            --bucket "$ML_BUCKET" --commit "$COMMIT" --source-version "$SOURCE_VERSION" \
+            --out /tmp/grc-inputs.json "${FLAGS[@]}"
+      - uses: docker/setup-buildx-action@v3
+        if: steps.inputs.outputs.changed == 'true'
+      - name: Build training image and run preprocessing, training, evaluation and gate
+        if: steps.inputs.outputs.changed == 'true'
+        env:
+          INPUTS_VERSION: ${{ steps.inputs.outputs.inputs_version }}
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}/grc-training:${COMMIT}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker buildx build --platform linux/amd64 --push --metadata-file /tmp/grc-training-image.json -t "$IMAGE" src/training
+          DIGEST=$(python3 -c 'import json; print(json.load(open("/tmp/grc-training-image.json"))["containerimage.digest"])')
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}/grc-training@$DIGEST"
+          cd src/training
+          uv run --with kfp --with google-cloud-aiplatform python gaze_pipeline.py \
+            --image "$IMAGE" --project "$PROJECT" --region "$REGION" --bucket "$ML_BUCKET" \
+            --inputs-version "$INPUTS_VERSION" --service-account "$PIPELINE_SA" --git-commit "$COMMIT" \
+            --wandb-secret "projects/$PROJECT/secrets/wandb-api-key/versions/latest" \
+            --submit --wait --run-info /tmp/grc-submission.json
+      - name: Read only this completed pipeline's release
+        if: steps.inputs.outputs.changed == 'true'
+        id: submission
+        run: |
+          python3 - <<'PY'
+          import json, os
+          data = json.load(open('/tmp/grc-submission.json'))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"manifest={data['release_uri']}\nrun_id={data['run_id']}\n")
+          PY
+      - name: Verify provenance and promotion decision
+        if: steps.inputs.outputs.changed == 'true'
+        id: verify
+        env:
+          MANIFEST: ${{ steps.submission.outputs.manifest }}
+          RUN_ID: ${{ steps.submission.outputs.run_id }}
+        run: |
+          gcloud storage cp "$MANIFEST" /tmp/grc-release.json
+          python3 src/training/release.py --manifest /tmp/grc-release.json --run-id "$RUN_ID" --git-commit "$COMMIT" --github-output "$GITHUB_OUTPUT"
+          # Rejection is a recorded evaluation, not permission to load an older candidate.
+          gcloud storage cp /tmp/grc-inputs.json "gs://$ML_BUCKET/training/gaze/automation/last_evaluated.json"
+          cat /tmp/grc-release.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gaze-training-decision
+          path: |
+            /tmp/grc-inputs.json
+            /tmp/grc-submission.json
+            /tmp/grc-release.json
+            /tmp/grc-training-image.json
+          if-no-files-found: warn
+  promote:
+    needs: train
+    if: needs.train.outputs.approved == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    concurrency:
+      group: grc-production
+      cancel-in-progress: false
+    env:
+      MODEL_MANIFEST: ${{ needs.train.outputs.manifest }}
+      RELEASE_ID: ${{ needs.train.outputs.run_id }}
+      EXPECTED_COMMIT: ${{ needs.train.outputs.commit }}
+      APP_URL: ${{ vars.APP_URL }}
+      SMOKE_VIDEO_URI: ${{ vars.SMOKE_VIDEO_URI }}
+      SMOKE_VIDEO: /tmp/grc-smoke.webm
+      EVIDENCE_DIR: /tmp/grc-model-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.train.outputs.commit }}
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.GKE_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION }}
+      - name: Verify the release again, deploy and test actual inference
+        run: |
+          gcloud storage cp "$MODEL_MANIFEST" /tmp/grc-release.json
+          python3 src/training/release.py --manifest /tmp/grc-release.json --run-id "$RELEASE_ID" --git-commit "$EXPECTED_COMMIT" | grep -qx approved=true
+          gcloud storage cp "$SMOKE_VIDEO_URI" "$SMOKE_VIDEO"
+          bash infra/k8s/promote.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gaze-model-deployment
+          path: /tmp/grc-model-evidence/
+          if-no-files-found: warn
