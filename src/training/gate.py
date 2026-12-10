@@ -23,7 +23,9 @@ from pathlib import Path
 
 import yaml
 
-MODEL_FILES = ("model.joblib", "metrics.json", "run_info.json", "errors.csv")
+# What serving loads and release.py hashes. Not errors.csv: its rows are single frames (person, clip,
+# time, features), and candidate folders are kept for good.
+MODEL_FILES = ("model.joblib", "metrics.json", "run_info.json")
 
 
 def check(name: str, value, limit, ok: bool | None, note: str = "") -> dict:

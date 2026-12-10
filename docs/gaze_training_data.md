@@ -298,7 +298,9 @@ withdrawn user's clips.
 
 Earlier pipeline runs hold the user's per-frame features too: each run's frame table
 (`pipeline_runs/<tag>/table/*.csv`) and each model's list of misclassified frames
-(`pipeline_runs/<tag>/runs/*/errors.csv`). Delete those of every run whose table lists the user:
+(`pipeline_runs/<tag>/runs/*/errors.csv`: person, clip, time and every feature). Older runs also left a
+scratch copy of the latter in `pipeline_runs/<tag>/work/`, which nothing reads. Delete those of every run
+whose table lists the user:
 
 ```zsh
 for info in $(gcloud storage ls "gs://ac215-grc-ml/training/gaze/pipeline_runs/*/table/*.info.json"); do
@@ -306,12 +308,36 @@ for info in $(gcloud storage ls "gs://ac215-grc-ml/training/gaze/pipeline_runs/*
     run="${info%/table/*}"
     gcloud storage rm "$run/table/*.csv" || true
     gcloud storage rm "$run/runs/*/errors.csv" || true
+    gcloud storage rm -r "$run/work" || true
   fi
 done
 ```
 
-The same misclassified frames were logged to W&B as each run's `top_errors` table: delete those runs in
-the W&B project (or their `top_errors` artifacts) if W&B logging was on.
+A training job started by hand with `src/training/submit.sh` on a table that holds app users writes the
+same file to `gs://ac215-grc-ml/training/<config name>/runs/<tag>/model/errors.csv`: delete that job's
+whole `runs/<tag>/` folder too (`gcloud storage rm -r`).
+
+Older promoted models also kept a copy of `errors.csv` in their registry folder. Nothing reads it there
+(serving and `release.py` use only `model.joblib`, `metrics.json` and `run_info.json`), so delete it from
+every candidate:
+
+```zsh
+gcloud storage rm "gs://ac215-grc-ml/training/gaze/registry/candidates/*/errors.csv" || true
+```
+
+If W&B logging was on, older runs sent the same frames to W&B: a `top_errors` table and an `errors.csv`
+in the run's `model` artifact (newer runs send neither). Deleting a run keeps its artifacts unless you
+ask, so delete each run whose `cv_folds` table lists `app_<H>` together with its artifacts: tick "Delete
+artifacts" in the UI, or `wandb.Api().run("benzyl/grc-training/<run id>").delete(delete_artifacts=True)`.
+Then check the project's Artifacts tab that no `model` version or `run-<run id>-top_errors` table from
+those runs is left.
+
+What these steps leave: each run's `metrics.json` (in `runs/*/`, the registry and, for older runs,
+`work/`) keeps the user's own results under `app_<H>`: frame and look counts, share of frames on camera,
+and the model's and rule's accuracy, F1, recall and false flags on them. No frames, clips, times or
+features. `run_info.json` (its `split`) and the table's `*.info.json` name the person too. A
+registered model's `metrics.json` and `run_info.json` are checksummed in its `release.json`, so they
+can't be edited; to remove them, delete the whole run and candidate folder (see below).
 
 Each uploaded `inputs/*/ingest_report.json` lists the user's sessions too (an accepted row holds stats
 taken from their features). Rewrite each without the user's rows:
@@ -348,8 +374,12 @@ address in the same browser shows a small page with a **Withdraw that consent** 
 (`POST /consent/withdraw {"client_id": ...}`; that id grants withdrawal only).
 
 This deliberately breaks exact reproduction of earlier runs that used their data: honoring
-withdrawal comes first. Models already trained stay in the registry until the next pipeline run
-replaces them; for a real product, also retrain or retire them.
+withdrawal comes first. Models already trained on the user's data are not replaced: each promoted model
+keeps its own folder, `registry/candidates/<run name>-<hash>/`, for good, and a later run only adds a
+folder and moves `CANDIDATE.json`. For a real product, retrain without the user, then delete the older
+candidate folders (`gcloud storage rm -r`) and their `pipeline_runs/<tag>/` folders. Keep the live
+release's: the `visual` deployment's `GAZE_MODEL_MANIFEST` names its `pipeline_runs/<tag>/release.json`,
+whose `model_dir` is its candidate folder, and a `visual` pod that starts without them is never ready.
 
 ## Privacy rules
 

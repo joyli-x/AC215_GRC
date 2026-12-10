@@ -828,3 +828,14 @@ export function withdrawnText(n, error = "") {
 // Which question an answer is for. A practice answer's attempt_id must change with the question (the server
 // refuses one attempt_id for two different answers) but stay the same on "Try the upload again".
 export const questionKey = (q) => (q ? [q.practice_id || "", q.question_id || "", q.question_text || ""].join("\u0001") : "");
+// Whether exercise `b`, about to open, is `a`, the one open on the Follow-up page: the same kind (drill, round
+// follow-up), answer it retries, exercise (its goal, not the "now" it started from) and question. Then Results'
+// "Retry this question", Next steps card or "Try again" goes back to `a` with its take (app.js openExercise).
+export function sameExercise(a, b) {
+  const key = (r) => {
+    const x = r.exercise || {}, g = x.goal;
+    return JSON.stringify([r.drill || "", !!r.round, r.parent || "", x.kind || "", x.title || "",
+      g ? [g.metric, g.op, g.target] : null, questionKey(r.question)]);
+  };
+  return key(a) === key(b);
+}

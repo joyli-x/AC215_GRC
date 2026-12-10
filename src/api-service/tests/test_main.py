@@ -220,9 +220,9 @@ def use_fake_bucket(monkeypatch):
     def staged(user, upload_id):                 # a direct upload is in place unless a test says otherwise
         if fake.staged_missing:
             return real(user, upload_id)
-        if main.upload_taken(user, upload_id):
+        if main.upload_taken(user, upload_id) or not fake.create(main.staged_key(user, upload_id) + ".taken", b"n"):
             raise main.HTTPException(409, main.ALREADY_ANALYZED)
-        return types.SimpleNamespace(md5_hash="fake-md5")
+        return types.SimpleNamespace(md5_hash="fake-md5")         # found: its ticket is spent, as staged_upload does
     monkeypatch.setattr(main, "staged_upload", staged)
     return fake
 
@@ -634,6 +634,43 @@ def test_a_refused_analysis_drops_its_direct_upload(calls, bucket, monkeypatch):
     assert staged not in bucket.objects
 
 
+def test_one_upload_ticket_is_spent_by_its_first_analyze_whatever_it_answers(calls, bucket, monkeypatch):
+    """Audit: an /analyze refused after its upload was found (a round that isn't there, a compressed upload) left
+    the ticket unspent; the signed URL can put the video back for 30 minutes, so one ticket bought any number of
+    uncharged learner-memory loads (and writes, for a new attempt) through practice /analyze."""
+    import practice
+    from datetime import datetime, timezone
+
+    class Staged:
+        def __init__(self, name):
+            self.name = name
+
+        def reload(self):
+            if self.name not in bucket.objects:
+                raise main.NotFound(self.name)
+            self.time_created, self.md5_hash = datetime.now(timezone.utc), "m"
+            self.size, self.content_encoding = len(bucket.objects[self.name]), "gzip"
+
+        def delete(self, **kw):
+            bucket.objects.pop(self.name, None)
+    monkeypatch.setattr(main, "_bucket", lambda: types.SimpleNamespace(blob=Staged))
+    monkeypatch.setattr(main, "signed_put_url", lambda key, ct: "https://signed")
+    bucket.staged_missing = True                                   # the real staged_upload
+    reads = []
+    monkeypatch.setattr(practice, "store", lambda gw: types.SimpleNamespace(read=lambda token: reads.append(1)))
+    up = browser().post("/uploads", json={"filename": "a.webm", "size": 5}).json()
+    staged = f"uploads/{main.user_hash(browser().cookies[identity.COOKIE])[:32]}/{up['upload_id']}"
+    for form in ({"practice_id": "r" + "0" * 32, "question_id": "q1"}, {"question_text": "Q?"}):
+        bucket.objects[staged] = b"video"                          # a PUT through the same signed URL
+        first = browser().post("/analyze", data={"upload_id": up["upload_id"], **form})
+        assert first.status_code in (404, 422, 409) and staged not in bucket.objects
+        bucket.objects[staged] = b"video"                          # and again
+        again = browser().post("/analyze", data={"upload_id": up["upload_id"], **form})
+        assert again.status_code == 409 and again.json()["detail"] == main.ALREADY_ANALYZED
+    assert len(reads) <= 1                                         # the round was looked up once, at most
+    assert main._hits.get("memory-read:*")                         # and charged as a learner-memory read
+
+
 def test_session_ids_cannot_name_the_learner_memory_folder(calls):
     """Locally SESSIONS_DIR/_learners holds every browser's practice memory."""
     assert upload(session_id="_learners").status_code == 422
@@ -724,12 +761,16 @@ def test_take_staged_upload_moves_the_callers_own_upload(monkeypatch):
     with pytest.raises(main.HTTPException) as e:
         main.take_staged_upload("someone-else", "f.webm", "s2")
     assert e.value.status_code == 422
-    # one upload_id, one analysis: putting the video there again through the same signed URL buys nothing
+    # one upload_id, one analysis: finding it spends the ticket (staged_upload, before take_staged_upload), so
+    # putting the video there again through the same signed URL buys nothing
+    monkeypatch.setattr(main, "upload_taken", lambda user, upload_id: f"uploads/{user}/{upload_id}.taken" in markers)
     gcs.store = {"uploads/u1/f.webm": b"video again"}
     gcs.generation = 7
-    with pytest.raises(main.HTTPException) as e:
-        main.take_staged_upload("u1", "f.webm", "s5")
-    assert e.value.status_code == 409 and gcs.store == {"uploads/u1/f.webm": b"video again"}   # no copy made
+    assert main.staged_upload("u1", "f.webm").name == "uploads/u1/f.webm"
+    for _ in range(2):
+        with pytest.raises(main.HTTPException) as e:
+            main.staged_upload("u1", "f.webm")
+        assert e.value.status_code == 409 and gcs.store == {"uploads/u1/f.webm": b"video again"}   # no copy made
     # our own delete, retried after it went through, is not a conflict
     gcs.store = {"uploads/u1/h.webm": b"video"}
     gcs.taken_meanwhile = True
@@ -1426,7 +1467,10 @@ def test_a_staged_upload_old_enough_to_outlive_its_marker_is_refused(monkeypatch
         assert e.value.status_code == 422 and "expired" in e.value.detail
     assert len(deleted) == 2
     Blob.time_created = datetime.now(timezone.utc) - timedelta(minutes=2)     # a real upload, just PUT
+    markers = []
+    monkeypatch.setattr(main, "bucket_create", lambda name, data: markers.append(name) or True)
     assert isinstance(main.staged_upload("u1", "f.webm"), Blob)
+    assert markers == [main.staged_key("u1", "f.webm") + ".taken"]               # its ticket is spent
 
 
 def test_an_answer_refused_for_no_cookie_uses_no_rate_limit(calls):

@@ -280,10 +280,14 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   retry or follow-up) keep the retry: their Back returns to the Follow-up page with its take, question and goal, also
   when one of them was already behind it (Progress → Open → an exercise → Progress). Results' Back says so ("← Back
   to the exercise") while that page is open, and goes where it usually does once the exercise has ended (`resultsBack`;
-  a past answer opened from Progress goes back to Progress first). After a failed upload there, the line next to "Try
+  a past answer opened from Progress goes back to Progress first). Pressing the button that opened that exercise
+  again on Results ("Retry this question", its Next steps card or "Try again") does the same while the page has a
+  take: the same kind, answer, goal and question (`sameExercise` in `logic.js`) is the open exercise, so it goes back
+  to it instead of starting it afresh. Any other exercise or question started from Results ("Try a different
+  question", "Next question", another card) discards the take. After a failed upload there, the line next to "Try
   the upload again" says just that: "Your recording is kept while you stay on this exercise (Back from Settings,
-  Progress or Results returns here); Home, Drills or this page's Back discards it." (the Record page keeps "…until
-  you record or choose another").
+  Progress or Results returns here); Home, Drills, this page's Back, or starting another exercise or question
+  discards it." (the Record page keeps "…until you record or choose another").
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking

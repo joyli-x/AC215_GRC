@@ -681,12 +681,7 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
     if blob.size > UPLOAD_MAX_BYTES:
         blob.delete()
         raise HTTPException(413, "That video is larger than 500 MB.")
-    # Each upload_id is analyzed once. Its signed URL stays valid for UPLOAD_TTL_S and could put a video
-    # there again, and /analyze doesn't charge a direct upload (POST /uploads did): without this one ticket
-    # would buy any number of analyses. Whoever creates the marker first wins (the uploads/ lifecycle
-    # rule removes markers after a day; refuse_stale refuses any upload old enough to outlive its marker).
-    if not bucket_create(staged_key(user, upload_id) + ".taken", uuid.uuid4().hex.encode()):
-        raise HTTPException(409, ALREADY_ANALYZED)
+    # Its ticket was spent when /analyze found it (staged_upload), before anything was claimed or read.
     ext = "." + upload_id.rsplit(".", 1)[1]
     target = f"sessions/{session_id}/raw-{uuid.uuid4().hex[:8]}{ext}"
     bucket = _bucket()
@@ -732,7 +727,13 @@ def ext_of(name: str | None) -> str:
 
 
 def staged_upload(user: str, upload_id: str):
-    """This browser's direct upload, not yet analyzed: its blob (metadata loaded), else 409 or 422."""
+    """This browser's direct upload, not yet analyzed: its blob (metadata loaded), else 409 or 422. Finding it
+    spends its ticket. Each upload_id is analyzed once: its signed URL stays valid for UPLOAD_TTL_S and could put a
+    video there again, and /analyze doesn't charge a direct upload (POST /uploads did), so an /analyze refused later
+    (a round or question that isn't there, a compressed upload) must not leave it reusable, or one ticket would buy
+    any number of round lookups and claims. The page uploads anew after any answer (analyze() drops the upload
+    however it ends). Whoever creates the marker first wins (the uploads/ lifecycle rule removes markers after a
+    day; refuse_stale refuses any upload old enough to outlive its marker)."""
     if upload_taken(user, upload_id):
         raise HTTPException(409, ALREADY_ANALYZED)
     blob = _bucket().blob(staged_key(user, upload_id))
@@ -741,6 +742,8 @@ def staged_upload(user: str, upload_id: str):
     except NotFound:
         raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
     refuse_stale(blob)
+    if not bucket_create(staged_key(user, upload_id) + ".taken", uuid.uuid4().hex.encode()):
+        raise HTTPException(409, ALREADY_ANALYZED)
     return blob
 
 
@@ -1245,9 +1248,12 @@ async def _analyze(
         identity.require(request, "an answer under a Session ID")
     # After the identity checks, so a request they refuse doesn't use up the shared cookieless budget.
     # MOCK saves the model cost, not the writes (a folder, result.json, a history row): it is charged every time,
-    # a direct upload too (mock doesn't mark one analyzed, so one ticket could otherwise buy any number).
+    # a direct upload too.
     if video is not None or MOCK:
         rate_limit(request)
+    if practice_id:                       # the round's lookup loads the whole learner document (practice.reading)
+        rate_limit(request, "memory-read", per_browser=practice.MEMORY_READS_PER_BROWSER,
+                   per_instance=practice.MEMORY_READS_PER_INSTANCE)
     fresh = getattr(request.state, "browser_fresh", False)   # no cookie: nothing is kept (keep_answer)
     question = question_text.strip() or None
     staged = None

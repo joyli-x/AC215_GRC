@@ -10,7 +10,7 @@ import {
   memoryTooLarge, notCountedText,
   calibrationStillMeasured, calibrationRetryable, serverBusy, BUSY_RETRIES, busyWaitSeconds, busyWaitText,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT, mergeAnswered,
-  profileTooLong, healthSummary, uploadStep, videoType, questionKey,
+  profileTooLong, healthSummary, uploadStep, videoType, questionKey, sameExercise,
   uploadRoute, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "./logic.js";
@@ -167,10 +167,11 @@ async function request(path, { busy = null, ...opts } = {}) {
 
 /* ---------- views ---------- */
 // Next to "Try the upload again": how long the take is kept where the answer kit is. A Follow-up page's take goes when
-// the page is left by Home, Drills or its own Back (leaveRetry); Settings', Progress' and Results' Back come back to it.
+// the page is left by Home, Drills or its own Back (leaveRetry), or another exercise or question starts from Results
+// (openExercise, pickQuestion); Settings', Progress' and Results' Back come back to it, and so does that exercise again.
 const KEPT_ON_RECORD_TEXT = "Your recording is kept until you record or choose another.";
 const KEPT_ON_EXERCISE_TEXT = "Your recording is kept while you stay on this exercise (Back from Settings, Progress or Results " +
-  "returns here); Home, Drills or this page's Back discards it.";
+  "returns here); Home, Drills, this page's Back, or starting another exercise or question discards it.";
 // Results' Back: the page Results was opened from (resultsFrom). Home and Drills would end a Follow-up page still
 // open (the menu's Results tab leads there from it), so Back goes to that page instead, with its take; a past answer
 // opened from Progress goes back to Progress, whose Back then returns to it.
@@ -823,8 +824,10 @@ function restoreRecordTake() {
   showError(k.err, k.canRetry);
 }
 // The Follow-up page for exercise `r` (startRetry, startRoundFollowup, startDrill). It starts with no take: the Record
-// page's own is set aside first.
+// page's own is set aside first. The exercise already open with a take (Results' "Retry this question", Next steps
+// card or "Try again" pressed once more) goes back to its page with the take instead, as Results' Back does.
 function openExercise(r) {
+  if (retry && file && sameExercise(retry, r)) return show("retry");
   keepRecordTake();
   resetAnswer();
   question = r.question;

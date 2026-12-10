@@ -3850,10 +3850,12 @@ test("a take whose upload failed on Record is set aside for a drill: back on Rec
   }
 });
 
+// Next to "Try the upload again" on a Follow-up page (app.js KEPT_ON_EXERCISE_TEXT).
+const ON_EXERCISE = "Your recording is kept while you stay on this exercise (Back from Settings, Progress or Results returns " +
+  "here); Home, Drills, this page's Back, or starting another exercise or question discards it.";
+
 test("a failed upload says how long the take is kept: on Record until another take; on the Follow-up page only there and back from Settings, Progress or Results", async () => {
   const ON_RECORD = "Your recording is kept until you record or choose another.";
-  const ON_EXERCISE = "Your recording is kept while you stay on this exercise (Back from Settings, Progress or Results returns " +
-    "here); Home, Drills or this page's Back discards it.";
   let n = 0;
   const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === 2 ? { status: 200, body: RESULT } : SERVICE_DOWN; } });
   try {
@@ -4951,4 +4953,138 @@ test("once the Follow-up page is left (Home, Drills, its own Back, a round delet
     assert.equal(env2.$("results-back").textContent, "← Back to home");
     assert.equal(await pressBack(env2), "practice");
   } finally { env2.cleanup(); }
+});
+
+/* ---------- round-36 audit: Results' buttons with a take on the Follow-up page still open ---------- */
+
+// Results' button for an exercise: "Retry this question", the first Next steps card, or the goal's "Try again".
+const pressOn = (env, how) => (how === "card" ? part(cards(env)[0], "BUTTON") : env.$(how)).click();
+// Choose a take on the open Follow-up page and press Analyze; the upload fails, so the take waits with "Try the upload again".
+async function takeFails(env, name) {
+  await env.chooseFile(name); await settle();
+  await env.$("go").click(); await settle(20);
+  assert.equal(onScreen(env), "retry", name);
+  assert.equal(env.$("err-actions").hidden, false, name);
+  assert.equal(env.$("err-kept").textContent, ON_EXERCISE, name);
+}
+
+test("Results' 'Retry this question', Next steps card or 'Try again' for the exercise still open goes back to it with its take, as Results' Back does", async () => {
+  for (const how of ["re-retry", "card", "goal-again"]) {
+    let n = 0;
+    const failing = how === "goal-again" ? 3 : 2;                    // the open exercise's take
+    const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === failing ? SERVICE_DOWN : retryAware(req); } });
+    const sent = () => env.calls.filter((c) => c.path === "/analyze").at(-1).body;
+    try {
+      await settle();
+      await analyzeVideo(env);                                       // s1, with a weak area
+      if (how === "goal-again") {                                    // an exercise's answer (s2) that misses its goal
+        await part(cards(env)[0], "BUTTON").click();
+        await env.chooseFile("first-try.webm"); await settle();
+        await env.$("go").click(); await settle(20);
+        assert.equal(env.$("goal-again").hidden, false);
+      }
+      await pressOn(env, how);
+      const title = env.$("retry-title").textContent, goal = env.$("retry-goal").textContent;
+      await takeFails(env, "my-take.webm");
+      await env.nav("results").click();
+      assert.equal(env.$("results-back").textContent, "← Back to the exercise", how);
+      await pressOn(env, how);                                       // the same button again
+      assert.equal(onScreen(env), "retry", how);
+      assert.equal(env.$("retry-title").textContent, title, how);
+      assert.equal(env.$("retry-goal").textContent, goal, how);
+      assert.match(env.$("file-hint").textContent, /^my-take\.webm/, how);
+      assert.equal(env.$("err-text").textContent, SERVICE_DOWN.body.detail, how);
+      assert.equal(env.$("err-actions").hidden, false, how);
+      assert.equal(env.$("err-kept").textContent, ON_EXERCISE, how);
+      await env.$("err-retry").click(); await settle(20);            // sent as that exercise's answer
+      assert.equal(onScreen(env), "results", how);
+      assert.equal(sent().get("video").name, "my-take.webm", how);
+      assert.equal(sent().get("parent_session_id"), how === "goal-again" ? "s2" : "s1", how);
+      assert.equal(env.$("results-back").textContent, "← Back to home", how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a drill's 'Try again' on Results, with that drill still open with a take, goes back to it with its take too", async () => {
+  // a drill answer that misses the first drill's goal (structure at least 4)
+  const LOOSE = { ...RESULT, question: { question_id: "", question_text: "A drill prompt" },
+    evaluation: { evaluation: { scores: { relevance: 4, structure: 2, specificity: 4 } } } };
+  let n = 0;
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === 2 ? SERVICE_DOWN : { status: 200, body: LOOSE }; } });
+  try {
+    await settle();
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    await env.chooseFile("drill-1.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.$("goal-again").hidden, false);
+    await env.$("goal-again").click();
+    const prompt = env.$("retry-q").textContent;
+    await takeFails(env, "drill-2.webm");
+    await env.nav("results").click();
+    await env.$("goal-again").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-q").textContent, prompt);
+    assert.match(env.$("file-hint").textContent, /^drill-2\.webm/);
+    assert.equal(env.$("err-actions").hidden, false);
+    await env.$("err-retry").click(); await settle(20);
+    assert.equal(env.calls.filter((c) => c.path === "/analyze").at(-1).body.get("video").name, "drill-2.webm");
+  } finally { env.cleanup(); }
+});
+
+test("Results' buttons for another exercise or question discard the open exercise's take, as the line next to 'Try the upload again' says", async () => {
+  let n = 0;
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === 1 ? retryAware(req) : SERVICE_DOWN; } });
+  const fresh = (what) => {
+    assert.equal(onScreen(env), "retry", what);
+    assert.match(env.$("file-hint").textContent, /^No answer yet/, what);
+    assert.equal(env.$("err").hidden, true, what);
+  };
+  try {
+    await settle();
+    await analyzeVideo(env);                                         // s1, with a weak area
+    await env.$("re-retry").click();
+    await takeFails(env, "retry-take.webm");
+    await env.nav("results").click();
+    await pressOn(env, "card");                                      // a goal for this answer: another exercise
+    fresh("a Next steps card");
+    assert.equal(env.$("retry-goal").textContent, goalOf(cards(env)[0]));
+    await takeFails(env, "card-take.webm");
+    await env.nav("results").click();
+    await env.$("re-retry").click();                                 // the plain retry: another exercise again
+    fresh("'Retry this question'");
+    // its question changed on the page: the retry of this answer's own question is another one
+    env.$("retry-own").value = "My own question";
+    await env.$("retry-own-go").click();
+    await takeFails(env, "own-take.webm");
+    await env.nav("results").click();
+    await env.$("re-retry").click();
+    fresh("another question");
+    assert.equal(env.$("retry-q").textContent, "Tell me about a project.");
+    // "Try a different question" (here the interviewer's follow-up): Record, without the exercise's take
+    await takeFails(env, "last-take.webm");
+    await env.nav("results").click();
+    await env.$("re-another").click(); await settle();
+    assert.equal(onScreen(env), "record");
+    assert.equal(env.$("q-chosen-text").textContent, ASK);
+    assert.match(env.$("file-hint").textContent, /^No answer yet/);
+  } finally { env.cleanup(); }
+});
+
+test("with no take on it, the same exercise opens afresh from the answer Results shows now (here reopened from Progress)", async () => {
+  const env = await loadApp({ route: (req) => (req.path === "/analyze" ? { status: 200, body: RESULT } : pastRoute(req)) });
+  // "Last time" on the Follow-up page: the content score of the answer it retries
+  const lastScore = () => env.$("retry-last-body").children[0].children[1].textContent;
+  try {
+    await settle();
+    await analyzeVideo(env);                                         // s1 just answered: 4.0
+    await env.$("re-retry").click();
+    assert.equal(lastScore(), "4.0 / 5");
+    await env.nav("progress").click(); await settle();
+    await env.$("hist-rows").children[0].children.at(-1).children[0].click(); await settle();
+    assert.equal(onScreen(env), "results");                         // s1 as saved: 3.3
+    await env.$("re-retry").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(lastScore(), "3.3 / 5");
+  } finally { env.cleanup(); }
 });

@@ -7,7 +7,7 @@ import {
   paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText,
   errorDetail, sentence, fromRag, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT,
   historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary, noIdentity, identityText, UPLOAD_LOST_AGAIN_TEXT,
-  uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey,
+  uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey, sameExercise,
   uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
@@ -881,6 +881,38 @@ test("questionKey changes with the question, so an attempt_id is never reused fo
   assert.notEqual(questionKey(a), questionKey({ ...a, practice_id: "" }));
   assert.notEqual(questionKey({ question_id: "", question_text: "A" }), questionKey({ question_id: "", question_text: "B" }));
   assert.equal(questionKey(null), "");
+});
+
+test("sameExercise: the open exercise again (same kind, answer, exercise and question), never another", () => {
+  const q = { question_id: "", question_text: "Tell me about a project." };
+  const goal = { metric: "content.scores.specificity", op: ">=", target: 3, area: "specificity", baseline: 2 };
+  const x = { kind: "Content", title: "Strengthen Specificity", goal };
+  const open = { parent: "s1", exercise: x, result: { session_id: "s1" }, question: q, attempt: 2, when: "Dec 1" };
+  // new objects for the same exercise, a newer "now" and another copy of the answer (Progress' Open) are the same
+  assert.equal(sameExercise(open, { ...open, exercise: { ...x, goal: { ...goal, baseline: 3 }, goalText: "new" },
+    result: { session_id: "s1" }, question: { ...q }, attempt: 3, when: "" }), true);
+  const retry = { parent: "s1", exercise: { title: "Retry this question", goal: null }, question: q };
+  assert.equal(sameExercise(retry, { ...retry, exercise: { title: "Retry this question", goal: null } }), true);
+  const drill = { parent: "", drill: "setup", promptIndex: 0, exercise: { kind: "Drill · STAR", title: "The 10-second setup",
+    goal: { metric: "structure", op: ">=", target: 4 } }, question: { question_id: "d1", question_text: "A prompt" } };
+  assert.equal(sameExercise(drill, { ...drill }), true);
+  for (const [what, a, b] of [
+    ["a drill", open, { ...open, drill: "setup" }],
+    ["another drill", drill, { ...drill, drill: "action" }],
+    ["a round's follow-up", open, { ...open, round: true }],
+    ["another answer's", open, { ...open, parent: "s2" }],
+    ["another kind", open, { ...open, exercise: { ...x, kind: "Delivery" } }],
+    ["another title", open, { ...open, exercise: { ...x, title: "Retry this question" } }],
+    ["another goal metric", open, { ...open, exercise: { ...x, goal: { ...goal, metric: "content.scores.relevance" } } }],
+    ["another goal op", open, { ...open, exercise: { ...x, goal: { ...goal, op: ">" } } }],
+    ["another goal target", open, { ...open, exercise: { ...x, goal: { ...goal, target: 4 } } }],
+    ["no goal", open, { ...open, exercise: { ...x, goal: null } }],
+    ["another question", open, { ...open, question: { ...q, question_text: "Another question." } }],
+    ["no question", open, { ...open, question: null }],
+  ]) {
+    assert.equal(sameExercise(a, b), false, what);
+    assert.equal(sameExercise(b, a), false, what);
+  }
 });
 
 test("a round's answers: the server's record wins for a question it lists; the rest of this browser's stays", () => {

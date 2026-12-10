@@ -589,12 +589,11 @@ def log_to_wandb(cfg: dict, info: dict, metrics: dict, model_dir: Path) -> str |
                             **{f"baseline_{k}": v for k, v in (f.get("baseline") or {}).items()}}
                            for f in cv.get("folds", [])]}
     run.log({name: table(rows) for name, rows in tables.items() if rows})
-    errors_csv = model_dir / "errors.csv"
-    if errors_csv.exists() and errors_csv.stat().st_size:
-        run.log({"top_errors": wandb.Table(dataframe=pd.read_csv(errors_csv))})
 
+    # errors.csv stays in the run folder only: its rows are single frames (person, clip, time, every
+    # feature), and W&B keeps logged files after their run is deleted unless told otherwise.
     artifact = wandb.Artifact(name=cfg.get("name", "model").replace(" ", "-"), type="model")
-    for f in ("model.joblib", "metrics.json", "run_info.json", "errors.csv"):
+    for f in ("model.joblib", "metrics.json", "run_info.json"):
         if (model_dir / f).exists():
             artifact.add_file(str(model_dir / f))
     run.log_artifact(artifact)

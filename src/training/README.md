@@ -132,7 +132,9 @@ scored 0.66 balanced accuracy against 0.72 uncalibrated, helping some people and
 fix to test.
 
 `errors.csv` lists the model's most confident mistakes with person, clip, time and target, so each
-one can be found in the video. All of this is logged to W&B as tables.
+one can be found in the video. The metrics are logged to W&B as tables; `errors.csv` stays in the run
+folder only (not W&B, not the registry), since its rows are single frames of real people and the
+withdrawal steps in `docs/gaze_training_data.md` delete it there.
 
 **Why `abs_features`:** "on camera" means the gaze error is close to zero *in either direction*.
 A linear model on signed angles can't express that band, so on the demo data logistic regression

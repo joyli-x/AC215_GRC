@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -78,7 +79,10 @@ def train_one(run_root: Path, config: Path) -> Path:
     if not data.exists():
         raise SystemExit(f"{config.name} needs {data}; build the {'calibrated' if calibrated else 'raw'} table first")
     out = run_root / "runs" / config.stem
-    result = train.run(cfg, str(data), str(out), use_wandb=wandb_mode(), workdir=run_root / "work" / config.stem)
+    # Scratch on local disk, not under run_root (the bucket on Vertex): it holds a copy of errors.csv,
+    # whose rows are single frames, and only runs/<config>/ is covered by the withdrawal steps.
+    with tempfile.TemporaryDirectory() as workdir:
+        result = train.run(cfg, str(data), str(out), use_wandb=wandb_mode(), workdir=Path(workdir))
     cv = result["metrics"].get("cv") or {}
     log("train", status="ok", config=config.name, output=str(out), wandb=result.get("wandb_url"),
         balanced_accuracy_mean=(cv.get("model") or {}).get("balanced_accuracy_mean"),
