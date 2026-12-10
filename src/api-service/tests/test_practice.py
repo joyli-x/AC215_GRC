@@ -1,5 +1,7 @@
 """Exercise public HTTP contracts, durable memory, retry behavior and ownership."""
+import asyncio
 import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -708,3 +710,26 @@ def test_a_failed_run_never_wipes_a_practice_folder_another_run_still_uses(tmp_p
     (folder / "visual_shadow.json").write_text("{}")
     main.give_back(sid, made_folder=True, claimed=False)
     assert not list(folder.iterdir())
+
+
+def test_a_run_that_reused_a_practice_folder_keeps_the_result_another_run_saved(tmp_path, monkeypatch):
+    """Audit: run B reused run A's folder (same attempt_id) and saved its result; its history row then failed. While
+    B waited, A saved its own result and row. B deleted result.json without checking whose it was."""
+    monkeypatch.setattr(main, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(main, "SESSIONS_BUCKET", "")
+    sid = "p" + "b" * 24 + "_same"
+    (tmp_path / sid).mkdir()
+    (tmp_path / sid / "owner.json").write_text(json.dumps({"user_hash": "u1"}))
+
+    async def remember(result, user, parent):             # B's row fails; meanwhile A writes its result
+        (tmp_path / sid / "result.json").write_text('{"by": "run A"}')
+        result["history"] = {"saved": False, "reason": "history_unavailable"}
+    monkeypatch.setattr(main, "remember", remember)
+    asyncio.run(main.keep_answer({"session_id": sid, "by": "run B"}, "u1", "", made_folder=False, fresh=False, claimed=False))
+    assert (tmp_path / sid / "result.json").read_text() == '{"by": "run A"}'
+
+    async def remember_alone(result, user, parent):        # nobody else wrote: B's own result goes
+        result["history"] = {"saved": False, "reason": "history_unavailable"}
+    monkeypatch.setattr(main, "remember", remember_alone)
+    asyncio.run(main.keep_answer({"session_id": sid, "by": "run B"}, "u1", "", made_folder=False, fresh=False, claimed=False))
+    assert not (tmp_path / sid / "result.json").exists() and (tmp_path / sid / "owner.json").exists()

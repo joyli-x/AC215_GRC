@@ -982,10 +982,9 @@ def ready():
         if (not os.environ.get("DATABASE_URL", "").startswith("postgresql") or not SESSIONS_BUCKET or not LEARNERS_BUCKET
                 or GAZE_USER_HASH_SALT == "dev-salt-not-for-production"):
             raise HTTPException(503, "Kubernetes requires Postgres, shared GCS storage (sessions and learners) and a shared non-default salt")
-    backend = history_status()
-    if backend == "down":
-        raise HTTPException(503, "Session history is unavailable")
-    return {"ready": True, "history": backend, "pod": os.environ.get("HOSTNAME", "local")}
+    # The database's state is reported, never a reason to leave the Service: answers are still analyzed while it
+    # is down (their history says history_unavailable), as on Cloud Run. Failing here would take every pod out.
+    return {"ready": True, "history": history_status(), "pod": os.environ.get("HOSTNAME", "local")}
 
 
 def history_status() -> str:
@@ -1400,11 +1399,12 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
             if not stored:
                 result["history"]["result_stored"] = False
             return
-    if not made_folder:                   # a typed id's folder, kept without a row: no delete would reach these
+    if PRACTICE_ID.fullmatch(sid):        # shared by every run of one attempt, whichever made it: only our result
+        if not fresh:
+            await asyncio.to_thread(drop_own_result, sid, written)
+    elif not made_folder:                 # a typed id's folder, kept without a row: no delete would reach these
         for name in ("result.json", "visual_shadow.json"):
             await asyncio.to_thread(store_delete_quietly, sid, name)
-    elif PRACTICE_ID.fullmatch(sid) and not fresh:
-        await asyncio.to_thread(drop_own_result, sid, written)
     # A folder made for this answer goes (owner.json, result.json, what visual wrote); a typed id it claimed is free.
     await asyncio.to_thread(give_back, sid, made_folder, claimed)
 

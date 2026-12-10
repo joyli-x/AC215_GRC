@@ -12,7 +12,10 @@
       "&body=" + encodeURIComponent(body);
   }
 
+  // "pavlos:open" lets the interview page end think time first, or say no while it records (the modal would hide
+  // Stop). Without app.js (file://) nothing listens, and the dialog opens.
   document.querySelectorAll("[data-pavlos]").forEach((button) => button.addEventListener("click", () => {
+    if (!document.dispatchEvent(new Event("pavlos:open", { cancelable: true }))) return;
     updateDraft();
     if (!dialog.open) dialog.showModal();
   }));

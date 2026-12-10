@@ -6,6 +6,8 @@ cd "$(dirname "$0")/../.."
 REGION="${REGION:-us-central1}"; REPOSITORY="${REPOSITORY:-grc}"; NAMESPACE="${NAMESPACE:-grc}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-/tmp/grc-deploy-${TAG}}"
 mkdir -p "$EVIDENCE_DIR"
+# The smoke test's state holds its test identity's cookie: kept out of the uploaded evidence.
+SMOKE_STATE="$(mktemp -d)/smoke-state.json"
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n "$NAMESPACE" get secret grc-database grc-secrets >/dev/null
 kubectl -n "$NAMESPACE" create configmap "grc-schemas-${TAG:0:12}" --from-file=templates/ --dry-run=client -o yaml | kubectl apply -f -
@@ -36,7 +38,7 @@ for name in audio visual interview-rag api-service frontend; do
 done
 curl --fail --silent --show-error --retry 30 --retry-delay 20 --retry-all-errors \
   --connect-timeout 10 --max-time 30 "$APP_URL/api/live" >/dev/null
-python3 infra/k8s/smoke.py --base-url "$APP_URL" --video "$SMOKE_VIDEO" --state "$EVIDENCE_DIR/smoke-state.json" > "$EVIDENCE_DIR/smoke.json"
+python3 infra/k8s/smoke.py --base-url "$APP_URL" --video "$SMOKE_VIDEO" --state "$SMOKE_STATE" > "$EVIDENCE_DIR/smoke.json"
 kubectl -n "$NAMESPACE" get deployments,pods,services -o wide > "$EVIDENCE_DIR/resources.txt"
 trap - ERR
 echo "Deployed and verified $TAG. Evidence: $EVIDENCE_DIR"

@@ -1,6 +1,6 @@
 // app.js wiring, in a fake browser (tests/fake-dom.js): start-up order, the menu lock during an analysis, what is
 // refused before an upload, think time and recording, rounds, Results' next steps (the server's picks or the page's own),
-// Settings' memory, the calibration and the Back buttons. Run: cd src/frontend && npm test
+// Settings' memory, the calibration, Ask Pavlos and the Back buttons. Run: cd src/frontend && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -656,6 +656,23 @@ test("think time: Calibrate cancels the countdown, so the recorder never starts 
   } finally { env.cleanup(); }
 });
 
+test("think time: Ask Pavlos cancels the countdown, so the recorder never starts behind its dialog", async () => {
+  const env = await loadApp(CAMERA);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    await env.$("rec-start").click();
+    await env.pavlos.click();                                      // the header's "Ask Pavlos ↗" (pavlos.js)
+    assert.equal(env.$("pavlos-dialog").open, true);
+    assert.equal(env.$("prep").hidden, true);
+    assert.equal(env.$("rec-start").hidden, false);
+    env.advance(40000);                                            // past any think time and the 3-2-1
+    await settle(250);
+    assert.equal(env.recorders.length, 0);
+  } finally { env.cleanup(); }
+});
+
 test("recording: a video chosen on the Upload tab is refused, so the recording can't replace it later", async () => {
   const env = await loadApp({ ...CAMERA, storage: { ...CAMERA.storage, grc_think: "0" } });
   try {
@@ -690,6 +707,23 @@ async function startRecording(env) {
   await settle(250);
   assert.equal(env.recorders.at(-1).state, "recording");
 }
+
+test("recording: Ask Pavlos waits ('Stop your recording first'), so nothing records behind its dialog", async () => {
+  const env = await loadApp(RECORDING);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    await env.pavlos.click();
+    assert.equal(env.$("pavlos-dialog").open, false);              // Stop stays in reach
+    assert.equal(env.$("go-hint").textContent, "Stop your recording first, then ask Pavlos.");
+    assert.equal(env.recorders[0].state, "recording");
+    await env.$("rec-stop").click(); await settle();
+    await env.pavlos.click();                                      // the take is done: it opens
+    assert.equal(env.$("pavlos-dialog").open, true);
+    assert.equal(env.recorders.length, 1);
+  } finally { env.cleanup(); }
+});
 
 test("'Try a different question': a late reply never stops or relabels a recording, and its question is kept for later", async () => {
   const reply = deferred();
@@ -2142,21 +2176,27 @@ test("storage blocked: live hints turned off stay off when the camera starts aga
   } finally { await env.$("tab-upload").click(); env.cleanup(); }
 });
 
-test("a video chosen on the Upload tab after a recording: the Record tab no longer shows the old take or 'Record again'", async () => {
-  const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+test("a video chosen on the Upload tab after a recording: the Record tab no longer shows the old take, its 'Live estimate' or 'Record again'", async () => {
+  const env = await loadApp({ camera: true, storage: { grc_think: "0" }, face: () => faceFrame("straight at the camera"),
+    route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
   try {
     await settle();
     await env.$("q-skip").click();
+    await env.$("cam-on").click(); await settle();                  // live hints on: the take gets a "Live estimate"
     await startRecording(env);
+    for (let i = 0; i < 5; i++) { env.fire(100); await settle(); }
     await env.$("rec-stop").click(); await settle();
     assert.equal(env.$("playback").hidden, false);
     assert.equal(env.$("rec-redo").hidden, false);
+    assert.equal(env.$("gaze-summary").hidden, false);
+    assert.match(env.$("gaze-summary").textContent, /^Live estimate/);
     await env.$("tab-upload").click();
     await env.chooseFile("interview.mp4"); await settle();
     await env.$("tab-record").click();
     assert.equal(env.$("playback").hidden, true);
     assert.equal(env.$("playback").src, "");
     assert.equal(env.$("rec-redo").hidden, true);
+    assert.equal(env.$("gaze-summary").hidden, true);              // it measured the take, not the video
     assert.equal(env.$("cam-empty").hidden, false);
     assert.match(env.$("file-hint").textContent, /^interview\.mp4/);
     await env.$("go").click(); await settle(20);
@@ -3824,7 +3864,7 @@ test("'Try a different question' with a take waiting on Record keeps that take, 
   } finally { env.cleanup(); }
 });
 
-test("a recording set aside for a drill comes back with its own 'Live estimate', never the drill take's", async () => {
+test("a recording set aside for a drill comes back with its own 'Live estimate', never the drill take's; a video chosen after it keeps none", async () => {
   const ON = faceFrame("straight at the camera"), AWAY = faceFrame("eyes look left");
   let look = ON;
   const env = await loadApp({ camera: true, storage: { grc_think: "0" }, face: () => look });
@@ -3844,6 +3884,7 @@ test("a recording set aside for a drill comes back with its own 'Live estimate',
     assert.match(mine, /^Live estimate: you looked at the camera about 100%/);
     await env.nav("drills").click();
     await env.$("dr-start").click();
+    assert.equal(env.$("gaze-summary").hidden, true);              // the drill page starts with no take, and no estimate
     look = AWAY;
     await take();                                                   // the drill's take, looking away
     assert.ok(env.$("gaze-summary").hidden || env.$("gaze-summary").textContent !== mine);
@@ -3853,6 +3894,17 @@ test("a recording set aside for a drill comes back with its own 'Live estimate',
     assert.match(env.$("file-hint").textContent, /^Recorded answer/);
     assert.equal(env.$("gaze-summary").hidden, false);
     assert.equal(env.$("gaze-summary").textContent, mine);
+    await env.$("tab-upload").click();                              // a video replaces the take, and its estimate
+    await env.chooseFile("interview.mp4"); await settle();
+    await env.$("tab-record").click();
+    assert.equal(env.$("gaze-summary").hidden, true);
+    await env.nav("drills").click();                                // set aside and back: still none
+    await env.$("dr-start").click();
+    await env.$("retry-back").click();
+    await env.nav("practice").click();
+    await env.$("q-continue-go").click();
+    assert.match(env.$("file-hint").textContent, /^interview\.mp4/);
+    assert.equal(env.$("gaze-summary").hidden, true);
   } finally { env.cleanup(); }
 });
 

@@ -11,8 +11,11 @@
 // An XHR's upload ends when its reply comes, unless the route calls `req.bodySent()`: the whole body is sent, and a
 // reply it holds back is still to come (Cancel then aborts an upload that has finished). A reply's `headers` (e.g.
 // {"Retry-After": "5"}) are what fetch's `headers.get` and the XHR's getResponseHeader read.
+// pavlos.js runs first, as the classic script it is in index.html; `env.pavlos` is the header's "Ask Pavlos ↗" button.
+// Events sent to `document` (pavlos.js's "pavlos:open") reach the page's document listeners.
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
+import { runInThisContext } from "node:vm";
 
 register("./fake-mediapipe.js", import.meta.url);     // live-gaze.js's CDN import goes to the fake model
 
@@ -110,6 +113,8 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     return els.get(id);
   };
   const nav = NAV.map((v) => { const b = new FakeEl("button"); b.dataset.view = v; return b; });
+  const pavlos = [new FakeEl("button"), new FakeEl("button")];       // index.html's [data-pavlos]: the header, Results
+  const docEvents = new EventTarget();
   const storage = new Map(Object.entries(seed));
   const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   // the live hints' model and what it sees: a 16:9 camera frame, and a plain grey picture for the lighting check
@@ -122,10 +127,12 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     hidden: false, fullscreenElement: null, documentElement: { dataset: {} }, body: new FakeEl("body"),
     getElementById: byId,
     querySelector: (sel) => (sel.startsWith("meta") ? null : new FakeEl()),
-    querySelectorAll: (sel) => (sel === "nav button" ? nav : sel === "main > section" ? VIEWS.map((v) => byId("view-" + v)) : []),
+    querySelectorAll: (sel) => (sel === "nav button" ? nav : sel === "main > section" ? VIEWS.map((v) => byId("view-" + v))
+      : sel === "[data-pavlos]" ? pavlos : []),
     createElement, createElementNS: (_ns, tag) => new FakeEl(tag),
     createTextNode: (text) => ({ textContent: text }),
-    addEventListener() {}, exitFullscreen: () => Promise.resolve(),
+    addEventListener: (...a) => docEvents.addEventListener(...a), dispatchEvent: (e) => docEvents.dispatchEvent(e),
+    exitFullscreen: () => Promise.resolve(),
   });
   // a camera that always says yes, and a recorder that hands over one chunk when stopped. Like a browser's, the
   // recorder won't start on a stream whose tracks have all ended.
@@ -232,6 +239,7 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
 
   env.$ = byId;
   env.nav = (view) => nav.find((b) => b.dataset.view === view);
+  env.pavlos = pavlos[0];
   env.storage = storage;
   env.paths = () => env.calls.map((c) => c.path);
   // picks a video file the way the file input does. Like Chromium, picking the file the input already holds fires
@@ -243,6 +251,7 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     input.files = [new File([new Uint8Array(bytes)], name, { type: "video/webm" })];
     return input.dispatch("change");
   };
+  runInThisContext(readFileSync(new URL("../pavlos.js", import.meta.url), "utf8"), { filename: "pavlos.js" });
   await import("../app.js?instance=" + ++instance);
   return env;
 }

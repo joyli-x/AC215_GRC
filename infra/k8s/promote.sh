@@ -6,6 +6,8 @@ cd "$(dirname "$0")/../.."
 NAMESPACE="${NAMESPACE:-grc}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-/tmp/grc-model-${RELEASE_ID}}"
 mkdir -p "$EVIDENCE_DIR"
+# The smoke test's state holds its test identity's cookie: kept out of the uploaded evidence.
+SMOKE_STATE="$(mktemp -d)/smoke-state.json"
 PREVIOUS=$(kubectl -n "$NAMESPACE" get deploy visual -o 'go-template={{index .metadata.annotations "deployment.kubernetes.io/revision"}}')
 rollback() {
   local code=$?
@@ -20,7 +22,7 @@ trap rollback ERR
 PATCH="$(python3 -c 'import json,os; print(json.dumps({"spec":{"template":{"metadata":{"annotations":{"grc/model-release":os.environ["RELEASE_ID"]}},"spec":{"containers":[{"name":"visual","env":[{"name":"GAZE_SERVING_MODE","value":"model"},{"name":"GAZE_MODEL_MANIFEST","value":os.environ["MODEL_MANIFEST"]}]}]}}}}))')"
 kubectl -n "$NAMESPACE" patch deployment visual --type=strategic -p "$PATCH"
 kubectl -n "$NAMESPACE" rollout status deployment/visual --timeout=1200s
-python3 infra/k8s/smoke.py --base-url "$APP_URL" --video "$SMOKE_VIDEO" --state "$EVIDENCE_DIR/smoke-state.json" \
+python3 infra/k8s/smoke.py --base-url "$APP_URL" --video "$SMOKE_VIDEO" --state "$SMOKE_STATE" \
   --expected-model "$RELEASE_ID" > "$EVIDENCE_DIR/smoke.json"
 kubectl -n "$NAMESPACE" logs -l app=visual --tail=100 > "$EVIDENCE_DIR/visual.log"
 trap - ERR

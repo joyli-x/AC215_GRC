@@ -33,10 +33,11 @@ def test_kubernetes_with_every_shared_store_is_ready(monkeypatch):
 
 
 def test_database_outage_and_pod_identity(monkeypatch):
+    """A database blip keeps pods in the Service (answers are analyzed, history says unavailable)."""
     monkeypatch.delenv("RUNTIME_ENV", raising=False)
     monkeypatch.setattr(main, "history_status", lambda: "down")
     client = TestClient(main.app)
-    assert client.get("/ready").status_code == 503
+    assert client.get("/ready").json()["history"] == "down" and client.get("/ready").status_code == 200
     monkeypatch.setattr(main, "history_status", lambda: "postgres")
     monkeypatch.setenv("HOSTNAME", "api-pod-two")
     assert client.get("/ready").json() == {"ready": True, "history": "postgres", "pod": "api-pod-two"}

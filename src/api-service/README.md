@@ -37,6 +37,7 @@ HttpOnly `grc_learner` cookie (below); none takes a user id.
 |---|---|
 | `GET /` | JSON `{service, docs, health, page}`: a pointer to `/docs`, `/health` and the frontend. No page is served here any more |
 | `GET /health` | `{"ok": true, "mock": false, "storage": "...", "history": "postgres" \| "sqlite" \| "down", "services": {"audio": "ok", "visual": "ok", "rag": "ok"}}`. The downstream probes are cached for 120 s when all are ok (15 s otherwise, so a recovered service shows up quickly) and skipped while this instance is analyzing (a probe would start a second 4 GiB audio/visual instance; with several api-service instances, another instance can still probe); a cold service that doesn't answer within 40 s shows `"starting"`, an unreachable one `"down"` |
+| `GET /live`, `GET /ready` | Kubernetes probes (infra/k8s). `/live`: `{"ok": true}`. `/ready`: `{"ready": true, "history": "postgres" \| "sqlite" \| "down", "pod": "<hostname>"}`; with `RUNTIME_ENV=kubernetes` it answers 503 unless `DATABASE_URL` is Postgres, `SESSIONS_BUCKET` and `LEARNERS_BUCKET` are set and the hash salt isn't the default. A database that is down is reported, not a 503: answers are still analyzed (history `history_unavailable`) |
 | `GET /me` | `{"id": "<first 8 characters of this browser's pseudonym>"}`, shown in Settings |
 | `GET /sample` | a saved real result (`static/sample.json`), for demos without uploading |
 | `POST /questions` | JSON `{job_description, resume_text, num_questions}` → RAG question selection |

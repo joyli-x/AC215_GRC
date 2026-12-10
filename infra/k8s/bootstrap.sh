@@ -61,6 +61,14 @@ for pair in api-service:api-service audio:audio-service visual:visual interview-
 done
 gcloud compute addresses describe grc-frontend --global --project "$PROJECT" >/dev/null 2>&1 || \
   gcloud compute addresses create grc-frontend --global --project "$PROJECT"
+# The page PUTs answers over 30 MB straight to the sessions bucket: its CORS must allow the GKE app's origin too.
+if [ -n "${APP_DOMAIN:-}" ]; then
+  PROJECT="$PROJECT" REGION="$REGION" SESSIONS_BUCKET="$SESSIONS_BUCKET" EXTRA_ORIGINS="https://$APP_DOMAIN" \
+    bash infra/set_upload_cors.sh
+else
+  echo "!! APP_DOMAIN not set: run again with it (or EXTRA_ORIGINS=https://<APP_DOMAIN> bash infra/set_upload_cors.sh)," \
+       "or answers over 30 MB can't be uploaded from the GKE app" >&2
+fi
 # Secret values travel through stdin to kubectl, never shell arguments or logs.
 export PROJECT NAMESPACE
 python3 infra/k8s/secrets.py

@@ -57,6 +57,7 @@ def test_smoke_rechecks_expected_model_instead_of_reusing_old_state(tmp_path, mo
         return {"session_id": f"s{len(uploads)}", "visual": {"gaze_model": {"version": "old-model"}}}
 
     monkeypatch.setattr(smoke, "upload", upload)
+    monkeypatch.setattr(smoke, "identify", lambda _base: "t" * 43)
 
     def request(_base, path, *_args, **_kwargs):
         return {"followups": []} if path.endswith("/followups") else {}
@@ -65,3 +66,70 @@ def test_smoke_rechecks_expected_model_instead_of_reusing_old_state(tmp_path, mo
     with pytest.raises(RuntimeError, match="expected model"):
         smoke.run("https://example.org", state, tmp_path / "clip.webm", "new-model")
     assert len(uploads) == 2
+
+
+class Reply:
+    def __init__(self, body, cookies=()):
+        self.body, self.cookies = body, list(cookies)
+        self.headers = self
+
+    def get_all(self, name):
+        return self.cookies if name == "Set-Cookie" else None
+
+    def read(self, *_args):
+        return json.dumps(self.body).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+def test_smoke_uses_its_own_identity_cookie_and_keeps_it_private(tmp_path, monkeypatch):
+    """The API keeps history only for a browser with the grc_learner cookie, which only GET /me with
+    X-GRC-Page: 1 hands out. Every later call sends it; no X-Client-ID, no client_id field."""
+    smoke = module("smoke")
+    token = "k" * 43
+    sent = []
+
+    def urlopen(req, timeout):
+        headers = {k.lower(): v for k, v in req.header_items()}
+        sent.append((req.get_method(), req.full_url, headers, req.data or b""))
+        path = req.full_url.split("/api", 1)[1]
+        if path == "/me":
+            assert headers.get("x-grc-page") == "1" and "cookie" not in headers
+            return Reply({"user": "x"}, [f"grc_learner={token}; HttpOnly; Path=/; SameSite=strict; Secure"])
+        assert headers.get("cookie") == f"grc_learner={token}"
+        if path == "/analyze":
+            n = sum(1 for s in sent if s[1].endswith("/analyze"))
+            return Reply({"session_id": f"s{n}", "grading": {"status": "done"}, "history": {"saved": True}})
+        if path.endswith("/followups"):
+            return Reply({"followups": []})
+        if path == "/sessions/s2":
+            return Reply({"attempts": [{"session_id": "s1"}, {"session_id": "s2"}]})
+        if path == "/progress":
+            return Reply({"session_count": 2})
+        if path == "/ready":
+            return Reply({"pod": "api-1"})
+        return Reply({})
+
+    monkeypatch.setattr(smoke.urllib.request, "urlopen", urlopen)
+    video = tmp_path / "clip.webm"
+    video.write_bytes(b"speech")
+    state = tmp_path / "state.json"
+    assert smoke.run("https://example.org", state, video)["passed"]
+    assert all("x-client-id" not in headers and b"client_id" not in body for _m, _u, headers, body in sent)
+    assert json.loads(state.read_text()) == {"learner": token, "first": "s1", "retry": "s2"}
+    assert state.stat().st_mode & 0o077 == 0
+    # a later run (scaling) reuses that identity without a new /me or a new upload
+    sent.clear()
+    assert smoke.run("https://example.org", state)["passed"]
+    assert not any(u.endswith("/me") or u.endswith("/analyze") for _m, u, _h, _b in sent)
+
+
+def test_smoke_fails_when_the_api_sets_no_identity_cookie(monkeypatch):
+    smoke = module("smoke")
+    monkeypatch.setattr(smoke.urllib.request, "urlopen", lambda req, timeout: Reply({}))
+    with pytest.raises(RuntimeError, match="no identity cookie"):
+        smoke.identify("https://example.org")

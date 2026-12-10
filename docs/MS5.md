@@ -69,8 +69,13 @@ project/billing access, existing Artifact Registry repository and the two projec
 ```bash
 export PROJECT=ac215-peter REGION=us-central1 REPOSITORY=grc CLUSTER=grc-ms5
 export GITHUB_REPOSITORY=joyli-x/AC215_GRC
+export APP_DOMAIN=<the GKE app's DNS name>   # its https origin is added to the sessions bucket's upload CORS
 bash infra/k8s/bootstrap.sh
 ```
+
+The page uploads answers over 30 MB straight to the sessions bucket, so the bucket's CORS must allow the GKE
+app's origin as well as the Cloud Run frontend's. Bootstrap adds `https://$APP_DOMAIN` through
+`infra/set_upload_cors.sh`, which keeps origins already allowed, so a later Cloud Run deploy doesn't drop it.
 
 Bootstrap provisions GKE, runtime identities and the GitHub Workload Identity pool. Its GitHub trust
 condition is restricted to this repository and `refs/heads/main`. It creates random Postgres credentials

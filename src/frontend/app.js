@@ -1197,12 +1197,14 @@ function resetAnswer() {
   clearTake();
   showError("");
 }
-// The last take's player and "Record again" go, and the camera's place shows again: the answer is no longer that take.
+// The last take's player, "Record again" and "Live estimate" go, and the camera's place shows again: the answer is no
+// longer that take. A "live hints couldn't run" notice for the camera still on stays.
 function clearTake() {
   if (playbackUrl) { URL.revokeObjectURL(playbackUrl); playbackUrl = null; }
   $("playback").removeAttribute("src"); $("playback").hidden = true;
   $("preview").hidden = false; $("rec-redo").hidden = true;
   if (!stream) $("cam-empty").hidden = false;
+  if (!drawLiveOff()) $("gaze-summary").hidden = true;
 }
 
 function showError(msg, canRetry = false) {
@@ -1818,6 +1820,12 @@ $("cal-open").addEventListener("click", () => {
   if (isRecording()) return;
   cancelPrep();
   reopenCalibration();
+});
+// "Ask Pavlos" (pavlos.js) asks first: its modal dialog ends think time the same way, and waits while recording,
+// which would go on behind it with Stop out of reach.
+document.addEventListener("pavlos:open", (e) => {
+  if (isRecording()) { e.preventDefault(); $("go-hint").textContent = "Stop your recording first, then ask Pavlos."; return; }
+  cancelPrep();
 });
 $("st-recal").addEventListener("click", reopenCalibration);
 // During the task it does nothing: the popup would cover the task's targets (only the overlay's Cancel stops it).

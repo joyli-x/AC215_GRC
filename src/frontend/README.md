@@ -17,7 +17,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
 | `lighting.js` | live lighting: a port of `src/visual/scripts/video_quality.py` (`frame_metrics`), same thresholds, plus the smoothing for the chip, pure |
 | `live-gaze.js` | runs MediaPipe Face Landmarker on the camera preview and feeds `gaze.js` and `lighting.js`; the only file that touches the camera frames |
 | `logo.svg` | the logo |
-| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, a file input that, like Chromium, fires no `change` for the file it already holds, an optional fake camera and recorder whose tracks a test can end, an optional fake face model for the live hints (`tests/fake-mediapipe.js`), and a way to run the page's timers early) |
+| `tests/*.test.js` | unit tests for the pure modules (Node's built-in test runner); `app.test.js` drives `app.js` itself in a fake browser (`tests/fake-dom.js`: index.html's ids, a fake `fetch`/`XMLHttpRequest` with a one-cookie jar set only by `GET /me` with `X-GRC-Page: 1`, a file input that, like Chromium, fires no `change` for the file it already holds, an optional fake camera and recorder whose tracks a test can end, an optional fake face model for the live hints (`tests/fake-mediapipe.js`), `pavlos.js` run first with its "Ask Pavlos" buttons, and a way to run the page's timers early) |
 | `tests/fixtures/` | frames with values computed by the Python code, and the scripts that make them (`make_gaze_fixture.py`, `make_lighting_fixture.py`), so the JavaScript ports are checked against Python |
 
 ## Screens and the API calls behind them
@@ -157,9 +157,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   already analyzed." is shown as is, without "Try the upload again" (`uploadAlreadyAnalyzed`). The main menu waits
   while recording or analyzing, until the result or the error is on screen (a click before that would drop the
   exercise or drill the answer belongs to). Analyze waits during think time (disabled until it is cancelled or the
-  recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
-  recording runs is refused, and one chosen after a recording replaces the take: the Record tab drops its player and
-  "Record again", so it never shows a take Analyze won't send. A file the page refuses (its type, such as an iPhone
+  recording is done) and while recording; Calibrate and Ask Pavlos cancel think time; a video chosen on the Upload tab while a
+  recording runs is refused, and one chosen after a recording replaces the take: the Record tab drops its player,
+  "Live estimate" and "Record again", so it never shows a take Analyze won't send. A file the page refuses (its type, such as an iPhone
   .m4v the picker offers, over 500 MB, empty, or not a video dropped on the drop zone) only shows why: the answer
   before it (a take with its player, or another video) stays, and Analyze with it. The file input is cleared once its file is read, so
   choosing the same video again (after a take replaced it, or after it was refused) still counts. If the camera stops on its own (unplugged, or its permission taken back: its tracks
@@ -263,7 +263,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   "Next question") drops the retry and the take made for it, as its Back does, so that take never becomes another
   question's answer on the Record page. A take waiting on the Record page is set aside when an exercise starts (a retry,
   a drill, a round follow-up), which always starts with no take and never sends it, and comes back to the Record page
-  when the exercise ends (its Back, the menu, or its own result) with its player and "Live estimate", its `attempt_id`
+  when the exercise ends (its Back, the menu, or its own result) with its player and "Live estimate" (none for a chosen video), its `attempt_id`
   and its error with "Try the upload again", so Home's Continue shows it again (`keepRecordTake`, `restoreRecordTake`). Recording or
   choosing another on the Record page replaces it as usual. Settings and Progress keep the retry:
   their Back returns to the Follow-up page with its take, question and goal, also when one of them was already behind
@@ -326,7 +326,7 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   couldn't be deleted now, and the page says how many and to press the button again, never "nothing to delete",
   `forgetText`), `POST /consent/withdraw` (the button sends `{}` for this browser's cookie, then `{withdraw_code}`
   once per code in `grc_withdraw_codes`, and reports the total; a refusal such as a 429 is shown with the server's
-  message), or a pasted `{withdraw_code}`, and the browser id from `GET /me`.
+  message), or a pasted `{withdraw_code}`, and the browser id from `GET /me`, with a note on losing the cookie (see Identity).
 
 Look: one colour per skill (content, speech, eye contact) used in Results, Drills and Progress; dark mode follows
 the system and the toggle in the top bar overrides it (localStorage `grc_theme`).
@@ -344,7 +344,9 @@ then on the way Progress was reached (an open Follow-up page with its take, Sett
 chosen there), never round between the two.
 
 Identity: api-service's HttpOnly cookie `grc_learner` is the only browser identity (history, practice memory,
-rounds, consent and withdrawal). Same-origin requests send it on their own; the page sends no `X-Client-ID` or
+rounds, consent and withdrawal). Without it (a private window closed, cookies cleared, a year without a visit) the
+browser loses access to its history and practice memory: they stay on the server, and only a browser holding the
+cookie can delete them, so Settings says to delete them there first. Same-origin requests send it on their own; the page sends no `X-Client-ID` or
 `client_id`, and removes the old localStorage `grc_client_id` on load. Every API call (fetch and XHR to `/api`, never
 the PUT to storage) sends `X-GRC-Page: 1`: api-service gives a new cookie only to a `GET /me` with it, which a link or
 form from another site can't send. On start the page calls `GET /me` first, and
@@ -374,7 +376,10 @@ a service reported `starting` (waking from zero) shows as "starting", not "down"
 price. Choose a topic to prepare a `mailto:` draft to Pavlos Protopapas at the address on his
 [Harvard faculty profile](https://seas.harvard.edu/person/pavlos-protopapas). The user sends it from
 their email app; no answer data is attached automatically and there is no booking or payment flow.
-The independent classic script `pavlos.js` lets this dialog work in a direct `file://` preview too.
+The independent classic script `pavlos.js` lets this dialog work in a direct `file://` preview too. Before it
+opens, it sends a cancelable `pavlos:open` event to `document`: `app.js` ends think time (as Calibrate does) and,
+while recording, cancels the event (no dialog) and says "Stop your recording first, then ask Pavlos.", since the
+modal would hide Stop.
 The interview app itself uses ES modules and `/api`, so run it over HTTP as described below.
 
 ## Run it

@@ -2,19 +2,33 @@
 # Let the page PUT big answers straight to the sessions bucket (Cloud Run caps request bodies at 32 MiB):
 # CORS allows PUT from every URL the frontend service answers on. Run by gcp_setup.sh and, because those
 # URLs exist only once the frontend is deployed, by deploy_frontend.sh after each deploy.
-#   bash infra/set_upload_cors.sh            # origins from the deployed frontend service
-#   FRONTEND_ORIGINS="https://a https://b" bash infra/set_upload_cors.sh
+#   bash infra/set_upload_cors.sh            # the deployed frontend service's URLs, added to those already allowed
+#   EXTRA_ORIGINS="https://app.example.org" bash infra/set_upload_cors.sh   # also another frontend (GKE, infra/k8s)
+#   FRONTEND_ORIGINS="https://a https://b" bash infra/set_upload_cors.sh    # exactly these, replacing the rest
+# Without FRONTEND_ORIGINS, origins already allowed stay: a Cloud Run deploy never drops the GKE app's origin.
 set -euo pipefail
 
 PROJECT="${PROJECT:-ac215-peter}"
 REGION="${REGION:-us-central1}"
 SESSIONS_BUCKET="${SESSIONS_BUCKET:-ac215-grc-sessions}"
 
+# Reading needs only viewer access; changing needs storage admin, which CD's deploy account doesn't have. The URLs
+# rarely change, so a deploy normally finds them already allowed and changes nothing.
+current=$(gcloud storage buckets describe "gs://$SESSIONS_BUCKET" --project "$PROJECT" --format 'json(cors_config)' 2>/dev/null || echo '{}')
 if [ -z "${FRONTEND_ORIGINS:-}" ]; then
   # Cloud Run gives a service two URLs (project-number and hash forms); the annotation lists both.
   urls=$(gcloud run services describe frontend --region "$REGION" --project "$PROJECT" \
     --format 'value(metadata.annotations."run.googleapis.com/urls")' 2>/dev/null || true)
-  FRONTEND_ORIGINS=$(python3 -c 'import json,sys; print(" ".join(json.loads(sys.argv[1] or "[]")))' "$urls")
+  FRONTEND_ORIGINS=$(python3 - "$urls" "$current" "${EXTRA_ORIGINS:-}" <<'PY'
+import json, sys
+run = json.loads(sys.argv[1] or "[]")
+if not run and not sys.argv[3].split():
+    sys.exit(0)                        # nothing deployed and nothing asked for: leave the bucket alone
+have = (json.loads(sys.argv[2] or "{}") or {}).get("cors_config") or []
+kept = [o for r in have if "PUT" in r.get("method", []) for o in r.get("origin", [])]
+print(" ".join(sorted(set(run + kept + sys.argv[3].split()))))
+PY
+)
 fi
 if [ -z "$FRONTEND_ORIGINS" ]; then
   echo "!! frontend isn't deployed yet: CORS unchanged. Run this again after infra/deploy_frontend.sh." >&2
@@ -28,9 +42,6 @@ import json, sys
 json.dump([{"origin": sorted(set(sys.argv[2:])), "method": ["PUT"], "responseHeader": ["Content-Type", "x-goog-content-length-range"],
             "maxAgeSeconds": 3600}], open(sys.argv[1], "w"))
 PY
-# Reading needs only viewer access; changing needs storage admin, which CD's deploy account doesn't have. The URLs
-# rarely change, so a deploy normally finds them already allowed and changes nothing.
-current=$(gcloud storage buckets describe "gs://$SESSIONS_BUCKET" --project "$PROJECT" --format 'json(cors_config)' 2>/dev/null || echo '{}')
 if python3 - "$CORS_FILE" "$current" <<'PY'
 import json, sys
 wanted = json.load(open(sys.argv[1]))
