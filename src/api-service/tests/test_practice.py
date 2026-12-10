@@ -617,3 +617,26 @@ def test_a_resent_graded_answer_writes_nothing(setup, monkeypatch):
         assert again.status_code == 200 and again.json()["evaluation"] == first.json()["evaluation"]
     assert read()["revision"] == revision
     assert answer(client, pid, "q1", attempt_id="a1", text="Something else.").status_code == 409
+
+
+def test_gcs_write_that_committed_is_found_under_a_newer_write(tmp_path, monkeypatch):
+    """Audit: ours committed, its reply was lost, and another write landed before the check read: the stored
+    document was no longer byte-for-byte ours, so the change was applied twice (create_round answered 409)."""
+    from google.api_core.exceptions import PreconditionFailed
+    bucket = FakeBucket()
+    storage = LearnerStore(tmp_path, bucket)
+    token = "d" * 43
+    storage.mutate(token, lambda doc: doc.update(counter=0), create=True)
+    real, uploads = FakeBlob.upload_from_string, []
+
+    def upload(self, text, content_type, if_generation_match):
+        uploads.append(1)
+        real(self, text, content_type, if_generation_match)
+        if len(uploads) == 1:
+            storage.mutate(token, lambda doc: doc.update(other=True))     # lands before our check read
+            raise PreconditionFailed("committed by the first try")
+    monkeypatch.setattr(FakeBlob, "upload_from_string", upload)
+    document = storage.mutate(token, lambda doc: doc.update(counter=doc["counter"] + 1))
+    assert document["counter"] == 1 and document["other"] is True
+    assert storage.read(token)["counter"] == 1
+    assert len(storage.read(token)["recent_writes"]) <= 16

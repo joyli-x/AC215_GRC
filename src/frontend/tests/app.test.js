@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadApp, deferred, settle } from "./fake-dom.js";
 import { SESSION_ID_NEEDS_COOKIES_TEXT, SESSION_ID_RESERVED_TEXT, MULTIPART_MAX_BYTES, UPLOAD_LOST_AGAIN_TEXT,
-  FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT, ROUND_MEMORY_DELETED_TEXT, liveHintsOffText } from "../logic.js";
+  FOLLOWUP_BANK_CHANGED_TEXT, IDENTITY_RETRY_TEXT, ANALYSIS_MAY_FINISH_TEXT, ROUND_MEMORY_DELETED_TEXT, NEEDS_COOKIES_TEXT, liveHintsOffText } from "../logic.js";
 
 const NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so this can't be kept. Turn cookies on for this site." } };
 const UPLOAD_NO_COOKIE = { status: 403, body: { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." } };
@@ -3028,5 +3028,165 @@ test("a round answer from the Record page refused because the round is gone keep
     assert.doesNotMatch(env.$("round-gone").textContent, /discarded/);     // index.html's notice: the recording is kept
     assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /id="round-gone"[^>]*>[^<]*your recording is kept\./);
     assert.match(env.$("file-hint").textContent, /^round-take\.webm/);
+  } finally { env.cleanup(); }
+});
+
+/* ---------- round-22 audit: big videos with cookies off, Analyze while a Delete is out, Back after Open, a refused file ---------- */
+test("cookies off: a video over 30 MB asks POST /uploads first: a 404 (local compose) sends it as multipart; a direct upload (403, or a ticket) needs cookies", async () => {
+  for (const reply of [{ status: 404, body: { detail: "Not Found" } }, UPLOAD_NO_COOKIE, TICKET]) {
+    const env = await loadApp({ cookieEnabled: false, route: (req) => {
+      if (req.path === "/uploads") return reply;
+      if (req.path === "/analyze") return { status: 200, body: { ...RESULT, history: { saved: false, reason: "no_cookie" } } };
+    } });
+    try {
+      await settle();
+      await analyzeVideo(env, BIG);
+      const sent = env.calls.filter((c) => c.method !== "GET").map((c) => c.path);
+      if (reply.status === 404) {
+        assert.deepEqual(sent, ["/uploads", "/analyze"]);
+        assert.ok(env.calls.find((c) => c.path === "/analyze").body.has("video"));
+        assert.equal(onScreen(env), "results");
+      } else {
+        assert.deepEqual(sent, ["/uploads"], String(reply.status));          // no PUT, no /analyze
+        assert.equal(onScreen(env), "record");
+        assert.equal(env.$("err-text").textContent, NEEDS_COOKIES_TEXT);
+        assert.equal(env.$("err-actions").hidden, true);
+        assert.equal(env.$("go").disabled, false);                          // the video is still the answer
+      }
+    } finally { env.cleanup(); }
+  }
+});
+
+test("'Delete practice memory' still out: Analyze on the round's follow-up page waits and sends nothing; the Delete's answer then goes Home, keeping Home's own question", async () => {
+  const del = deferred();
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1_FOLLOWUP;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return del.promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    env.$("own-q").value = "My own question";
+    await env.$("own-q-go").click();                                    // Home's own pick
+    await env.nav("practice").click();
+    await answerFollowup(env);
+    await env.chooseFile("followup-take.webm"); await settle();
+    await env.nav("settings").click(); await settle();
+    const deleting = env.$("mem-delete").click(); await settle();        // the DELETE is still out...
+    assert.equal(await pressBack(env), "retry");                         // ...back on the follow-up page, with its take
+    await env.$("go").click(); await settle(20);
+    assert.equal(onScreen(env), "retry");
+    assert.match(env.$("go-hint").textContent, /being deleted/);
+    assert.ok(!env.paths().includes("/analyze"));
+    del.resolve({ status: 204 });
+    await deleting; await settle();
+    assert.equal(onScreen(env), "practice");
+    assert.match(env.$("round-gone").textContent, /practice memory was deleted/);
+    await env.$("q-continue-go").click();
+    assert.equal(env.$("q-chosen-text").textContent, "My own question");
+    assert.doesNotMatch(env.$("file-hint").textContent, /followup-take/);
+    assert.doesNotMatch(env.$("go-hint").textContent, /being deleted/);
+  } finally { env.cleanup(); }
+});
+
+test("'Delete practice memory' still out: an answer to a question of your own is analyzed, and the Delete answering meanwhile leaves it alone", async () => {
+  const del = deferred(), analysis = deferred();
+  const env = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1_FOLLOWUP;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return del.promise;
+    if (req.path === "/analyze") return analysis.promise;
+  } });
+  try {
+    await settle();
+    env.$("own-q").value = "My own question";
+    await env.$("own-q-go").click();
+    await env.chooseFile("own-take.webm"); await settle();
+    await env.nav("settings").click(); await settle();
+    const deleting = env.$("mem-delete").click(); await settle();
+    assert.equal(await pressBack(env), "record");
+    await env.$("go").click(); await settle();
+    assert.equal(onScreen(env), "processing");
+    del.resolve({ status: 204 });
+    await deleting; await settle();
+    analysis.resolve({ status: 200, body: { ...RESULT, question: { question_id: "", question_text: "My own question" } } });
+    await settle(20);
+    assert.equal(onScreen(env), "results");
+    assert.equal(env.$("re-q").textContent, "My own question");
+    assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "own-take.webm");
+  } finally { env.cleanup(); }
+});
+
+const openPast = (env) => env.$("hist-rows").children[0].children.at(-1).children[0].click();
+
+test("Back after Progress → Open never loops between Results and Progress: it goes on to the page before, an open Follow-up page with its take", async () => {
+  let env = await loadApp({ route: pastRoute });
+  try {
+    await settle();
+    await analyzeVideo(env);                                            // Record, then Results
+    await env.$("re-retry").click();                                    // the Follow-up page, with a take
+    await env.chooseFile("retry-take.webm"); await settle();
+    await env.nav("progress").click(); await settle();
+    await openPast(env); await settle();
+    assert.equal(onScreen(env), "results");
+    assert.deepEqual([await pressBack(env), await pressBack(env)], ["progress", "retry"]);
+    assert.match(env.$("file-hint").textContent, /^retry-take\.webm/);
+  } finally { env.cleanup(); }
+  // without a Follow-up page: Results → See progress (or Settings, then Progress) → Open, then Back retraces to Home
+  for (const via of [["re-progress"], ["settings", "progress"]]) {
+    env = await loadApp({ route: pastRoute });
+    try {
+      await settle();
+      await analyzeVideo(env);
+      for (const v of via) await (v === "re-progress" ? env.$(v) : env.nav(v)).click();
+      await settle();
+      await openPast(env); await settle();
+      const backs = [];
+      while (onScreen(env) !== "practice" && backs.length < 6) backs.push(await pressBack(env));
+      assert.deepEqual(backs, ["progress", ...via.slice(0, -1), "record", "practice"], via.join(" → "));
+    } finally { env.cleanup(); }
+  }
+  // a past answer opened again from the menu after Progress left the trail: Back goes to Progress, then Home
+  env = await loadApp({ route: pastRoute });
+  try {
+    await settle();
+    await env.nav("progress").click(); await settle();
+    await openPast(env); await settle();
+    await env.nav("practice").click(); await env.nav("results").click();
+    assert.deepEqual([await pressBack(env), await pressBack(env)], ["progress", "practice"]);
+  } finally { env.cleanup(); }
+});
+
+// Picks (or drops on the drop zone) a file known only by its name and size, as the page sees it.
+const offerFile = (env, name, size, how) => {
+  const f = { name, size, type: "" };
+  if (how === "drop") return env.$("drop").dispatch("drop", { dataTransfer: { files: [f] } });
+  env.$("file").files = [f];
+  return env.$("file").dispatch("change");
+};
+
+test("a video the page refuses (its type, over 500 MB, empty, not a video) only says why: the take before it stays the answer, with its player", async () => {
+  const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    await env.$("rec-stop").click(); await settle();
+    const hint = env.$("file-hint").textContent, src = env.$("playback").src;
+    assert.match(hint, /^Recorded answer/);
+    await env.$("tab-upload").click();
+    for (const [name, size, how, why] of [["clip.m4v", 2048, "pick", /\(\.m4v\) isn't supported/], ["big.mp4", 501 * 1024 * 1024, "pick", /larger than 500 MB/],
+      ["empty.mov", 0, "pick", /empty/], ["notes.txt", 100, "drop", /\(\.txt\) isn't supported/]]) {
+      await offerFile(env, name, size, how); await settle();
+      assert.match(env.$("err-text").textContent, why, name);
+      assert.equal(env.$("file-hint").textContent, hint, name);
+      assert.equal(env.$("go").disabled, false, name);
+      assert.equal(env.$("playback").hidden, false, name);
+      assert.equal(env.$("playback").src, src, name);
+    }
+    await env.$("tab-record").click();
+    assert.equal(env.$("rec-redo").hidden, false);
+    await env.$("go").click(); await settle(20);
+    assert.match(env.calls.find((c) => c.path === "/analyze").body.get("video").name, /^answer-.*\.webm$/);
+    assert.equal(onScreen(env), "results");
   } finally { env.cleanup(); }
 });

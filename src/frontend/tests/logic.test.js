@@ -617,11 +617,22 @@ test("upload errors: the server's reason whenever it answered, 'check your conne
   }
 });
 
-test("cookies off: no direct upload; a small file goes to /analyze itself, a big one needs cookies", () => {
-  assert.equal(uploadRoute(MULTIPART_MAX_BYTES + 1, true), "ticket");
+test("cookies off: a small file goes to /analyze itself; a big one asks POST /uploads, and needs cookies only where it offers a direct upload", () => {
+  const big = MULTIPART_MAX_BYTES + 1, ticket = { upload_id: "u1", url: "https://storage.example/x", method: "PUT" };
+  const noCookie = { detail: "Cookies are off in this browser, so a direct upload can't be kept. Turn cookies on for this site and try again." };
+  assert.equal(uploadRoute(big, true), "ticket");
   assert.equal(uploadRoute(5, undefined), "ticket");                                          // unknown: as usual
   assert.equal(uploadRoute(MULTIPART_MAX_BYTES, false), "multipart");
-  assert.equal(uploadRoute(MULTIPART_MAX_BYTES + 1, false), "needs_cookies");
+  assert.equal(uploadRoute(big, false), "ticket");
+  assert.equal(uploadStep("ticket", 404, big, { detail: "Not Found" }, false), "multipart");   // no direct upload here (local compose)
+  assert.equal(uploadStep("ticket", 403, big, noCookie, false), "needs_cookies");             // offered: the next /analyze couldn't find it
+  assert.equal(uploadStep("ticket", 200, big, ticket, false), "needs_cookies");
+  assert.equal(uploadStep("ticket", 200, big, {}, false), "needs_cookies");
+  assert.equal(uploadStep("ticket", 429, big, { detail: "busy" }, false), "retry");           // any other answer as with cookies on
+  assert.equal(uploadStep("ticket", 413, big, { detail: "too large" }, false), "fail");
+  assert.equal(uploadStep("ticket", 0, big, null, false), "retry");
+  assert.equal(uploadStep("ticket", 200, big, ticket, true), "direct");                       // cookies on (or unknown): as before
+  assert.equal(uploadStep("ticket", 403, big, noCookie), "retry");
   assert.match(NEEDS_COOKIES_TEXT, /over 30 MB need cookies/);
 });
 

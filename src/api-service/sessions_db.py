@@ -119,6 +119,30 @@ def engine():
         return _engine
 
 
+WARM_S = 30.0                  # how long startup waits for the first connection
+
+
+def warm(deadline_s: float = WARM_S, pause_s: float = 1.0) -> bool:
+    """Connect before the first request is taken (startup). A new Cloud Run instance's Cloud SQL socket can take
+    seconds to appear: the first connection then fails, every caller fails fast for RETRY_AFTER_S, and the
+    request that started the instance would save no history. False if the database still can't be reached."""
+    global _failed_at
+    end = time.monotonic() + deadline_s
+    while True:
+        try:
+            engine()
+            return True
+        except Exception as exc:
+            if time.monotonic() >= end:
+                print(json.dumps({"severity": "WARNING", "service": "api-service", "stage": "history_warm",
+                                  "error": f"{type(exc).__name__}: {str(exc).splitlines()[0][:200] if str(exc) else ''}"}),
+                      flush=True)
+                return False
+        with _lock:
+            _failed_at = None             # starting up: try again now, not after RETRY_AFTER_S
+        time.sleep(pause_s)
+
+
 def reset():
     """Forget the engine (tests point DATABASE_URL somewhere new)."""
     global _engine

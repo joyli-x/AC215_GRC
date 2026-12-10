@@ -1687,3 +1687,53 @@ def test_a_local_create_only_file_is_never_seen_half_written(tmp_path, monkeypat
     assert main.store_files("cal-h1") == ["calibrating.json"]                  # and no staging file left
     assert main.store_create_json("cal-h1", "calibrating.json", {"nonce": "other"}) is False
     assert main.store_files("cal-h1") == ["calibrating.json"]
+
+
+def test_the_history_database_is_connected_before_the_first_request(monkeypatch):
+    """The request that starts a new instance must not find history down while the database connects."""
+    warmed = []
+    monkeypatch.setattr(main.sessions_db, "warm", lambda: warmed.append(1) or True)
+    with TestClient(main.app) as c:
+        assert warmed == [1]
+        assert c.get("/health").status_code == 200
+
+
+def test_a_withdrawal_after_the_last_consent_check_leaves_no_step_times(gaze, tmp_path, monkeypatch):
+    """The step times are written before consent is read the last time, never after: a withdrawal landing right
+    after that read deletes them (it writes consent first and deletes after)."""
+    consent("cal-w1")
+    folder = tmp_path / "cal-w1"
+
+    async def visual_keeps(service, url, payload):
+        (folder / "calibration_evaluate.parquet").write_bytes(b"features")
+        return VISUAL
+    monkeypatch.setattr(main, "post_json", visual_keeps)
+    real_may_keep, calls = main.may_keep, []
+
+    def may_keep_then_withdraw(sid, user):
+        ok = real_may_keep(sid, user)
+        calls.append(ok)
+        if len(calls) == 2:                                   # the end-of-run check: the withdrawal lands now
+            assert browser().post("/consent/withdraw", json={}).status_code == 200
+        return ok
+    monkeypatch.setattr(main, "may_keep", may_keep_then_withdraw)
+    calibration("cal-w1")
+    assert sorted(p.name for p in folder.iterdir()) == ["consent.json", "owner.json"]
+
+
+def test_a_no_during_the_already_measured_check_gets_no_kept_reply(gaze, tmp_path, monkeypatch):
+    consent("cal-w2")
+    folder = tmp_path / "cal-w2"
+    (folder / "calibration_evaluate.parquet").write_bytes(b"features")     # kept by a run whose reply was lost
+    real_files, said_no = main.store_files, []
+
+    def files_then_no(sid):
+        out = real_files(sid)
+        if sid == "cal-w2" and not said_no:                  # kept_with_steps listed the files; the "no" lands now
+            said_no.append(None)                             # (the "no" lists the files too)
+            said_no[0] = consent("cal-w2", agree=False).status_code
+        return out
+    monkeypatch.setattr(main, "store_files", files_then_no)
+    r = calibration("cal-w2").json()
+    assert said_no == [200] and r["keep_features"] is False and not r.get("already_measured")
+    assert sorted(p.name for p in folder.iterdir()) == ["consent.json", "owner.json"]

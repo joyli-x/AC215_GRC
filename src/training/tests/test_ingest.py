@@ -187,3 +187,22 @@ def test_a_run_that_stops_partway_leaves_no_out_folder(sessions, tmp_path, monke
     monkeypatch.setattr(ing.Store, "read_json", real)
     ing.ingest(str(sessions), v2)                        # a re-run in place still adds to what is there
     assert (v2 / "ingest_report.json").exists() and list((v2 / "frames").glob("app_*"))
+
+
+def test_rerunning_with_a_base_keeps_the_newer_labels(tmp_path):
+    """Audit: --base's older label file was copied over --out's newer one on a re-run, so a user's later session
+    dropped out of the labels while its frames stayed (skipped as already there)."""
+    root = tmp_path / "sessions"
+    session(root, "good1", user="u1")
+    v2 = tmp_path / "v2"
+    ing.ingest(str(root), v2)
+    session(root, "good2", user="u1")
+    v3 = tmp_path / "v3"
+    user = "app_" + ("u1" * 20)[:12]
+    labels = lambda: sorted(c["file"] for c in json.loads((v3 / "labels" / f"{user}_gaze_labels.json").read_text())["clips"])
+    ing.ingest(str(root), v3, base=v2)
+    first = labels()
+    assert first == [f"{user}_good1.webm", f"{user}_good2.webm"]
+    ing.ingest(str(root), v3, base=v2)                                    # the same command again
+    assert labels() == first
+    assert sorted(p.name for p in (v3 / "frames").iterdir()) == [f"{user}_good1", f"{user}_good2"]

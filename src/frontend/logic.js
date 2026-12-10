@@ -625,10 +625,13 @@ export function videoType(name, type) {
 // "fail" = the server refused this file (show why; trying again won't help), "retry" = stop here and show why
 // (uploadErrorText), with "Try the upload again" when that can help: a file too big for /analyze itself, or a busy
 // server (429), whose /analyze would refuse the whole video the same way, only after receiving all of it.
-export function uploadStep(stage, status, size, body) {
+// With cookies off (`cookieEnabled` false), a server that offers a direct upload (a ticket, or the 403 it gives
+// without the cookie) means "needs_cookies": the next /analyze couldn't find the upload (uploadRoute).
+export function uploadStep(stage, status, size, body, cookieEnabled) {
   const ok = status >= 200 && status < 300;
   const fallback = size <= MULTIPART_MAX_BYTES ? "multipart" : "retry";
   if (stage === "put") return ok ? "direct" : fallback;
+  if (cookieEnabled === false && (ok || noIdentity(status, body))) return "needs_cookies";
   if (ok) return body && body.upload_id && body.url ? "direct" : fallback;
   if (status === 404) return "multipart";            // no direct upload here (local compose): as before
   if (status === 413 || status === 422) return "fail"; // too large, or not a video type the server takes
@@ -649,11 +652,11 @@ export function uploadErrorText(stage, status, body) {
 }
 
 // Without cookies every request is a new browser to api-service, so /analyze can't find a direct upload made by
-// the call before it. Then a small enough file goes to /analyze itself and a bigger one can't be sent:
-// "ticket" = POST /uploads first (as usual), "multipart" = skip it, "needs_cookies" = refuse with NEEDS_COOKIES_TEXT.
+// the call before it. Then a small enough file goes to /analyze itself; a bigger one still asks POST /uploads,
+// whose 404 says there is no direct upload here (local compose, where /analyze takes any size), and any sign of
+// one is refused with NEEDS_COOKIES_TEXT (uploadStep): "ticket" = POST /uploads first, "multipart" = skip it.
 export function uploadRoute(size, cookieEnabled) {
-  if (cookieEnabled !== false) return "ticket";
-  return size <= MULTIPART_MAX_BYTES ? "multipart" : "needs_cookies";
+  return cookieEnabled === false && size <= MULTIPART_MAX_BYTES ? "multipart" : "ticket";
 }
 export const NEEDS_COOKIES_TEXT = "Videos over 30 MB need cookies, and cookies are turned off in this browser. " +
   "Turn them on for this site, or send a shorter or compressed video.";

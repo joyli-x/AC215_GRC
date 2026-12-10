@@ -103,7 +103,15 @@ _sleep = asyncio.sleep                     # tests replace it
 HEALTH_TTL_S = 120          # how long an all-"ok" probe is reused
 HEALTH_RETRY_S = 15         # a "down" or "starting" answer is re-checked sooner, so a recovered service shows up fast
 
-app = FastAPI(title="api-service", description=__doc__)
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    # Connect to the history database before taking requests (bounded by sessions_db.WARM_S): a new instance's
+    # first request would otherwise wait DB_WAIT_S, read history as down and save its answer nowhere.
+    await asyncio.get_running_loop().run_in_executor(_db_threads, sessions_db.warm)
+    yield
+
+
+app = FastAPI(title="api-service", description=__doc__, lifespan=lifespan)
 REQUEST_ID = contextvars.ContextVar("request_id", default="")
 
 
@@ -936,7 +944,9 @@ def history_status() -> str:
     try:
         sessions_db.ping()
         return sessions_db.backend_name()
-    except Exception:
+    except Exception as exc:
+        print(json.dumps({"severity": "WARNING", "service": "api-service", "stage": "history_check",
+                          "error": type(exc).__name__}), flush=True)
         return "down"
 
 
@@ -1583,27 +1593,33 @@ async def _calibrate(session_id: str, request: Request, video: UploadFile, gaze_
     # delete the other's clip and kept features.
     measured_already = {"session_id": session_id, "keep_features": True, "completed": bool(task.get("completed")),
                         "status": "complete", "unavailable": [], "already_measured": True}
-    if keep and await asyncio.to_thread(kept_with_steps, session_id, task):
+    if keep and await asyncio.to_thread(kept_with_steps, session_id, user, task):
         return measured_already
     nonce = await asyncio.to_thread(take_calibration_lock, session_id)
     try:
         # Again, holding the lock: a run that ended between the check above and the lock kept them meanwhile.
-        if keep and await asyncio.to_thread(kept_with_steps, session_id, task):
+        if keep and await asyncio.to_thread(kept_with_steps, session_id, user, task):
             return measured_already
         return await _measure(session_id, user, video, task, ext, keep, total)
     finally:
         await asyncio.to_thread(release_calibration_lock, session_id, nonce)
 
 
-def kept_with_steps(session_id: str, task: dict) -> bool:
+def kept_with_steps(session_id: str, user: str, task: dict) -> bool:
     """True if the session's features are kept. Their step times go with them: training skips features without
     gaze_task.json, and a "no" then "yes" while a run measured deleted it (Upload again re-sends the same task)."""
     files = store_files(session_id)
     if "calibration_evaluate.parquet" not in files:
         return False
-    if "gaze_task.json" not in files:
-        store_write(session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
-    return True
+    if "gaze_task.json" in files:
+        return True
+    store_write(session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
+    # Consent again after the write (as in _measure): a "no" or withdrawal that deleted the features meanwhile
+    # must not leave the step times behind or get a "kept" reply.
+    if may_keep(session_id, user) and "calibration_evaluate.parquet" in store_files(session_id):
+        return True
+    drop_calibration_data(session_id)
+    return False
 
 
 CAL_LOCK = "calibrating.json"
@@ -1709,11 +1725,13 @@ async def _measure(session_id: str, user: str, video: UploadFile, task: dict, ex
         await asyncio.to_thread(delete_media, media)
         if not measured:                   # visual measured nothing (down, or a bug): step times alone aren't kept,
             keep = False                   # and the reply doesn't say measurements were
-        if keep:                           # consent withdrawn while visual was measuring: keep nothing
-            keep = await asyncio.to_thread(may_keep, session_id, user)
-        if keep:                           # a "no" then "yes" meanwhile deleted the step times: kept features need them
+        if keep:
+            # A "no" then "yes" meanwhile deleted the step times, and kept features need them. Written before consent
+            # is read again, never after: a withdrawal writes consent first and deletes after, so either the read
+            # below sees it or its delete comes after this write.
             await asyncio.to_thread(store_write, session_id, "gaze_task.json", json.dumps(task, indent=1).encode())
-        else:                              # visual's shadow mode writes gaze aggregates next to the clip
+            keep = await asyncio.to_thread(may_keep, session_id, user)   # withdrawn while visual measured: keep nothing
+        if not keep:                       # visual's shadow mode writes gaze aggregates next to the clip
             await asyncio.to_thread(drop_calibration_data, session_id)
     log_stage(session_id, "calibration_total", total, "ok" if status == "complete" else "error",
               unavailable[0]["detail"] if unavailable else None)

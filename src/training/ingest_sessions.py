@@ -225,14 +225,35 @@ def ingest(sessions_root: str, out: Path, base: Path | None = None) -> dict:
     return summary
 
 
+def merge_base(base: Path, out: Path):
+    """Add --base's inputs to what --out already holds, never over it: on a re-run --out has the newer label files
+    (a user's later sessions), and copied over them those sessions would drop out of training while their
+    frames stayed (skipped as already there)."""
+    if (base / "frames").exists():
+        for clip in (base / "frames").iterdir():
+            if clip.is_dir() and not (out / "frames" / clip.name).exists():
+                shutil.copytree(clip, out / "frames" / clip.name)
+    if not (base / "labels").exists():
+        return
+    for path in (base / "labels").glob("*.json"):
+        target = out / "labels" / path.name
+        if not target.exists():
+            shutil.copy2(path, target)
+            continue
+        doc, older = json.loads(target.read_text()), json.loads(path.read_text())
+        known = {c["file"] for c in doc.get("clips", [])}
+        missing = [c for c in older.get("clips", []) if c["file"] not in known]
+        if missing:
+            doc["clips"] = doc.get("clips", []) + missing
+            target.write_text(json.dumps(doc, indent=1) + "\n")
+
+
 def _build(sessions_root: str, out: Path, base: Path | None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     (out / "labels").mkdir(exist_ok=True)
     (out / "frames").mkdir(exist_ok=True)
     if base:
-        for sub in ("labels", "frames"):
-            if (base / sub).exists():
-                shutil.copytree(base / sub, out / sub, dirs_exist_ok=True)
+        merge_base(base, out)
     store = Store(sessions_root)
     removed = prune_withdrawn(store, out)
     existing = {p.name for p in (out / "frames").iterdir()}

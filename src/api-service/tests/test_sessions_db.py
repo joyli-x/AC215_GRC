@@ -595,3 +595,27 @@ def test_a_storage_error_checking_a_typed_ids_owner_keeps_the_finished_answer(cl
     r = analyze(client, session_id="demo2")
     assert r.status_code == 200 and r.json()["history"] == {"saved": False, "reason": "history_unavailable"}
     assert client.get("/sessions").json()["total"] == 0
+
+
+def test_startup_waits_for_a_database_that_appears_late(monkeypatch):
+    """A new Cloud Run instance's Cloud SQL socket can appear seconds after start: the first connections fail, and
+    a failure made every caller fail fast for RETRY_AFTER_S. Startup retries at once until it connects."""
+    calls = []
+
+    def late(*a, **k):
+        calls.append(1)
+        if len(calls) < 3:
+            sessions_db._failed_at = sessions_db.time.monotonic()
+            raise RuntimeError("socket not there yet")
+        return "engine"
+    monkeypatch.setattr(sessions_db, "engine", late)
+    assert sessions_db.warm(deadline_s=5, pause_s=0) is True and len(calls) == 3
+    assert sessions_db._failed_at is None
+
+
+def test_startup_gives_up_on_a_database_that_never_appears(monkeypatch, capsys):
+    def never(*a, **k):
+        raise RuntimeError("socket not there\nsecond line")
+    monkeypatch.setattr(sessions_db, "engine", never)
+    assert sessions_db.warm(deadline_s=0, pause_s=0) is False
+    assert '"stage": "history_warm"' in capsys.readouterr().out

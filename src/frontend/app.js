@@ -10,7 +10,7 @@ import {
   calibrationStillMeasured, calibrationRetryable,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT, mergeAnswered,
   profileTooLong, healthSummary, uploadStep, videoType, questionKey,
-  uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
+  uploadRoute, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
 } from "./logic.js";
 import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
@@ -137,18 +137,20 @@ async function request(path, opts = {}) {
 }
 
 /* ---------- views ---------- */
-function show(name) {
+// `back`: Results' Back, to a fixed page (resultsFrom) that may no longer be on the trail.
+function show(name, back = false) {
   if (["practice", "record", "drills"].includes(name)) leaveRetry();   // a retry lives on its own page
   if (name === "record" || name === "retry") $(name + "-kit-slot").append($("answer-kit"));
   if (name === "practice") { showContinue(); if (current !== "practice") rereadRound(); }   // back on Home
   // A page already on the trail cuts it back to there (Back retraces the way and never bounces between two pages);
-  // any other puts the page being left on it. An open Follow-up or drill page (retry set) that the cut would drop,
-  // or that is the page being left, goes back on the end: Back on Settings and Progress returns to it with its take,
-  // however the way there went. A Back never puts it back (it would have picked that page), so Back can't loop.
+  // any other puts the page being left on it, except on a Back. An open Follow-up or drill page (retry set) that the
+  // cut would drop, or that is the page being left, goes back on the end: Back on Settings and Progress returns to it
+  // with its take, however the way there went. Their own Back never puts it back (it would have picked that page),
+  // and its own Back ends the retry, so Back can't loop.
   if (name !== current && name !== "processing") {
     const i = trail.indexOf(name);
     const keepRetry = !!retry && name !== "retry" && i >= 0 && (current === "retry" || trail.indexOf("retry") > i);
-    if (i >= 0) trail.length = i; else trail.push(current);
+    if (i >= 0) trail.length = i; else if (!back) trail.push(current);
     if (keepRetry) trail.push("retry");
     current = name;
   }
@@ -637,7 +639,9 @@ function renderMemory(afterDelete = false) {
     (cm ? ", " + cm.attempt_count + " graded round answer" + (cm.attempt_count === 1 ? "" : "s") : "") +
     (weak.length ? ". Recurring weak areas: " + weak.join(", ") + "." : ".");
 }
-// While a DELETE is out no take starts on a round question (beginPrep): the round may be gone when it ends.
+// While a DELETE is out no take or analysis starts on a round question (beginPrep, analyze): the round may be gone
+// when it ends. Delete is on Settings, which the menu doesn't open during an analysis, so an analysis running when
+// it answers is never a round answer's, and dropRoundSelection leaves its retry and question alone.
 // memDeletesSent counts every Delete sent: a round request that started before one is never sent again (startRound).
 let memDeletes = 0, memDeletesSent = 0;
 const MEM_DELETING_TEXT = "Wait a moment: your practice memory is being deleted, and this practice round with it.";
@@ -1135,12 +1139,12 @@ function setFile(f, source = "upload", seconds = null) {
   $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB and " + MAX_VIDEO_S / 60 + " min";
   goHint();
   if (!f) return;
-  // A chosen video replaces the last take, so the Record tab stops showing it: Analyze sends the video.
+  // A chosen video replaces the last take, so the Record tab stops showing it: Analyze sends the video. A refused
+  // one never gets here (chooseUpload); a take's answer before it went when it started (startRec), so an empty take
+  // leaves none.
   if (source !== "recorded") clearTake();
-  const ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
-  if (!EXT.includes(ext)) return showError("That file type (" + (ext || "none") + ") isn't supported. Use one of " + EXT.join(", ") + ".");
-  if (f.size > MAX_MB * 1024 * 1024) return showError("That file is larger than " + MAX_MB + " MB.");
-  if (!f.size) return showError("That recording is empty. Check your camera and try again.");
+  const problem = fileProblem(f);
+  if (problem) return showError(problem);
   file = f; fileSource = source; fileSeconds = seconds;
   if (seconds === null) {
     readDuration(f).then((s) => {
@@ -1155,6 +1159,14 @@ function setFile(f, source = "upload", seconds = null) {
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
   $("go").disabled = false;
   goHint();
+}
+// Why the page can't send this file, or "" (its type, over MAX_MB, empty).
+function fileProblem(f) {
+  const ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
+  if (!EXT.includes(ext)) return "That file type (" + (ext || "none") + ") isn't supported. Use one of " + EXT.join(", ") + ".";
+  if (f.size > MAX_MB * 1024 * 1024) return "That file is larger than " + MAX_MB + " MB.";
+  if (!f.size) return "That recording is empty. Check your camera and try again.";
+  return "";
 }
 // Analyze's hint when nothing is under way: what it needs first, or what the answer is sent with.
 function goHint() {
@@ -1188,8 +1200,12 @@ function readDuration(f) {
 }
 // Not while a recording runs (the Upload tab leaves it running): when it stops it would replace the chosen video.
 const RECORDING_BUSY_TEXT = "You're still recording: go back to “Record here” and stop it first, then choose a video.";
+// A file the page refuses only says why: the answer before it (a take with its player, another video) stays as it was.
 function chooseUpload(f) {
+  if (!f) return;
   if (isRecording()) return showError(RECORDING_BUSY_TEXT);
+  const problem = fileProblem(f);
+  if (problem) return showError(problem);
   setFile(f);
 }
 $("choose").addEventListener("click", () => { if (isRecording()) showError(RECORDING_BUSY_TEXT); else $("file").click(); });
@@ -1261,8 +1277,9 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
 // storage when api-service offers it (POST /uploads, then a PUT to the URL it signed), and /analyze gets only
 // its upload_id. Without a direct upload (404: local compose) or when it fails, a small enough file goes to
 // /analyze itself (logic.js uploadStep). With cookies off, /analyze can't find a direct upload (each call is a new
-// browser to the server), so a small file skips POST /uploads and a big one is refused (stage "cookies"). With cookies
-// on, a POST /uploads refused for want of the cookie (403) is asked once more after a GET /me (call()). Refused again
+// browser to the server), so a small file skips POST /uploads, and a big one goes as multipart only where there is
+// no direct upload (404), else stops there (stage "cookies"). With cookies on, a POST /uploads refused for want of
+// the cookie (403) is asked once more after a GET /me (call()). Refused again
 // after a GET /me that answered, the cookie isn't being kept: an answer that needs it (a typed Session ID, a round)
 // stops there, as /analyze would refuse it only after the whole upload, and `stuck` tells analysisFailed not to offer
 // "Try again" for this video. An upload /analyze can't find is sent once more as multipart when it fits (else "Try the
@@ -1271,7 +1288,6 @@ function send(me, method, url, data, { headers = {}, onProgress = null, onSent =
 // call() asks after a refused POST /uploads.
 async function runAnalysis(me, f, fields, ui) {
   const route = uploadRoute(f.size, navigator.cookieEnabled);
-  if (route === "needs_cookies") return { status: 0, body: null, stage: "cookies" };
   await untilAborted(meReady, me.ctl.signal);          // as call() does: the XHRs below don't go through it
   if (me.cancelled) return {};
   let step = "multipart", stage = "ticket", uploadId = "", stuck = false;
@@ -1279,7 +1295,8 @@ async function runAnalysis(me, f, fields, ui) {
     const ticket = await call("/uploads", { method: "POST", headers: { "content-type": "application/json" }, signal: me.ctl.signal,
       body: JSON.stringify({ filename: f.name, content_type: videoType(f.name, f.type), size: f.size }) });
     if (me.cancelled) return {};
-    step = uploadStep("ticket", ticket.status, f.size, ticket.body);
+    step = uploadStep("ticket", ticket.status, f.size, ticket.body, navigator.cookieEnabled);
+    if (step === "needs_cookies") return { status: 0, body: null, stage: "cookies" };
     stuck = !!ticket.afterMe && noIdentity(ticket.status, ticket.body);
     const needsCookie = fields.some(([k]) => k === "session_id" || k === "practice_id");
     if (step === "fail" || step === "retry" || (stuck && needsCookie)) return { ...ticket, stage };   // the server's answer, if it gave one
@@ -1327,9 +1344,11 @@ async function analyze() {
     $("go").disabled = false;
     if (!["record", "retry"].includes(current)) return;   // left the page meanwhile: don't start
   }
+  // A round answer waits while "Delete practice memory" is out, as a take does (beginPrep): its round may be gone,
+  // and the Delete's answer would drop the follow-up page under the analysis. The Delete's answer clears the hint.
+  if (memDeletes && question && question.practice_id) { $("go-hint").textContent = MEM_DELETING_TEXT; return; }
   const tooLong = videoTooLong(fileSeconds);
   if (tooLong) return showError(tooLong);
-  if (uploadRoute(file.size, navigator.cookieEnabled) === "needs_cookies") return showError(NEEDS_COOKIES_TEXT);
   // The Advanced Session ID belongs to the Record page's non-round answer only, and is used once (onResult, sidUsed); a
   // round answer leaves it in place (drawSidNote says so). With cookies off, or shaped like a round answer's own ID,
   // it is refused here: the server would refuse it too, but only after the whole upload.
@@ -1729,6 +1748,10 @@ function openResult(r, saved, from = "practice") {
   lastResult = r;
   $("nav-results").disabled = false;
   renderResults(r);
+  // Opened from another page (Progress' Open) it is a new visit to Results: an earlier one leaves the trail, so the
+  // page it was opened from goes on it, and Back goes there and on, never round between the two. An answer's own
+  // result (from Record or the Follow-up page) still cuts the trail back to an earlier Results.
+  if (!["record", "retry"].includes(current) && trail.includes("results")) trail.splice(trail.indexOf("results"), 1);
   show("results");
   loadComparison(r, saved);
   showRoundStatus(r);
@@ -2376,7 +2399,8 @@ async function anotherQuestion() {
 }
 $("re-another").addEventListener("click", anotherQuestion);
 $("re-progress").addEventListener("click", () => show("progress"));
-$("results-back").addEventListener("click", () => show(resultsFrom));
+// a Back: Results never goes on the trail here, so Progress' or Drills' own Back can't come back to it (show)
+$("results-back").addEventListener("click", () => show(resultsFrom, true));
 $("dl").addEventListener("click", () => {
   if (!lastResult) return;
   const plain = { ...lastResult };

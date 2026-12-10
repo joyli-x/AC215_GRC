@@ -12,6 +12,7 @@ import json
 import os
 import re
 import tempfile
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,9 @@ class Conflict(Exception):
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+RECENT_WRITES = 16              # write ids kept in the document (see mutate)
 
 
 def empty_document():
@@ -66,6 +70,7 @@ class LearnerStore:
 
     def mutate(self, credential, change, *, create=False):
         key = self._key(credential)
+        write_id = uuid.uuid4().hex
 
         def changed(current):
             if current is None and not create:
@@ -74,6 +79,10 @@ class LearnerStore:
             change(document)
             document["revision"] += 1
             document["updated_at"] = now()
+            # The ids of the last writes ride along in every later one (taken from `current`: a delete clears the
+            # document). After a lost reply, a newer document that lists ours shows ours was saved.
+            earlier = (current or {}).get("recent_writes") or []
+            document["recent_writes"] = earlier[-(RECENT_WRITES - 1):] + [write_id]
             return document
 
         if self.bucket is not None:
@@ -100,9 +109,14 @@ class LearnerStore:
                     # A retried upload whose first try committed (only the response was lost) fails
                     # its own precondition: if the stored document is exactly ours, it was saved. A new
                     # handle: `blob` was reloaded, so it would read the old generation, never ours.
+                    # Another write may have landed on ours before this read: it carries our id forward.
                     try:
-                        if self._blob(key).download_as_bytes().decode() == body:
+                        stored = self._blob(key).download_as_bytes().decode()
+                        if stored == body:
                             return document
+                        newer = json.loads(stored)
+                        if write_id in (newer.get("recent_writes") or []):
+                            return newer
                     except NotFound:
                         pass
                     continue

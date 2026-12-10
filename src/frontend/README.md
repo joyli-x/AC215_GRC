@@ -80,7 +80,8 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   memory") also drops a question picked from it: the Record page then shows "No question", as Skip does, and the
   next answer is sent without one. A Delete that answers while the Record or Follow-up page shows a round question
   (opened while the Delete was out) goes back to Home, which says the round is gone; while it is out, Start
-  recording on a round question waits, and Delete itself is refused during think time or a recording. "Start a new
+  recording and Analyze on a round question wait (so no round answer is being analyzed when it answers), and
+  Delete itself is refused during think time or a recording. "Start a new
   round", and a new round, drop a question picked from the old one too (no continue strip, no "question i of N"),
   unless an answer to it is under way (think time, a recording, a take or chosen video waiting for Analyze, or its
   analysis, with the pick as the question: a drill or retry under way doesn't keep it): that answer still counts for
@@ -109,8 +110,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   multipart (`uploadLost`); a larger one gets "Try the upload again" (`analysisFailure`) once, after a `GET /me`
   in case the cookie changed; lost again, a final message says sending it again won't help (reload, or send 30 MB
   or less; `UPLOAD_LOST_AGAIN_TEXT`). With cookies off (`navigator.cookieEnabled === false`) `/analyze` can't find a direct
-  upload, so a file of 30 MiB or less skips `/uploads` and goes as multipart, and a larger one is refused with a
-  message that big videos need cookies (`uploadRoute`). **Length**: speech and face analysis each give up after
+  upload, so a file of 30 MiB or less skips `/uploads` and goes as multipart (`uploadRoute`). A larger one still
+  asks `POST /uploads`: a 404 (no direct upload, local compose) sends it as multipart; a ticket or the 403 for no
+  cookie (the server does upload directly) stops there with a message that big videos need cookies, without
+  "Try the upload again" (`uploadStep`). **Length**: speech and face analysis each give up after
   900 s, and nginx waits up to 1900 s for `/analyze` (`nginx.conf`), so grading after them still fits; measured on
   Cloud Run, analysis takes about half to two thirds of the video's length (docs/evidence/ms3), so the limit is
   10 minutes. A chosen file's duration is read first with a detached `<video>`; over 10 minutes it is refused with
@@ -140,7 +143,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   exercise or drill the answer belongs to). Analyze waits during think time (disabled until it is cancelled or the
   recording is done) and while recording; Calibrate cancels think time; a video chosen on the Upload tab while a
   recording runs is refused, and one chosen after a recording replaces the take: the Record tab drops its player and
-  "Record again", so it never shows a take Analyze won't send. The file input is cleared once its file is read, so
+  "Record again", so it never shows a take Analyze won't send. A file the page refuses (its type, such as an iPhone
+  .m4v the picker offers, over 500 MB, empty, or not a video dropped on the drop zone) only shows why: the answer
+  before it (a take with its player, or another video) stays, and Analyze with it. The file input is cleared once its file is read, so
   choosing the same video again (after a take replaced it, or after it was refused) still counts. If the camera stops on its own (unplugged, or its permission taken back: its tracks
   end), the page turns it off, ends think time, gives back Start recording and Analyze and says "The camera stopped.
   Turn it on again."; the same if the recorder can't start. That message (only that one) goes when the camera is on again,
@@ -294,7 +299,9 @@ there), Drills, Progress and Settings → the page you came from. Those three re
 Progress: Back, Back is Record), and one opened again from the menu goes back where it went the first time, so Back
 never bounces between two of them. They skip the processing screen, and a Follow-up page whose retry has ended
 (answered, or its round deleted); one still open comes back with its take, however the way there went (a page
-opened again from the menu that was behind it keeps it on the trail).
+opened again from the menu that was behind it keeps it on the trail). Results' Back to Progress or Drills counts as
+a Back, so their own Back never returns to Results. A past answer opened from Progress is a new visit to Results: Back goes to Progress,
+then on the way Progress was reached (an open Follow-up page with its take, Settings, Record), never round between the two.
 
 Identity: api-service's HttpOnly cookie `grc_learner` is the only browser identity (history, practice memory,
 rounds, consent and withdrawal). Same-origin requests send it on their own; the page sends no `X-Client-ID` or
@@ -317,7 +324,7 @@ server couldn't set up this browser and to reload (`identityText`), not that coo
 api-service keeps nothing for a request without its cookie: `/analyze` still answers, with `history: {saved: false, reason: "no_cookie"}` (Results says so), and practice rounds,
 `PUT /learner/memory`, `POST /uploads`, consent and calibration answer 403 with a message the page shows. With cookies off
 (`navigator.cookieEnabled === false`) Home, Settings, Progress and Advanced say what needs cookies (history, practice
-rounds and memory, calibration, videos over 30 MB, a Session ID), and the page doesn't start a round or a calibration
+rounds and memory, calibration, videos over 30 MB where the server uploads them directly, a Session ID), and the page doesn't start a round or a calibration
 or send a Session ID.
 
 Health pill: `GET /health` once a minute while the tab is visible, one at a time, given up after 10 s ("unreachable");
