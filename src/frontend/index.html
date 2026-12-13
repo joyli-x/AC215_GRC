@@ -7,7 +7,7 @@
 <meta name="api-base" content="/api">
 <title>InterviewLens</title>
 <meta name="description" content="Practice interview answers on camera and get honest feedback on what you said, how you said it, and where you looked.">
-<meta name="theme-color" content="#2F54D6">
+<meta name="theme-color" content="#F2EFE6">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <script>
   // Theme before first paint (no flash): the saved choice, else the system setting. app.js keeps it in step.
@@ -19,7 +19,7 @@
   })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -60,24 +60,21 @@
 
 <!-- ============ Home: three ways to start ============ -->
 <section id="view-practice" class="stack home" aria-labelledby="pr-h">
-  <div class="hero">
-    <div class="hero-text stack">
-      <h1 id="pr-h" class="hero-line">Practice interview answers on camera and get honest feedback on
-        <span class="hl hl-content">what you said</span>, <span class="hl hl-speech">how you said it</span>,
-        and <span class="hl hl-eye">where you looked</span>.</h1>
-      <div class="row" style="gap:12px">
-        <button type="button" class="btn primary" id="hero-start">Start practicing →</button>
-        <button type="button" class="btn link" id="hero-sample">See a sample result</button>
-      </div>
-      <div id="hero-sample-err" class="error small" role="alert" hidden></div>
+  <div class="home-grid">
+  <div class="hero home-intro">
+    <span class="eyebrow">Round select</span>
+    <h1 id="pr-h" class="hero-line">Play a practice round.</h1>
+    <p class="hero-sub">Pick a way to start. After each answer you get honest notes on
+      <span class="hl hl-content">what you said</span>, <span class="hl hl-speech">how you said it</span> and
+      <span class="hl hl-eye">where you looked</span>, plus one small challenge to try.</p>
+    <div class="intro-links">
+      <button type="button" class="btn link" id="hero-start">Start with a role →</button>
+      <button type="button" class="btn link" id="hero-sample">See a sample result</button>
     </div>
-    <ul class="hero-skills" aria-label="What you get feedback on">
-      <li class="skill-content"><span class="skill-dot" aria-hidden="true"></span><span><strong>Content</strong><span class="small muted">Graded against an interview rubric</span></span></li>
-      <li class="skill-speech"><span class="skill-dot" aria-hidden="true"></span><span><strong>Speech</strong><span class="small muted">Pace, filler words and pauses</span></span></li>
-      <li class="skill-eye"><span class="skill-dot" aria-hidden="true"></span><span><strong>Eye contact</strong><span class="small muted">Where you looked, second by second</span></span></li>
-    </ul>
+    <div id="hero-sample-err" class="error small" role="alert" hidden></div>
   </div>
-  <h2 id="start-h">Pick how you want to start</h2>
+  <div class="home-main stack">
+  <h2 id="start-h" class="eyebrow">Choose a round</h2>
   <div class="notice" id="round-gone" role="status" hidden>Your practice round is no longer available, so that answer wasn't analyzed. Start a new round or pick another question; your recording is kept.</div>
   <!-- the saved round's read failed (no answer, 5xx, 429): it is kept, and read again from here or when Home is shown.
        A practice memory too large to load (413) shows the server's text instead, without "Try again" (app.js renderRound). -->
@@ -116,31 +113,29 @@
     <!-- a. job description + résumé -->
     <article class="option" id="opt-jd">
       <button type="button" class="option-head" id="opt-jd-toggle" aria-expanded="false" aria-controls="opt-jd-body">
-        <span class="option-icon" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+        <span class="num-badge" aria-hidden="true">01</span>
+        <span class="stack" style="gap:2px; flex:1">
+          <strong>Match questions to a role</strong>
+          <span class="small muted">Paste your résumé and a job description; we'll pick relevant questions from our bank.</span>
         </span>
-        <span class="stack" style="gap:4px; flex:1">
-          <strong>Match a question to a job</strong>
-          <span class="small muted">Paste a job description and your résumé, and we'll pick behavioral questions from the bank for your role.</span>
-        </span>
-        <span class="chev" aria-hidden="true"></span>
+        <span class="plus" aria-hidden="true"></span>
       </button>
       <div class="option-body stack" id="opt-jd-body" hidden>
         <div id="q-err" class="error" role="alert" hidden></div>
         <p class="notice small" id="q-cookies" hidden>Practice rounds need cookies, and cookies are turned off in this browser, so you'll get questions for the role without a round: your answers get feedback but don't count toward one, and your résumé and job description aren't saved. Turn cookies on for this site to use practice rounds.</p>
         <p class="notice info small" id="q-saved" hidden>We filled in the résumé and job description you saved last time. Edit them if your target role changed.</p>
         <div class="cols">
-          <div class="stack" style="gap:6px"><label for="jd">Job description</label><textarea id="jd" placeholder="Paste the job posting"></textarea></div>
-          <div class="stack" style="gap:6px"><label for="cv">Résumé</label><textarea id="cv" placeholder="Paste your résumé as text"></textarea></div>
+          <div class="stack" style="gap:6px"><label for="jd">Job description</label><textarea id="jd" class="short" placeholder="Paste the job description…"></textarea></div>
+          <div class="stack" style="gap:6px"><label for="cv">Résumé</label><textarea id="cv" class="short" placeholder="Paste your résumé…"></textarea></div>
         </div>
         <div class="row" style="gap:16px">
           <label><input type="checkbox" id="company-mode" disabled> Include company-specific practice</label>
           <label for="company" class="sr-only">Company</label>
           <select id="company" disabled aria-describedby="company-note"></select>
         </div>
-        <p class="small muted" id="company-note">Loading company practice options…</p>
         <div class="row" style="gap:16px">
-          <button type="button" class="btn primary" id="q-go">✓ Start a practice round</button>
+          <button type="button" class="btn primary" id="q-go">Find matched questions →</button>
+          <p class="small muted" id="company-note">Loading company practice options…</p>
           <span class="loading small muted" id="q-status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="q-status-text">Finding questions… about a minute</span></span>
         </div>
         <div class="qlist" id="q-list"></div>
@@ -150,42 +145,40 @@
     <!-- b. own question -->
     <article class="option" id="opt-own">
       <button type="button" class="option-head" id="opt-own-toggle" aria-expanded="false" aria-controls="opt-own-body">
-        <span class="option-icon" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>
+        <span class="num-badge" aria-hidden="true">02</span>
+        <span class="stack" style="gap:2px; flex:1">
+          <strong>Write a question</strong>
+          <span class="small muted">Bring your own interview question and practice answering it out loud.</span>
         </span>
-        <span class="stack" style="gap:4px; flex:1">
-          <strong>Type a question</strong>
-          <span class="small muted">Have a question in mind, from a recruiter or a past interview? Practice that one.</span>
-        </span>
-        <span class="chev" aria-hidden="true"></span>
+        <span class="plus" aria-hidden="true"></span>
       </button>
       <div class="option-body stack" id="opt-own-body" hidden>
-        <label for="own-q" class="small">Your question</label>
+        <label for="own-q" class="small">Interview question</label>
         <textarea id="own-q" class="short" placeholder="e.g. Tell me about a time you disagreed with a teammate" maxlength="500"></textarea>
-        <button type="button" class="btn primary" id="own-q-go" style="align-self:flex-start">✓ Use this question</button>
+        <button type="button" class="btn primary" id="own-q-go" style="align-self:flex-start">Practice this question →</button>
       </div>
     </article>
 
-    <!-- c. skip -->
+    <!-- c. no prep: a random question from the built-in bank, or none at all -->
     <article class="option" id="opt-skip">
       <div class="option-head static">
-        <span class="option-icon" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+        <span class="num-badge" aria-hidden="true">03</span>
+        <span class="stack" style="gap:2px; flex:1">
+          <strong>Try a random question</strong>
+          <span class="small muted">A surprise interview question from our list. No prep needed. Or <button type="button" class="btn link inline" id="q-skip">skip the question</button> and get speech and eye-contact notes only.</span>
         </span>
-        <span class="stack" style="gap:4px; flex:1">
-          <strong>Just take me to practice</strong>
-          <span class="small muted">No question: you get speech and eye-contact feedback, but the content isn't graded.</span>
-        </span>
-        <button type="button" class="btn" id="q-skip">Skip →</button>
+        <button type="button" class="btn small-btn" id="q-random">Start →</button>
       </div>
     </article>
   </div>
 
-  <div class="row" style="border-top:1.5px solid var(--fill); padding-top:14px">
-    <span class="small muted">Just looking around?</span>
+  <div class="row small muted look-around">
+    <span>Just looking around?</span>
     <button type="button" class="btn link" id="sample">See a sample result</button>
   </div>
   <div id="sample-err" class="error small" role="alert" hidden></div>
+  </div>
+  </div>
 </section>
 
 <!-- ============ Record: answer the chosen question ============ -->
@@ -194,17 +187,41 @@
     <button type="button" class="btn link back" id="record-back">← Back</button>
     <button type="button" class="btn" id="cal-open" title="Optional, about one minute">◎ Calibrate eye contact</button>
   </div>
-  <h1 id="rc-h">Respond</h1>
-  <div class="qbox stack" id="q-chosen" style="gap:4px">
-    <div class="row" style="justify-content:space-between">
-      <span class="small muted" id="q-chosen-label">Your question</span>
-      <button type="button" class="btn link small" id="q-change">Change question</button>
+  <div class="desk-head">
+    <div class="stack" style="gap:6px">
+      <span class="eyebrow">Practice / Recording desk</span>
+      <h1 id="rc-h">Record a practice answer</h1>
+      <p class="muted">This is a practice take. You choose when to start, stop, and send it.</p>
     </div>
-    <p id="q-chosen-text"></p>
+    <span class="eyebrow" id="desk-step">01 / Get ready</span>
   </div>
-
+  <div class="desk-grid">
+  <div class="desk-side stack">
+    <div class="qcard stack" id="q-chosen" style="gap:8px">
+      <span class="card-tag">Question card</span>
+      <span class="eyebrow" id="q-chosen-label">Your question</span>
+      <p id="q-chosen-text"></p>
+      <button type="button" class="btn link small" id="q-change" style="align-self:flex-start">Change question</button>
+    </div>
+    <div class="think-card stack" style="gap:8px">
+      <h3 id="think-h">Want a moment to think?</h3>
+      <p class="small muted" id="think-p">Pick how long you see the question before the 3-2-1. Kept for every question.</p>
+      <label class="gaze-opt small">Think time
+        <select id="think-opt" class="think-opt">
+          <option value="0">None</option>
+          <option value="15">15 s</option>
+          <option value="30" selected>30 s</option>
+          <option value="60">1 min</option>
+          <option value="120">2 min</option>
+        </select>
+      </label>
+    </div>
+  </div>
   <section class="card stack" aria-labelledby="a-h" id="answer-card">
-    <h2 id="a-h">Record here in your browser, or upload a video</h2>
+    <div class="row side-head" style="justify-content:space-between">
+      <h2 id="a-h" class="eyebrow">Side A / Video + audio</h2>
+      <span class="chip soft mono small" id="desk-state">Standby</span>
+    </div>
     <div id="record-kit-slot">
     <div id="answer-kit" class="stack">
     <div id="err" class="error stack" role="alert" style="gap:10px" hidden>
@@ -242,7 +259,10 @@
         <div class="rec-goal small" id="rec-goal" hidden></div>
         <div class="prep" id="prep" role="timer" aria-live="polite" hidden>
           <span class="prep-label small" id="prep-label">Think time</span>
-          <span class="prep-num mono" id="prep-num">0:30</span>
+          <span class="prep-dial">
+            <svg class="prep-ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="54"/><circle class="arc" id="prep-arc" cx="60" cy="60" r="54" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>
+            <span class="prep-num mono" id="prep-num">0:30</span>
+          </span>
           <p class="prep-q" id="prep-q"></p>
           <div class="row" style="justify-content:center;gap:10px">
             <button type="button" class="btn primary" id="prep-skip">I'm ready</button>
@@ -257,15 +277,6 @@
         <span class="small muted" id="rec-hint">Look at the camera, answer as you would in the interview. Recording starts after a 3-2-1 and stops at 3 minutes.</span>
       </div>
       <div class="row small" style="gap:8px 16px">
-        <label class="gaze-opt">Think time
-          <select id="think-opt" class="think-opt">
-            <option value="0">None</option>
-            <option value="15">15 s</option>
-            <option value="30" selected>30 s</option>
-            <option value="60">1 min</option>
-            <option value="120">2 min</option>
-          </select>
-        </label>
         <label class="gaze-opt"><input type="checkbox" id="gaze-live" checked> Live hints: eye contact and lighting</label>
         <span class="muted">Runs on this device with the same rules as the analysis. Nothing is sent while you record.</span>
       </div>
@@ -292,6 +303,8 @@
     </div>
   </section>
 
+  </div>
+
   <details class="more">
     <summary>Advanced</summary>
     <div class="stack" style="gap:6px; margin-top:12px">
@@ -305,50 +318,60 @@
   </details>
 </section>
 
-<!-- ============ Retry: one exercise, its own page ============ -->
-<section id="view-retry" class="stack" aria-labelledby="retry-title" hidden>
-  <div class="row" style="justify-content:space-between">
-    <button type="button" class="btn link back" id="retry-back">← Back to results</button>
-    <span class="chip soft mono" id="retry-attempt">attempt 2</span>
-  </div>
-  <div class="coach-hero" id="retry-banner">
-    <span class="kind" id="retry-kind">Retry</span>
-    <h1 id="retry-title">Retry this question</h1>
-    <span class="coach-goal" id="retry-goal"></span>
-    <span class="small muted" id="retry-when"></span>
-  </div>
-  <div class="retry-grid">
-    <section class="card stack" aria-label="Your new attempt">
-      <div class="qbox stack" style="gap:4px">
-        <span class="small muted" id="retry-q-label">Question</span>
-        <p id="retry-q"></p>
-      </div>
-      <div id="retry-kit-slot"></div>
-      <details class="more alt-q" id="retry-alt">
-        <summary>Answer a different question</summary>
-        <div class="stack" style="gap:10px; margin-top:12px">
-          <p class="small muted">Same exercise and goal, new question. Write one, or let us suggest one from your job description or the interviewer's follow-up.</p>
-          <label for="retry-own" class="sr-only">Your question</label>
-          <textarea id="retry-own" class="short" placeholder="Type a question" maxlength="500"></textarea>
-          <div class="row" style="gap:10px">
-            <button type="button" class="btn" id="retry-own-go">✓ Use my question</button>
-            <button type="button" class="btn" id="retry-regen">↻ Suggest a new question</button>
-            <span class="small muted" id="retry-alt-status" aria-live="polite"></span>
+<!-- ============ Retry: one exercise, in a popup over the page it came from ============ -->
+<!-- app.js show() keeps that page drawn (inert) behind it: data-behind on its section. -->
+<section id="view-retry" class="popup" role="dialog" aria-modal="true" aria-labelledby="retry-title" hidden>
+  <div class="pop-box">
+    <div class="pop-head">
+      <span class="pop-crumb"><span id="retry-kind">Retry</span><span class="sep" aria-hidden="true">/</span><span id="retry-attempt">attempt 2</span></span>
+      <button type="button" class="btn small-btn pop-close" id="retry-back">Close</button>
+    </div>
+    <div class="pop-body">
+      <div class="retry-grid">
+        <section class="stack retry-main" aria-label="Your new attempt">
+          <div class="coach-hero" id="retry-banner">
+            <h1 id="retry-title">Retry this question</h1>
+            <span class="coach-goal" id="retry-goal"></span>
+            <span class="small muted" id="retry-when"></span>
           </div>
-        </div>
-      </details>
-    </section>
-    <aside class="retry-side stack">
-      <section class="card stack" style="gap:8px" id="retry-help" hidden>
-        <h2 id="retry-help-h">Tips</h2>
-        <ol class="star small" id="retry-star" hidden></ol>
-        <ul class="plain small" id="retry-tips"></ul>
-      </section>
-      <section class="card stack" style="gap:12px" id="retry-last">
-        <h2>Last time</h2>
-        <div id="retry-last-body" class="stack" style="gap:10px"></div>
-      </section>
-    </aside>
+          <div class="qbox stack" style="gap:4px">
+            <span class="eyebrow" id="retry-q-label">Question</span>
+            <p id="retry-q"></p>
+          </div>
+          <div id="retry-kit-slot"></div>
+          <details class="more alt-q" id="retry-alt">
+            <summary>Answer a different question</summary>
+            <div class="stack" style="gap:10px; margin-top:12px">
+              <p class="small muted">Same exercise and goal, new question. Write one, or let us suggest one from your job description or the interviewer's follow-up.</p>
+              <label for="retry-own" class="sr-only">Your question</label>
+              <textarea id="retry-own" class="short" placeholder="Type a question" maxlength="500"></textarea>
+              <div class="row" style="gap:10px">
+                <button type="button" class="btn" id="retry-own-go">✓ Use my question</button>
+                <button type="button" class="btn" id="retry-regen">↻ Suggest a new question</button>
+                <span class="small muted" id="retry-alt-status" aria-live="polite"></span>
+              </div>
+            </div>
+          </details>
+        </section>
+        <aside class="retry-side stack">
+          <section class="side-note sage stack" style="gap:8px" id="retry-help" hidden>
+            <div class="row" style="justify-content:space-between; gap:8px">
+              <span class="eyebrow">Keep beside you</span>
+              <button type="button" class="btn small-btn" id="retry-tips-toggle" aria-expanded="true" aria-controls="retry-help-body">Hide tips</button>
+            </div>
+            <div class="stack" style="gap:8px" id="retry-help-body">
+              <h2 id="retry-help-h">Tips</h2>
+              <ol class="star small" id="retry-star" hidden></ol>
+              <ul class="plain small" id="retry-tips"></ul>
+            </div>
+          </section>
+          <section class="side-note lilac stack" style="gap:12px" id="retry-last">
+            <span class="eyebrow">Last time</span>
+            <div id="retry-last-body" class="stack" style="gap:10px"></div>
+          </section>
+        </aside>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -468,22 +491,24 @@
 <!-- ============ Results ============ -->
 <section id="view-results" class="stack" aria-labelledby="re-h" hidden>
   <button type="button" class="btn link back" id="results-back" style="align-self:flex-start">← Back</button>
-  <div class="row" style="justify-content:space-between; align-items:flex-end">
-    <div class="stack" style="gap:8px">
-      <h1 id="re-h">Results</h1>
-      <div class="row mono small"><span class="chip" id="re-sid"></span><span class="chip soft" id="re-date" hidden></span><span class="chip soft" id="re-attempt" hidden></span></div>
+  <div class="notes-head">
+    <div class="stack" style="gap:6px; min-width:0">
+      <span class="eyebrow">Page 02 / After your answer</span>
+      <h1 id="re-h">Notes on your answer</h1>
+      <div class="qline" id="re-q" hidden></div>
+      <div class="row mono small" style="gap:8px"><span class="chip" id="re-sid"></span><span class="chip soft" id="re-date" hidden></span><span class="chip soft" id="re-attempt" hidden></span></div>
     </div>
-    <div class="row">
-      <button type="button" class="btn" id="re-progress">See progress</button>
-      <button type="button" class="btn" id="dl">Download JSON</button>
-      <button type="button" class="btn" id="re-retry">Retry this question</button>
-      <button type="button" class="btn primary" id="re-another" style="min-height:44px">Try a different question →</button>
-    </div>
+    <div class="score-chip" id="re-score" hidden><span>Content score</span><strong class="mono" id="re-score-val"></strong></div>
   </div>
-  <span class="small muted" id="re-another-status" role="status" style="align-self:flex-end"></span>
+  <div class="row results-actions">
+    <button type="button" class="btn primary" id="re-another" style="min-height:44px">Try a different question →</button>
+    <button type="button" class="btn" id="re-retry">Retry this question</button>
+    <button type="button" class="btn" id="re-progress">See progress</button>
+    <button type="button" class="btn" id="dl">Download JSON</button>
+    <span class="small muted" id="re-another-status" role="status"></span>
+  </div>
   <div class="banner small" id="re-sample" hidden>Sample data. This is not from your video.</div>
   <div class="notices stack" id="re-notices" role="status" style="gap:8px"></div>
-  <div class="qbox" id="re-q" hidden></div>
 
   <div class="results-grid">
   <div class="results-main stack">
@@ -494,13 +519,14 @@
       <div class="goal-burst" id="goal-burst" aria-hidden="true"></div>
       <div class="goal-badge" id="goal-badge" aria-hidden="true"></div>
       <div class="stack" style="gap:6px; flex:1 1 280px">
-        <span class="kind" id="goal-kind"></span>
+        <span class="kind"><span id="goal-kind"></span> <span class="goal-try" id="goal-try" hidden></span></span>
         <strong class="goal-head" id="goal-head"></strong>
         <div class="goal-delta" id="goal-delta" hidden><span class="from mono" id="goal-from"></span><span class="arrow" aria-hidden="true">→</span><span class="to mono" id="goal-to"></span><span class="what small" id="goal-what"></span></div>
         <span class="small" id="goal-sub"></span>
       </div>
       <div class="row">
-        <button type="button" class="btn" id="goal-again">Try it again</button>
+        <button type="button" class="btn" id="goal-again">Same question again</button>
+        <button type="button" class="btn primary" id="goal-keep" style="min-height:44px">Keep going →</button>
         <button type="button" class="btn primary" id="goal-next" style="min-height:44px">See your next exercise</button>
       </div>
     </div>
@@ -508,6 +534,18 @@
     <div id="re-goal-check" class="stack" style="gap:6px"></div>
     <div class="scroll" id="cmp-table"><table class="compact"><thead><tr><th scope="col">Measure</th><th scope="col">First attempt</th><th scope="col">This attempt</th><th scope="col">Change</th></tr></thead><tbody id="cmp-rows"></tbody></table></div>
   </section>
+
+  <!-- the summary, as a page of notes: one thing to keep, a line per skill (app.js renderNotes, logic.js answerNotes) -->
+  <section class="notes-sum stack" id="re-notes" aria-labelledby="notes-h" hidden>
+    <div class="keep-card" id="re-keep" hidden>
+      <span class="eyebrow">Keep this</span>
+      <h3 id="re-keep-title"></h3>
+      <p class="small" id="re-keep-text"></p>
+    </div>
+    <h2 id="notes-h">A few notes for next time</h2>
+    <table class="notes-table"><tbody id="re-note-rows"></tbody></table>
+  </section>
+  <h2 class="full-h" id="full-h">The full notes</h2>
 
   <!-- optional: watch the answer back, with the moments the feedback is about -->
   <section class="card review" id="re-review" hidden>
@@ -608,10 +646,18 @@
     </section>
     <section class="card stack next-steps" style="gap:12px">
       <div class="stack" style="gap:4px">
+        <span class="eyebrow">Pinned for your next try</span>
         <h2 id="ex-h">Next steps recommended</h2>
         <p class="small muted">Picked from your weakest areas. Each one is a retry: we compare it with this answer.</p>
       </div>
       <div class="exercises" id="re-exercises"></div>
+    </section>
+    <section class="margin-card stack" id="re-margin" style="gap:8px" hidden>
+      <span class="eyebrow">In the margin</span>
+      <blockquote id="re-margin-quote"></blockquote>
+      <span class="small muted" id="re-margin-tip"></span>
+    </section>
+    <section class="pavlos-wrap">
       <div class="pavlos-card stack">
         <span class="eyebrow">The professor is in</span>
         <h3>Want the human perspective?</h3>
@@ -622,6 +668,16 @@
       </div>
     </section>
   </aside>
+  </div>
+  <!-- right after an exercise's answer: #goal-hero is shown here first (app.js popGoal), then goes back into #re-compare -->
+  <div class="popup" id="goal-pop" hidden>
+    <div class="pop-box" role="dialog" aria-modal="true" aria-labelledby="goal-head">
+      <div class="pop-head">
+        <span class="pop-crumb">Retry feedback<span class="sep" aria-hidden="true">/</span><span id="goal-pop-what">how it went</span></span>
+        <button type="button" class="btn small-btn pop-close" id="goal-close">View full results</button>
+      </div>
+      <div class="pop-body" id="goal-pop-slot"></div>
+    </div>
   </div>
 </section>
 
@@ -713,6 +769,7 @@
 </section>
 
 </main>
+<footer class="page-foot"><span>Keep what works. Try one small change.</span><span class="mono">InterviewLens · AC215</span></footer>
 
 <!-- A playful contact option; drafting an email never sends it or books a session. -->
 <dialog id="pavlos-dialog" aria-labelledby="pavlos-h" aria-describedby="pavlos-demo">

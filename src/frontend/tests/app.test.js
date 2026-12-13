@@ -5247,3 +5247,32 @@ test("'Try a different question' still asking for one result: the next result's 
     assert.equal(env.$("re-another").disabled, false);
   } finally { env.cleanup(); }
 });
+
+test("an exercise opens as a popup over Results; its answer's goal pops up first, and Keep going retries it on a new question", async () => {
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return retryAware(req); } });
+  try {
+    await settle();
+    await analyzeVideo(env);                                         // s1, with a weak area
+    await part(cards(env)[0], "BUTTON").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("view-results").getAttribute("data-behind"), "");   // drawn behind, and inert
+    assert.equal(env.$("view-results").getAttribute("inert"), "");
+    assert.equal(globalThis.document.body.classList.contains("popup-open"), true);
+    const goal = env.$("retry-goal").textContent;
+    await env.chooseFile("first-try.webm"); await settle();
+    await env.$("go").click(); await settle(20);                     // s2: misses its goal
+    assert.equal(onScreen(env), "results");
+    assert.equal(env.$("view-results").getAttribute("data-behind"), null);
+    assert.equal(globalThis.document.body.classList.contains("popup-open"), false);
+    assert.equal(env.$("goal-pop").hidden, false);                   // the goal first, in its popup
+    assert.equal(env.$("goal-keep").hidden, false);
+    assert.equal(env.$("goal-try").textContent, "· try 2");
+    await env.$("goal-keep").click();
+    assert.equal(env.$("goal-pop").hidden, true);
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-attempt").textContent, "attempt 3");
+    assert.equal(env.$("retry-goal").textContent.split(" (now")[0], goal.split(" (now")[0]);   // same goal, from where s2 got to
+    assert.notEqual(env.$("retry-q").textContent, "");
+    assert.match(env.$("retry-q-label").textContent, /new question|follow-up/);
+  } finally { env.cleanup(); }
+});

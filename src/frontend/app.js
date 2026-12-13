@@ -13,6 +13,7 @@ import {
   profileTooLong, healthSummary, uploadStep, videoType, questionKey, sameExercise,
   uploadRoute, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
+  QUESTION_BANK, pickFresh, answerNotes,
 } from "./logic.js";
 import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
 import { STEPS, analysisProgress, WAIT_TIPS } from "./progress.js";
@@ -35,6 +36,7 @@ let question = null;           // {question_id, question_text, company_context?}
 let picked = null;             // the question chosen on the Practice page (a retry borrows `question`)
 let retry = null;              // {parent, question, exercise, when} while preparing a retry
 let lastResult = null, resultGoal = null, resultExercise = null;
+let goalFresh = false, resultTry = null;   // the goal popup is still to show; which try this answer was
 const answeredTexts = new Set(); // questions answered in this tab: "Try a different question" skips them
 let homeQs = [];                 // questions shown on Home or fetched for "Try a different question"
 let current = "practice", trail = [];   // the pages behind this one, oldest first: Back on Progress, Settings, Drills
@@ -200,7 +202,16 @@ function show(name, back = false) {
     if (keepRetry) trail.push("retry");
     current = name;
   }
-  for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
+  // An exercise (and its analysis) is a popup: the page it came from stays drawn behind it, inert.
+  const popup = name === "retry" || (name === "processing" && !!retry);
+  const behind = popup ? "view-" + (retry && retry.drill ? "drills" : retry && retry.round ? "practice" : lastResult ? "results" : "practice") : "";
+  for (const s of document.querySelectorAll("main > section")) {
+    s.hidden = s.id !== "view-" + name;
+    if (s.id === behind) { s.setAttribute("data-behind", ""); s.setAttribute("inert", ""); }
+    else { s.removeAttribute("data-behind"); s.removeAttribute("inert"); }
+  }
+  document.body.classList.toggle("popup-open", popup);
+  if (name !== "results") popGoal(false);
   const retryTab = retry && retry.drill ? "drills" : "results";
   const tab = name === "processing" ? (retry ? retryTab : "practice") : name === "retry" ? retryTab
     : name === "record" ? "practice" : name;
@@ -279,6 +290,7 @@ async function loadCompanies() {
 }
 
 // The three ways to start: each card opens in place; opening one closes the other.
+// Home's ways to start: one open at a time, so the page fits on one screen.
 function openOption(id, open) {
   const t = $(id + "-toggle"), body = $(id + "-body");
   t.setAttribute("aria-expanded", String(open));
@@ -333,6 +345,12 @@ function showContinue() {
 }
 $("q-continue-go").addEventListener("click", () => show("record"));
 $("q-skip").addEventListener("click", () => pickQuestion(null, { skipped: true }));
+// "Try a random question": one from the built-in list not answered in this tab (any, once all have been)
+$("q-random").addEventListener("click", () => {
+  const q = pickFresh(QUESTION_BANK, answeredTexts) || pickFresh(QUESTION_BANK, new Set());
+  pickQuestion(q);
+  $("q-chosen-label").textContent = "A random question";
+});
 $("record-back").addEventListener("click", () => { if (!isRecording()) show("practice"); });
 $("q-change").addEventListener("click", () => { if (!isRecording()) show("practice"); });
 $("own-q-go").addEventListener("click", () => {
@@ -849,6 +867,19 @@ $("retry-back").addEventListener("click", () => {
   show(drill ? "drills" : inRound ? "practice" : lastResult ? "results" : "practice");
 });
 
+// "Hide tips" on the exercise popup: the tips fold away and stay folded for the next exercise too.
+function drawTipsToggle() {
+  const off = store.get("grc_tips") === "off";
+  $("retry-help-body").hidden = off;
+  $("retry-tips-toggle").textContent = off ? "Show tips" : "Hide tips";
+  $("retry-tips-toggle").setAttribute("aria-expanded", String(!off));
+}
+$("retry-tips-toggle").addEventListener("click", () => {
+  store.set("grc_tips", store.get("grc_tips") === "off" ? "on" : "off");
+  drawTipsToggle();
+});
+drawTipsToggle();
+
 /* "Answer a different question": same exercise and goal, a new question (written or suggested). Not during a
    recording or think time: the recording, or the countdown showing the question, would be for the old one. */
 const COUNTDOWN_BUSY_TEXT = "Cancel the countdown first, then change the question.";
@@ -1128,6 +1159,7 @@ function startRec() {
   if (!drawLiveOff()) $("gaze-summary").hidden = true;        // the last take's "Live estimate" goes
   $("rec-time").textContent = "0:00";
   $("rec-badge").hidden = false;
+  deskState("rec");
   $("rec-goal").hidden = !(retry && retry.exercise && retry.exercise.goalText);
   const limit = recLimit();
   $("rec-limit").textContent = limit ? " / " + clock(limit) : "";
@@ -1166,6 +1198,7 @@ function finishRec(owner) {
   $("rec-start").hidden = false; $("rec-stop").hidden = true; $("rec-redo").hidden = false;
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
   setFile(new File([blob], "answer-" + stamp + ext, { type }), "recorded", seconds);
+  deskState("done");
   if (recCapped && file) $("go-hint").textContent = recordingStoppedText(MAX_REC_S) + (question ? "" : " No question chosen: content won't be graded.");
 }
 // A take whose answer was reset or replaced after Stop (the menu or Back left its exercise, an exercise started, a
@@ -1176,6 +1209,20 @@ function dropTake(owner) {
   if (stream === owner.stream) cameraOff();
   $("rec-badge").hidden = true; $("rec-badge").classList.remove("over"); $("rec-goal").hidden = true;
   $("rec-start").hidden = false; $("rec-stop").hidden = true;
+  deskState("idle");
+}
+// The recording desk's labels (Record page): where the take is, and a calm word during the countdown.
+function deskState(k) {
+  const DESK = {
+    idle: ["01 / Get ready", "Standby", "Want a moment to think?", "Pick how long you see the question before the 3-2-1. Kept for every question."],
+    prep: ["02 / Your take", "Get ready", "A pause is okay.", "If you lose your place, take a breath and keep going."],
+    rec: ["02 / Your take", "Recording", "A pause is okay.", "If you lose your place, take a breath and keep going."],
+    done: ["03 / Send it", "Take ready", "Happy with it?", "Analyze it, or record again: nothing is sent until you press Analyze."],
+  };
+  const [step, state, h, p] = DESK[k];
+  $("desk-step").textContent = step; $("desk-state").textContent = state;
+  $("desk-state").dataset.state = k;
+  $("think-h").textContent = h; $("think-p").textContent = p;
 }
 // Think time and a 3-2-1 countdown before the recorder starts (logic.js prepPhase). The camera and the
 // live hints are already on, so this is also the time to fix the light. The length is a choice kept for every
@@ -1191,16 +1238,21 @@ function beginPrep() {
   $("prep-q").textContent = question && question.question_text
     ? "“" + question.question_text + "”" : "No question: answer whatever you'd like to practice.";
   $("prep").hidden = false;
+  deskState("prep");
   $("rec-start").hidden = true; $("rec-redo").hidden = true;
   $("go").disabled = true;               // no Analyze during think time: the recorder would start behind it
   tickPrep();
-  if (prep) prep.timer = setInterval(tickPrep, 200);
+  if (prep) prep.timer = setInterval(tickPrep, 100);
   $("prep-skip").focus();
 }
 function tickPrep() {
   if (!prep) return;
-  const p = prepPhase((performance.now() - prep.t0) / 1000, prep.thinkS);
+  const t = (performance.now() - prep.t0) / 1000;
+  const p = prepPhase(t, prep.thinkS);
   if (p.phase === "go") { endPrep(); startRec(); return; }
+  // the ring empties as the phase runs out: think time, then each 3-2-1 on its own
+  const left = p.phase === "think" ? 1 - t / prep.thinkS : 1 - ((t - prep.thinkS) % 1);
+  $("prep-arc").setAttribute("stroke-dashoffset", String(Math.round((1 - Math.max(0, Math.min(1, left))) * 1000) / 10));
   const box = $("prep");
   if (box.dataset.phase !== p.phase || $("prep-num").dataset.left !== String(p.left)) {
     box.dataset.phase = p.phase;
@@ -1221,6 +1273,7 @@ function endPrep() {
 function cancelPrep() {
   if (!prep) return;
   endPrep();
+  deskState(file ? "done" : "idle");
   recControlsBack();
 }
 // Start recording and Analyze as before think time: the answer chosen before, if any, can be analyzed again.
@@ -1239,6 +1292,7 @@ $("rec-redo").addEventListener("click", async () => { resetAnswer(); await camer
 function resetAnswer() {
   stopRec();
   answerGen++;
+  deskState("idle");
   setFile(null);
   clearTake();
   showError("");
@@ -1625,6 +1679,8 @@ function onResult(r, sentSid = "", f = file) {
   r._created_at = new Date().toISOString();
   resultExercise = retry && retry.exercise && retry.exercise.goal ? retry.exercise : null;
   resultGoal = resultExercise ? resultExercise.goal : null;
+  goalFresh = !!resultExercise;            // its goal shows in a popup first (goalHero)
+  resultTry = resultExercise && !retry.drill && !retry.round ? retry.attempt || 2 : null;
   if (retry && retry.drill && resultGoal) {
     resultExercise = { ...resultExercise, promptIndex: retry.promptIndex || 0 };
     saveDrillResult(retry.drill, goalCheck(resultGoal, r)[0]);
@@ -1974,6 +2030,7 @@ function renderResults(r, saved = null) {
   else if (gazeModel && gazeModel.mode === "model") note("Eye contact was evaluated with the trained model. The live preview uses a simpler camera rule, so the two may differ.", true);
 
   renderContent(r);
+  renderNotes(r);
 
   // speech
   const noAudio = !a;
@@ -2188,6 +2245,27 @@ $("rv-track").addEventListener("keydown", (e) => {
   video.currentTime = Math.max(0, video.currentTime + (e.key === "ArrowRight" ? 5 : -5));
 });
 
+// "Notes on your answer": the summary above the full notes (logic.js answerNotes).
+function renderNotes(r) {
+  const n = answerNotes(r);
+  $("re-score").hidden = n.score === null;
+  $("re-score-val").textContent = n.score === null ? "" : fmt(n.score, 1) + " / 5";
+  $("re-keep").hidden = !n.keep;
+  $("re-keep-title").textContent = n.keep ? n.keep.title : "";
+  $("re-keep-text").textContent = n.keep ? n.keep.text : "";
+  $("re-note-rows").replaceChildren(...n.rows.map((x) => {
+    const tr = el("tr", x.weak ? "weak" : "");
+    const th = el("th", "", x.name); th.setAttribute("scope", "row");
+    tr.append(th, el("td", "", x.note), el("td", "mono val", x.value));
+    return tr;
+  }));
+  $("re-notes").hidden = !n.keep && !n.rows.length;
+  $("full-h").hidden = $("re-notes").hidden;
+  $("re-margin").hidden = !n.margin;
+  $("re-margin-quote").textContent = n.margin ? "“" + n.margin.quote.replace(/^[“"]|[”"]$/g, "") + "”" : "";
+  $("re-margin-tip").textContent = n.margin ? n.margin.tip : "";
+}
+
 function renderContent(r) {
   const box = $("re-content"); box.replaceChildren();
   const g = graded(r);
@@ -2206,7 +2284,7 @@ function renderContent(r) {
   const list = (title, xs) => {
     if (!xs || !xs.length) return;
     const h = el("h3", "", title); h.style.marginTop = "18px"; h.style.marginBottom = "6px";
-    const ul = el("ul", "plain"); xs.forEach((x) => ul.append(el("li", "", x)));
+    const ul = el("ul", "plain comments"); xs.forEach((x) => ul.append(el("li", "", x)));
     box.append(h, ul);
   };
   list("What went well", g.strengths);
@@ -2472,9 +2550,55 @@ function goalHero(line) {
     $("goal-what").textContent = m.label;
   }
   celebrate(state === "met");
+  // not met: keep going on a new question until it is, or try the same one again
   $("goal-again").hidden = state === "met";
+  $("goal-keep").hidden = state === "met";
+  $("goal-keep").textContent = x.round ? "Try it again →" : "Keep going →";
+  if (x.round) $("goal-again").hidden = true;          // a round's follow-up has one question
   $("goal-next").hidden = state !== "met";
+  $("goal-try").hidden = !resultTry;
+  $("goal-try").textContent = resultTry ? "· try " + resultTry : "";
+  $("goal-pop-what").textContent = m ? m.label.toLowerCase() : "how it went";
+  popGoal(goalFresh);
+  goalFresh = false;
 }
+// The goal's headline as a popup over Results right after an exercise's answer; "View full results" (or Escape, or
+// leaving Results) puts it back at the top of the comparison card.
+function popGoal(on) {
+  const hero = $("goal-hero"), pop = $("goal-pop");
+  if (on && !hero.hidden) { $("goal-pop-slot").append(hero); pop.hidden = false; document.body.classList.add("goal-open"); return; }
+  if (pop.hidden) return;
+  pop.hidden = true; document.body.classList.remove("goal-open");
+  $("re-compare").prepend(hero);
+}
+$("goal-close").addEventListener("click", () => popGoal(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") popGoal(false); });
+// "Keep going": the same exercise again, measured from where this answer got to, on a new question picked at random
+// from Home's list, then the interviewer's follow-up, then a built-in bank. A drill moves to its next prompt; a
+// practice round's follow-up keeps its one question.
+function keepGoing() {
+  if (!lastResult || !resultExercise) return;
+  popGoal(false);
+  const x = resultExercise;
+  if (x.drill) return startDrill(drillById(x.drill), (x.promptIndex || 0) + 1);
+  if (x.round && round && round.followup) return startRoundFollowup();
+  const now = goalCheck(x.goal, lastResult)[0];
+  const item = { ...x.item, baseline: now && now.now !== null ? now.now : x.goal.baseline };
+  const ex = fromFollowup(item, lastResult);
+  const seen = new Set(answeredTexts);
+  const cur = questionOf(lastResult);
+  if (cur) seen.add(cur.question_text);
+  const g = graded(lastResult), follow = g && String(g.recommended_follow_up || "").trim();
+  let q = pickFresh(homeQs, seen), label = "A new question · same goal";
+  if (!q && follow && !seen.has(follow)) { q = { question_id: "", question_text: follow }; label = "The interviewer's follow-up"; }
+  if (!q) q = pickFresh(QUESTION_BANK, seen);
+  startRetry(lastResult, q ? { ...ex, question: q, followup: null } : ex);
+  if (!retry) return;
+  if (q) $("retry-q-label").textContent = label;
+  // counted from the try just made, even before the server's attempt chain (loadComparison) has come back
+  if (resultTry) { retry.attempt = Math.max(retry.attempt || 2, resultTry + 1); $("retry-attempt").textContent = "attempt " + retry.attempt; }
+}
+$("goal-keep").addEventListener("click", keepGoing);
 // A short burst of confetti around the badge when a goal is met (none with reduced motion).
 const BURST_COLORS = ["var(--c-content)", "var(--c-speech)", "var(--c-eye)", "var(--good)", "#FFD27A"];
 function celebrate(on) {

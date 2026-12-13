@@ -191,6 +191,15 @@ def test_exercise_starts_a_retry_with_a_goal(app: Page, clip: Path):
     expect(app.locator("#goal-hero")).to_be_visible()
     expect(app.locator("#goal-head")).not_to_be_empty()
     shot(app, "2b_exercise_result")
+    # the mocked grade never meets the goal: "Keep going" opens the exercise again on a new question
+    expect(app.locator("#goal-pop")).to_be_visible()
+    first_q = app.locator("#re-q").text_content()
+    app.click("#goal-keep")
+    expect(app.locator("#goal-pop")).to_be_hidden()
+    expect(app.locator("#view-retry")).to_be_visible()
+    expect(app.locator("#retry-attempt")).to_have_text("attempt 3")
+    expect(app.locator("#retry-q")).not_to_have_text(first_q or "")
+    expect(app.locator("#view-results")).to_have_attribute("data-behind", "")   # still drawn behind the popup
 
 
 # ---------- next steps: the page's own picks (logic.js localFollowups), when the gateway has none ----------
@@ -434,6 +443,13 @@ def test_lighting_problems_come_with_a_fix(app: Page, clip: Path):
     expect(tips.first).to_contain_text("Face the light")
     expect(tips.nth(1)).to_contain_text("Too dark")
     shot(app, "17_lighting_tips")
+
+
+def test_random_question_from_home(app: Page):
+    app.click("#q-random")
+    expect(app.locator("#view-record")).to_be_visible()
+    expect(app.locator("#q-chosen-label")).to_have_text("A random question")
+    expect(app.locator("#q-chosen-text")).not_to_be_empty()
 
 
 def test_start_practicing_opens_the_job_card(app: Page):
@@ -683,7 +699,7 @@ def test_theme_toggle_is_remembered(app: Page):
 
 
 def test_hero_sample_opens_a_sample_result(app: Page):
-    expect(app.locator("#pr-h")).to_contain_text("honest feedback")
+    expect(app.locator("#pr-h")).to_contain_text("practice round")
     app.click("#hero-sample")
     expect(app.locator("#view-results")).to_be_visible()
 
@@ -698,7 +714,7 @@ def test_targeted_drill_from_the_nav(app: Page, clip: Path):
     # pick the second drill, try another prompt
     app.locator("#dr-list button").nth(1).click()
     expect(app.locator("#dr-badge")).to_have_text(re.compile(r"Drill 2 of \d"))
-    title = app.locator("#dr-title").inner_text()
+    title = app.locator("#dr-title").text_content()
     first_prompt = app.locator("#dr-prompt").inner_text()
     app.click("#dr-shuffle")
     expect(app.locator("#dr-prompt")).not_to_have_text(first_prompt)
@@ -713,6 +729,10 @@ def test_targeted_drill_from_the_nav(app: Page, clip: Path):
     expect(app.locator("nav button[data-view=drills]")).to_have_attribute("aria-current", "page")
     upload_and_analyze(app, clip)
     expect(app.locator("#goal-hero")).to_be_visible()
+    expect(app.locator("#goal-pop #goal-hero")).to_be_visible()   # first in a popup over Results
+    app.click("#goal-close")
+    expect(app.locator("#goal-pop")).to_be_hidden()
+    expect(app.locator("#re-compare #goal-hero")).to_be_visible()  # then at the top of the comparison
     expect(app.locator("#cmp-table")).to_be_hidden()        # no first attempt to compare with
     expect(app.locator("#results-back")).to_have_text("← Back to drills")
     app.click("#results-back")

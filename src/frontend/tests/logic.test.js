@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   num, fmt, pct, clock, questionOf, notGradedReason, graded, measures, longestLookaway,
   localFollowups, goalCheck, metricOf, goalText, fromFollowup, serverFollowups, keptOnServer, verdict, STAR, TIPS, prepPhase, thinkSeconds, reviewMoments,
-  paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText,
+  paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText, QUESTION_BANK, pickFresh, answerNotes,
   errorDetail, sentence, fromRag, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT,
   historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary, noIdentity, identityText, UPLOAD_LOST_AGAIN_TEXT,
   uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey, sameExercise,
@@ -991,4 +991,38 @@ test("the wait before trying a busy server again: its Retry-After seconds, 10 s 
     assert.equal(busyWaitSeconds(header), s, String(header));
   }
   assert.equal(busyWaitText(5), "Server busy, trying again in 5 s…");
+});
+
+test("keep going: a random question not yet seen, from the pool given; none when all are seen", () => {
+  const pool = [{ question_text: "A" }, { question_text: "B" }, { question_text: "C" }, null, { question_text: "" }];
+  assert.equal(pickFresh(pool, new Set(), () => 0).question_text, "A");
+  assert.equal(pickFresh(pool, new Set(), () => 0.99).question_text, "C");
+  assert.equal(pickFresh(pool, new Set(["A", "C"]), () => 0.5).question_text, "B");
+  assert.equal(pickFresh(pool, new Set(["A", "B", "C"])), null);
+  assert.equal(pickFresh(undefined, new Set()), null);
+  assert.ok(QUESTION_BANK.length >= 10 && QUESTION_BANK.every((q) => q.question_text.length > 10 && q.question_id === ""));
+});
+
+test("notes on your answer: the strongest skill to keep, a row per skill with the weakest marked, a quote for the margin", () => {
+  const r = {
+    evaluation: { evaluation: { scores: { structure: 4, specificity: 2 }, highest_priority_weakness: "specificity",
+      strengths: ["Clear order."], evidence: [{ dimension: "specificity", quote: "we did some stuff", explanation: "No numbers." }] },
+      rubric: { structure: "Uses STAR." } },
+    audio: { duration_s: 60, transcript: "Um, so, like, we did it.", metrics: { speaking_rate_wpm: 140, filler_count: 3 } },
+    visual: { windows: [{ gaze_on_camera_ratio: 0.8 }] },
+  };
+  const n = answerNotes(r);
+  assert.deepEqual(n.keep, { title: "Structure was your strongest part.", text: "Clear order." });
+  assert.deepEqual(n.rows.map((x) => x.key), ["structure", "specificity", "pace", "fillers", "eye"]);
+  assert.equal(n.rows[0].note, "Uses STAR.");                       // the rubric, when the grader quoted nothing
+  assert.equal(n.rows[1].note, "No numbers.");
+  assert.equal(n.rows.find((x) => x.weak).key, "specificity");
+  assert.deepEqual(n.margin, { quote: "we did some stuff", tip: "Try the same thought in one sentence." });
+  assert.equal(n.score, 3);
+  // no grade: the keep note and the margin come from the speech
+  const s = answerNotes({ audio: r.audio, visual: r.visual });
+  assert.equal(s.keep.title, "Your pace was easy to follow.");
+  assert.equal(s.margin.quote, "Um, so, like, we did it.");
+  assert.equal(s.score, null);
+  assert.deepEqual(answerNotes({}), { keep: null, rows: [], margin: null, score: null });
 });
