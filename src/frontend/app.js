@@ -1011,6 +1011,7 @@ const CAM_EMPTY_TEXT = $("cam-empty").querySelector("p").textContent;   // index
 // The camera can stop on its own (unplugged, or its permission taken back from the address bar): its tracks end. A
 // stream with no live track is no camera; the recorder can't start on it.
 const CAMERA_STOPPED_TEXT = "The camera stopped. Turn it on again.";
+const hasPicture = (s) => !s.getVideoTracks || s.getVideoTracks().length > 0;   // false for an "Audio only" stream
 const camLive = () => !!stream && stream.getTracks().some((t) => t.readyState !== "ended");
 function cameraStopped() { cameraOff(); showError(CAMERA_STOPPED_TEXT); }
 async function cameraOn() {
@@ -1028,10 +1029,13 @@ async function cameraOn() {
   const gen = camGen;
   const p = (async () => {
     let s;
+    const wantAudioOnly = audioOnly();
     try {
-      s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+      s = await navigator.mediaDevices.getUserMedia(wantAudioOnly ? { audio: true }
+        : { video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
     } catch {
-      if (gen === camGen) camMessage("Camera or microphone access was blocked. Allow it from the browser's address bar, or upload a video instead.");
+      if (gen === camGen) camMessage(wantAudioOnly ? "Microphone access was blocked. Allow it from the browser's address bar, or upload a recording instead."
+        : "Camera or microphone access was blocked. Allow it from the browser's address bar, or upload a video instead.");
       return false;
     }
     if (gen !== camGen || stream) { s.getTracks().forEach((t) => t.stop()); return !!stream; }
@@ -1076,6 +1080,8 @@ const GAZE_TEXT = {
 // still holds until the page is reloaded.
 $("gaze-live").checked = store.get("grc_live_gaze") !== "0";
 const gazeWanted = () => $("gaze-live").checked;
+$("audio-only").checked = store.get("grc_audio_only") === "1";
+const audioOnly = () => $("audio-only").checked;
 // One short fix per lighting problem (lighting.js flags), most important first.
 const LIGHT_TEXT = {
   backlit: "Bright light behind you: face the light or close the blind",
@@ -1102,7 +1108,7 @@ function drawLiveGaze(u) {
   $("gaze-text").textContent = GAZE_TEXT[u.status] || "";
 }
 function liveGazeOn() {
-  if (liveGaze || !stream || !gazeWanted()) return;
+  if (liveGaze || !stream || !gazeWanted() || !hasPicture(stream)) return;   // audio only: nothing to watch
   $("gaze-summary").hidden = true;
   recordingGaze = false;           // turned on during a take, they'd see only its end: no "Live estimate" for it
   liveGaze = startLiveGaze($("preview"), drawLiveGaze);
@@ -1124,7 +1130,10 @@ $("prefs-save").checked = store.get("grc_keep_prefs") !== "0";
 const keepPrefs = () => $("prefs-save").checked;
 $("prefs-save").addEventListener("change", (e) => {
   store.set("grc_keep_prefs", e.target.checked ? "1" : "0");
-  if (e.target.checked) { store.set("grc_think", $("think-opt").value); store.set("grc_live_gaze", $("gaze-live").checked ? "1" : "0"); }
+  if (e.target.checked) {
+    store.set("grc_think", $("think-opt").value); store.set("grc_live_gaze", $("gaze-live").checked ? "1" : "0");
+    store.set("grc_hide_video", hidePreview ? "1" : "0"); store.set("grc_audio_only", audioOnly() ? "1" : "0");
+  }
 });
 // One choice, two places: the checkbox under the camera and "Live hints" in Settings.
 function setLiveHints(on) {
@@ -1138,28 +1147,52 @@ $("st-live").addEventListener("change", (e) => setLiveHints(e.target.value === "
 
 // "Hide video": the camera keeps recording; only the live preview is covered (remembered per browser).
 let hidePreview = store.get("grc_hide_video") === "1";
+// The same choice is "Hide my video" beside the camera (Record), which can be set before the camera is on.
+// "Audio only" (same panel, `grc_audio_only`): the microphone alone is asked for and recorded, so there is no
+// preview, no live hints and no eye-contact feedback for that answer.
+const HIDDEN_TEXT = $("cam-hidden-text").textContent;
+const AUDIO_ONLY_TEXT = "Audio only. Your microphone is on; no video is recorded.";
 function applyHide() {
-  const live = !!stream;
-  $("cam-hide").hidden = !live;
+  const live = !!stream, mic = live && !hasPicture(stream);   // a live take with no picture
+  const off = audioOnly();
+  $("hide-video").checked = hidePreview;
+  $("hide-video").disabled = off; $("gaze-live").disabled = off;
+  $("cam-hide").hidden = !live || mic;
   $("cam-hide").textContent = hidePreview ? "Show video" : "Hide video";
   $("cam-hide").setAttribute("aria-pressed", String(hidePreview));
-  $("cam-hidden-note").hidden = !(live && hidePreview);
-  $("preview").closest(".stage-wrap").classList.toggle("no-preview", live && hidePreview);
+  $("cam-hidden-note").hidden = !(mic || (live && hidePreview));
+  $("cam-hidden-text").textContent = mic ? AUDIO_ONLY_TEXT : HIDDEN_TEXT;
+  $("preview").closest(".stage-wrap").classList.toggle("no-preview", mic || (live && hidePreview));
+  $("cam-on").textContent = off ? "Turn on microphone" : "Turn on camera";
 }
-$("cam-hide").addEventListener("click", () => {
-  hidePreview = !hidePreview;
-  store.set("grc_hide_video", hidePreview ? "1" : "0");
+function setHide(on) {
+  hidePreview = on;
+  if (keepPrefs()) store.set("grc_hide_video", on ? "1" : "0");
   applyHide();
+}
+$("cam-hide").addEventListener("click", () => setHide(!hidePreview));
+$("hide-video").addEventListener("change", (e) => setHide(e.target.checked));
+$("audio-only").addEventListener("change", async (e) => {
+  if (isRecording()) { e.target.checked = !e.target.checked; return; }   // not in the middle of a take
+  if (keepPrefs()) store.set("grc_audio_only", e.target.checked ? "1" : "0");
+  const wasOn = !!stream;
+  if (wasOn) cameraOff();                  // the stream in use is the other kind
+  applyHide();
+  if (wasOn) await cameraOn();
 });
+applyHide();
 
 function startRec() {
   if (!stream) return;
-  const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
+  const mic = !hasPicture(stream);         // "Audio only"
+  const mime = (mic ? ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]
+    : ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"])
     .find((m) => MediaRecorder.isTypeSupported(m)) || "";
   const mine = (chunks = []);                          // this take's data, never a later take's
   const owner = { retry, gen: answerGen, stream };     // who this take is for (finishRec)
   try {
-    recorder = owner.recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...REC_BITS });
+    recorder = owner.recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}),
+      ...(mic ? { audioBitsPerSecond: REC_BITS.audioBitsPerSecond } : REC_BITS) });
     recorder.ondataavailable = (e) => { if (e.data.size) mine.push(e.data); };
     recorder.onstop = () => finishRec(owner);
     recorder.start(1000);
@@ -1204,7 +1237,7 @@ function finishRec(owner) {
       "% of the time your face was visible. The analysis measures it properly.";
   } else drawLiveOff();
   const seconds = (performance.now() - recT0) / 1000;
-  const type = (recorder.mimeType || "video/webm").split(";")[0];
+  const type = (recorder.mimeType || (hasPicture(owner.stream) ? "video/webm" : "audio/webm")).split(";")[0];
   const ext = type.includes("mp4") ? ".mp4" : ".webm";
   const blob = new Blob(chunks, { type });
   recorder = null;

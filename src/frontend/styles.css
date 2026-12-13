@@ -1311,3 +1311,8 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 .metric .spark-pt { fill: var(--surface); stroke: var(--skill, var(--ink)); stroke-width: 1.25; }
 .metric .spark-dot, .metric[class*="skill-"] .spark-dot { fill: var(--skill, var(--plum)); }
 .metrics { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+
+/* ---------- MS5: "Hide my video" and "Audio only" beside the camera ---------- */
+.pref-line:has(input:disabled) { opacity: .5; }
+.pref-line:has(input:disabled) input { cursor: not-allowed; }
+.pref-line small { margin-top: 1px; }
