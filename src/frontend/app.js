@@ -2660,7 +2660,17 @@ $("goal-next").addEventListener("click", () => {
   // behind it and nothing seems to happen. Then bring the next steps into view and mark them for a moment.
   popGoal(false);
   const next = $("re-exercises").closest(".next-steps") || $("re-exercises");
-  next.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "nearest" });
+  // Beside the notes the next steps are a sticky column: already on screen once the notes have reached the top, so
+  // only scroll when they are still below that (scrollIntoView on a sticky box taller than the window moves the page
+  // down a bit more on every click). Stacked under the notes on a narrow screen, scroll to them as usual.
+  const behavior = REDUCED_MOTION ? "auto" : "smooth";
+  const side = next.closest(".results-side"), grid = next.closest(".results-grid");
+  const sticky = !!(side && window.getComputedStyle && getComputedStyle(side).position === "sticky");
+  if (!sticky) next.scrollIntoView({ behavior, block: "start" });
+  else if (grid && grid.getBoundingClientRect) {
+    const top = grid.getBoundingClientRect().top;
+    if (top > 16 && window.scrollBy) window.scrollBy({ top: top - 16, behavior });
+  }
   next.classList.remove("flash"); void next.offsetWidth; next.classList.add("flash");
   const first = $("re-exercises").querySelector("button");
   if (first) first.focus({ preventScroll: true });
