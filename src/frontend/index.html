@@ -337,12 +337,6 @@
         <section class="stack retry-main" aria-label="Your new attempt">
           <div class="coach-hero" id="retry-banner">
             <h1 id="retry-title">Retry this question</h1>
-            <span class="coach-goal" id="retry-goal"></span>
-            <span class="small muted" id="retry-when"></span>
-          </div>
-          <div class="qbox stack" style="gap:4px">
-            <span class="eyebrow" id="retry-q-label">Question</span>
-            <p id="retry-q"></p>
           </div>
           <div id="retry-kit-slot"></div>
           <details class="more alt-q" id="retry-alt">
@@ -360,6 +354,15 @@
           </details>
         </section>
         <aside class="retry-side stack">
+          <!-- what this take is for: the question and the goal, beside the camera rather than above it -->
+          <section class="side-note retry-brief stack" style="gap:10px">
+            <div class="stack" style="gap:4px">
+              <span class="eyebrow" id="retry-q-label">Question</span>
+              <p id="retry-q"></p>
+            </div>
+            <span class="coach-goal" id="retry-goal"></span>
+            <span class="small muted" id="retry-when"></span>
+          </section>
           <section class="side-note sage stack" style="gap:8px" id="retry-help" hidden>
             <div class="row" style="justify-content:space-between; gap:8px">
               <span class="eyebrow">Keep beside you</span>

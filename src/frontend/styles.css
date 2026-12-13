@@ -1262,3 +1262,32 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 @media (prefers-reduced-motion: reduce) {
   .btn, nav button, .option, .num-badge, .plus, .exercise, .metric, .tile, .score, .contrast-card { transition: none; transform: none !important; }
 }
+
+/* ---------- MS5: the popup gives the camera the room; the countdown scales with the camera ---------- */
+/* question and goal sit in the side column with the tips, so the left column is the title and the camera */
+.pop-box { width: min(1100px, 100%); }
+#view-retry .retry-grid { grid-template-columns: minmax(0, 1fr) 290px; }
+#view-retry .stage-wrap, #view-retry .dropzone { max-width: min(760px, max(320px, calc((100vh - 432px) * 16 / 9))); }
+.retry-brief { background: var(--surface); }
+.retry-brief #retry-q { font-family: var(--serif); font-weight: 500; font-size: 20px; line-height: 1.2; letter-spacing: -.005em; }
+#view-retry .coach-goal { align-self: flex-start; white-space: normal; font-size: 12.5px; line-height: 1.4; padding: 6px 10px; }
+#view-retry #retry-help-h { font-size: 19px; }
+#view-retry .retry-side { gap: 12px; }
+
+/* The think time and 3-2-1 are sized from the camera box itself, so they read the same in a small box and a big one.
+   While they show, the live-hint chips and "Hide video" step aside instead of sitting under the text. */
+.stage-wrap { container-type: size; }
+.stage-wrap:has(.prep:not([hidden])) :is(.gaze-chip, .light-chip, .cam-toggle, .rec-goal, .rec-badge) { visibility: hidden; }
+.prep { gap: min(12px, 3cqh); padding: min(20px, 5cqh) min(32px, 6cqw); background: rgba(28, 40, 33, .9); }
+.prep[data-phase="count"] { background: rgba(28, 40, 33, .8); }
+.prep-label { font-size: clamp(10px, 3.2cqh, 12px); }
+.prep-dial { flex: none; width: min(168px, 40cqh); height: min(168px, 40cqh); }
+.prep-dial .prep-num, .prep[data-phase="count"] .prep-dial .prep-num { font-size: min(76px, 20cqh); }
+.prep[data-phase="think"] .prep-dial .prep-num { font-size: min(34px, 9.5cqh); letter-spacing: -.02em; }
+.prep-q { font-family: var(--serif); font-size: clamp(15px, 5.6cqh, 22px); line-height: 1.25; max-width: min(44ch, 86cqw);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.prep .row { gap: 8px !important; }
+.prep .btn { min-height: clamp(32px, 10cqh, 40px); padding: 0 16px; font-size: clamp(13px, 3.8cqh, 14.5px); }
+.prep .btn.primary { background: var(--on-deep); border-color: var(--on-deep); color: var(--deep); }
+.prep .btn.primary:hover:not(:disabled) { background: #fff; border-color: #fff; box-shadow: none; }
+.video-empty .empty-h { font-size: clamp(20px, 7cqh, 26px); }
