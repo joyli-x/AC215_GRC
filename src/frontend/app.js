@@ -1155,8 +1155,9 @@ const AUDIO_ONLY_TEXT = "Audio only. Your microphone is on; no video is recorded
 function applyHide() {
   const live = !!stream, mic = live && !hasPicture(stream);   // a live take with no picture
   const off = audioOnly();
-  $("hide-video").checked = hidePreview;
-  $("hide-video").disabled = off; $("gaze-live").disabled = off;
+  $("hide-video").checked = $("retry-hide-video").checked = hidePreview;
+  $("retry-audio-only").checked = off;
+  $("hide-video").disabled = $("retry-hide-video").disabled = off; $("gaze-live").disabled = off;
   $("cam-hide").hidden = !live || mic;
   $("cam-hide").textContent = hidePreview ? "Show video" : "Hide video";
   $("cam-hide").setAttribute("aria-pressed", String(hidePreview));
@@ -1172,14 +1173,19 @@ function setHide(on) {
 }
 $("cam-hide").addEventListener("click", () => setHide(!hidePreview));
 $("hide-video").addEventListener("change", (e) => setHide(e.target.checked));
-$("audio-only").addEventListener("change", async (e) => {
+$("retry-hide-video").addEventListener("change", (e) => setHide(e.target.checked));
+// "Audio only" in either place (Record's panel, the exercise popup); `#audio-only` holds the choice.
+const setAudioOnly = async (e) => {
   if (isRecording()) { e.target.checked = !e.target.checked; return; }   // not in the middle of a take
+  $("audio-only").checked = e.target.checked;
   if (keepPrefs()) store.set("grc_audio_only", e.target.checked ? "1" : "0");
   const wasOn = !!stream;
   if (wasOn) cameraOff();                  // the stream in use is the other kind
   applyHide();
   if (wasOn) await cameraOn();
-});
+};
+$("audio-only").addEventListener("change", setAudioOnly);
+$("retry-audio-only").addEventListener("change", setAudioOnly);
 applyHide();
 
 function startRec() {
