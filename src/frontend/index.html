@@ -343,6 +343,11 @@
         <section class="stack retry-main" aria-label="Your new attempt">
           <div class="coach-hero" id="retry-banner">
             <h1 id="retry-title">Retry this question</h1>
+            <!-- the same two choices as beside the camera on Record: one state, shown in both places -->
+            <div class="retry-opts small">
+              <label><input type="checkbox" id="retry-hide-video"> Hide my video</label>
+              <label><input type="checkbox" id="retry-audio-only"> Audio only</label>
+            </div>
           </div>
           <div id="retry-kit-slot"></div>
           <details class="more alt-q" id="retry-alt">
@@ -778,7 +783,7 @@
           <span class="small">Works without this browser. Keep a copy somewhere safe.</span>
           <div class="row"><code class="mono code" id="st-code-text"></code><button type="button" class="btn small-btn" data-copy="st-code-text">Copy</button></div>
         </div>
-        <details class="more small">
+        <details class="more small" id="code-more">
           <summary>Withdraw with a code</summary>
           <div class="stack" style="gap:6px; margin-top:10px">
             <label for="code-in" class="small">Withdraw with a code (from another browser or device)</label>

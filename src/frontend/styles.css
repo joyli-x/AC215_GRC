@@ -1316,3 +1316,8 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 .pref-line:has(input:disabled) { opacity: .5; }
 .pref-line:has(input:disabled) input { cursor: not-allowed; }
 .pref-line small { margin-top: 1px; }
+#view-retry .coach-hero { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
+.retry-opts { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--mid); }
+.retry-opts label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.retry-opts input { width: 15px; height: 15px; accent-color: var(--accent); }
+.retry-opts label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
