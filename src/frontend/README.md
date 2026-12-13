@@ -131,9 +131,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   "Try the upload again" (`uploadStep`). **Length**: speech and face analysis each give up after
   900 s, and nginx waits up to 1900 s for `/analyze` (`nginx.conf`), so grading after them still fits; measured on
   Cloud Run, analysis takes about half to two thirds of the video's length (docs/evidence/ms3), so the limit is
-  10 minutes. A chosen file's duration is read first with a detached `<video>`; over 10 minutes it is refused with
-  its length and the limit before uploading (`MAX_VIDEO_S`, `videoTooLong`). When the browser can't read it (gives
-  up after 5 s or on error) the file is sent, the speech and face services measure it, and over 10 minutes
+  10 minutes. A chosen file's duration is read first with a detached `<video>`, before it replaces the answer on the
+  page; over 10 minutes it is refused with its length and the limit, and that answer stays (`MAX_VIDEO_S`,
+  `videoTooLong`, `chooseUpload`). When the browser can't read it (gives up after 5 s or on error) the file is taken
+  and sent, the speech and face services measure it, and over 10 minutes
   `/analyze` answers 422 with a message that is shown as is, without "Try the upload again" (`analysisFailure`).
   A 413 says the video is too large (`TOO_LARGE_TEXT`) only without a `detail` (nginx's body limit); api-service's
   (a round answer whose practice memory is too large) shows its text, to delete the memory in Settings. Neither
@@ -163,8 +164,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   recording runs is refused, and one chosen after a recording replaces the take (also right after Stop, before the
   recorder has handed the take over: see Follow-up): the Record tab drops its player,
   "Live estimate" and "Record again", so it never shows a take Analyze won't send. A file the page refuses (its type, such as an iPhone
-  .m4v the picker offers, over 500 MB, empty, or not a video dropped on the drop zone) only shows why: the answer
-  before it (a take with its player, or another video) stays, and Analyze with it. The file input is cleared once its file is read, so
+  .m4v the picker offers, over 500 MB, empty, over 10 minutes, or not a video dropped on the drop zone) only shows why: the answer
+  before it (a take with its player, or another video) stays, and Analyze with it. While a chosen video's length is
+  read (at most 5 s) the answer before it stays and Analyze waits ("Checking the video's length…"); a later choice
+  (also a refused one), a take or think time started, or the page left meanwhile wins and the video is dropped. The file input is cleared once its file is read, so
   choosing the same video again (after a take replaced it, or after it was refused) still counts. If the camera stops on its own (unplugged, or its permission taken back: its tracks
   end), the page turns it off, ends think time, gives back Start recording and Analyze and says "The camera stopped.
   Turn it on again."; the same if the recorder can't start. That message (only that one) goes when the camera is on again,
@@ -229,7 +232,9 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   was closed (an upload that fails) still shows in Settings.
 - **Processing**: "Analyzing your answer" shows four steps (`progress.js`): upload (real bytes sent), speech and
   eye contact (in parallel on the server), grading (skipped when there is no question). The server answers once,
-  so the server steps are estimates that never reach 100% before the answer arrives. Cancel stops the upload;
+  so the server steps are estimates that never reach 100% before the answer arrives. Upload is "Done" only once
+  `/analyze` is sent whole (the video, or its `upload_id` after storage answered the `PUT` with 2xx); until then a
+  full bar still reads as uploading. Cancel stops the upload;
   once the video is uploaded the server still finishes and saves the analysis, and a round answer still counts
   toward its round (the page reads the round again, see Practice rounds). Cancel also ends at once a wait for
   `GET /me` (the start-up one, or the one asked after a refused `POST /uploads`) and goes back to Record. After a
@@ -245,7 +250,10 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   only the browser whose `grc_learner` cookie saved the answer gets them, others get 404). A non-empty list
   (`{followups: [...]}`, a list or one item) replaces the cards, with `data-source` = `api`; a 404 (another
   browser's answer, or a result no longer stored), any other error, no answer or an empty list keeps the local
-  ones. A reply for a result no longer on screen, or older than the latest ask, is dropped. `goal.metric` is a
+  ones. A reply for a result no longer on screen, or older than the latest ask, is dropped, and so is one that
+  comes while an exercise started from this answer is open: the card that opened it stays. The page's own goals
+  are written as `followups.py` writes them (content: `content.scores.<dim>` `>=` one point up, at most 5), so its
+  card and the server's for the same weakness are the same exercise (`sameExercise`). `goal.metric` is a
   tracked measure (`filler_count`, `fillers_per_min`, `duration_s`, `speaking_rate_wpm`, `long_pause_count`,
   `gaze_on_camera`, `score_mean`) or a rubric dimension (`specificity`, `scores.specificity`,
   `content.scores.specificity`, or `score` with `area`); `op` is `<`, `<=`, `>`, `>=`, `==` (or
@@ -273,11 +281,18 @@ load (a cheap 304 when unchanged) and never pairs a new `app.js` with an older c
   on the Record page is set aside when an exercise starts (a retry, a drill, a round follow-up), which always starts with no take and never sends it, and comes back to the Record page
   when the exercise ends (its Back, the menu, or its own result) with its player and "Live estimate" (none for a chosen video), its `attempt_id`
   and its error with "Try the upload again", so Home's Continue shows it again (`keepRecordTake`, `restoreRecordTake`). Recording or
-  choosing another on the Record page replaces it as usual. Settings and Progress keep the retry:
-  their Back returns to the Follow-up page with its take, question and goal, also when one of them was already behind
-  it (Progress → Open → an exercise → Progress). After a failed upload there, the line next to "Try the upload again"
-  says just that: "Your recording is kept while you stay on this exercise (Back from Settings or Progress returns
-  here); Home, Drills or this page's Back discards it." (the Record page keeps "…until you record or choose another").
+  choosing another on the Record page replaces it as usual. Settings, Progress and Results (the menu's tab for a
+  retry or follow-up) keep the retry: their Back returns to the Follow-up page with its take, question and goal, also
+  when one of them was already behind it (Progress → Open → an exercise → Progress). Results' Back says so ("← Back
+  to the exercise") while that page is open, and goes where it usually does once the exercise has ended (`resultsBack`;
+  a past answer opened from Progress goes back to Progress first). Pressing the button that opened that exercise
+  again on Results ("Retry this question", its Next steps card or "Try again") does the same while the page has a
+  take: the same kind, answer, goal and question (`sameExercise` in `logic.js`) is the open exercise, so it goes back
+  to it instead of starting it afresh. Any other exercise or question started from Results ("Try a different
+  question", "Next question", another card) discards the take. After a failed upload there, the line next to "Try
+  the upload again" says just that: "Your recording is kept while you stay on this exercise (Back from Settings,
+  Progress or Results returns here); Home, Drills, this page's Back, or starting another exercise or question
+  discards it." (the Record page keeps "…until you record or choose another").
   **Speech extras**: *Pace over time* charts words per minute in 10-second stretches (every 5 s) with the 120–160
   band shaded and one sentence on the shape (steady, sped up, slowed down); it uses the audio service's
   `rate_mode`, so with "articulation" pauses don't count as speaking time and the chart agrees with the Speaking
@@ -342,7 +357,7 @@ Look: one colour per skill (content, speech, eye contact) used in Results, Drill
 the system and the toggle in the top bar overrides it (localStorage `grc_theme`).
 
 Back buttons: Record → Home, Follow-up → Results (or Drills), Results → Home (or Progress or Drills when opened from
-there), Drills, Progress and Settings → the page you came from. Those three retrace the way you came (Record → Settings →
+there; the Follow-up page while it is still open), Drills, Progress and Settings → the page you came from. Those three retrace the way you came (Record → Settings →
 Progress: Back, Back is Record), and one opened again from the menu goes back where it went the first time, so Back
 never bounces between two of them. They skip the processing screen, a Follow-up page whose retry has ended
 (answered, or its round deleted), and Record once nothing is chosen there and no take of its own waits (its answer

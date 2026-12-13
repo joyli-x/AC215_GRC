@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import {
   num, fmt, pct, clock, questionOf, notGradedReason, graded, measures, longestLookaway,
   localFollowups, goalCheck, metricOf, goalText, fromFollowup, serverFollowups, keptOnServer, verdict, STAR, TIPS, prepPhase, thinkSeconds, reviewMoments,
-  paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText,
+  paceSeries, paceSummary, findHedges, hedgeCounts, noExercisesText, QUESTION_BANK, pickFresh, answerNotes,
   errorDetail, sentence, fromRag, fallsBackToQuestions, roundFallbackNote, ROUNDS_NEED_COOKIES_TEXT, CALIBRATION_NEEDS_COOKIES_TEXT,
   historyNote, forgetText, profileTooLong, PROFILE_MAX_CHARS, healthSummary, noIdentity, identityText, UPLOAD_LOST_AGAIN_TEXT,
-  uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey,
+  uploadStep, MULTIPART_MAX_BYTES, videoType, questionKey, sameExercise,
   uploadErrorText, TOO_LARGE_TEXT, uploadRoute, NEEDS_COOKIES_TEXT, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish,
   MAX_VIDEO_S, videoTooLong, recordingStoppedText, recordingShare, liveHintsOffText, sessionIdProblem, SESSION_ID_NEEDS_COOKIES_TEXT,
   SESSION_ID_RESERVED_TEXT, followupRoundGone, ANALYSIS_MAY_FINISH_TEXT, RESULT_NOT_STORED_TEXT,
@@ -129,7 +129,7 @@ test("localFollowups: content first, at most two, one goal each", () => {
   const xs = localFollowups(r);
   assert.equal(xs.length, 2);
   assert.deepEqual(xs.map((x) => x.area), ["specificity", "fillers"]);
-  assert.deepEqual(xs[0].goal, { metric: "specificity", op: ">", target: 2 });
+  assert.deepEqual(xs[0].goal, { metric: "content.scores.specificity", op: ">=", target: 3 });
   assert.deepEqual(xs[1].goal, { metric: "filler_count", op: "<", target: 3 });
   assert.equal(xs[1].baseline, 5);
 });
@@ -157,6 +157,37 @@ test("localFollowups adds the interviewer's follow-up as an optional extra", () 
   const xs = localFollowups(r);
   assert.equal(xs.at(-1).optional, true);
   assert.equal(xs.at(-1).question, "What would you do differently?");
+});
+
+test("localFollowups writes each goal as api-service's followups.py does, so its card and the server's are the same exercise", () => {
+  // followups.py exercises(): one point up on the weakest dimension (at most 5), then the delivery and eye-contact goals
+  const SERVER = {
+    specificity: { metric: "content.scores.specificity", op: ">=", target: 3 },
+    fillers: { metric: "filler_count", op: "<", target: 3 },
+    length: { metric: "duration_s", op: "<", target: 90 },
+    pace: { metric: "speaking_rate_wpm", op: "between", target: [120, 160] },
+    pauses: { metric: "long_pause_count", op: "<=", target: 1 },
+    "eye contact": { metric: "lookaway_s", op: "<=", target: 4 },
+  };
+  const first = (r, noGrade = true) => { if (noGrade) r.evaluation = null; return localFollowups(r)[0]; };
+  const away = result();
+  away.visual.windows = [0, 2, 4, 6].map((t) => ({ start: t, end: t + 2, face_visible: true, gaze_on_camera_ratio: 0.1 }));
+  const picks = [first(result(), false), first(withAudio({ filler_count: 5 })), first(withAudio({}, { duration_s: 150 })),
+    first(withAudio({ speaking_rate_wpm: 190 })), first(withAudio({ long_pause_count: 3 })), first(away)];
+  for (const x of picks) assert.deepEqual(x.goal, SERVER[x.area], x.area);
+  assert.deepEqual(picks.map((x) => x.area), Object.keys(SERVER));
+  const half = result();
+  half.evaluation.evaluation.scores.specificity = 4.5;                // never above the rubric's 5
+  assert.equal(first(half, false).goal.target, 5);
+  // its card opens the same exercise as the server's card for that weakness: the same kind, title, goal and goal text
+  const r = result();
+  const server = fromFollowup({ kind: "content", area: "specificity", instruction: "Answer again, focusing on specificity.",
+    baseline: 2, goal: SERVER.specificity }, r);
+  const local = fromFollowup(localFollowups(r)[0], r);
+  const open = (x) => ({ parent: "s1", exercise: x, result: r, question: x.question });
+  assert.equal(sameExercise(open(local), open(server)), true);
+  assert.equal(local.goalText, "specificity at least 3 / 5 (now 2 / 5)");
+  assert.equal(local.goalText, server.goalText);
 });
 
 test("metricOf resolves aliases, measures and rubric dimensions", () => {
@@ -883,6 +914,38 @@ test("questionKey changes with the question, so an attempt_id is never reused fo
   assert.equal(questionKey(null), "");
 });
 
+test("sameExercise: the open exercise again (same kind, answer, exercise and question), never another", () => {
+  const q = { question_id: "", question_text: "Tell me about a project." };
+  const goal = { metric: "content.scores.specificity", op: ">=", target: 3, area: "specificity", baseline: 2 };
+  const x = { kind: "Content", title: "Strengthen Specificity", goal };
+  const open = { parent: "s1", exercise: x, result: { session_id: "s1" }, question: q, attempt: 2, when: "Dec 1" };
+  // new objects for the same exercise, a newer "now" and another copy of the answer (Progress' Open) are the same
+  assert.equal(sameExercise(open, { ...open, exercise: { ...x, goal: { ...goal, baseline: 3 }, goalText: "new" },
+    result: { session_id: "s1" }, question: { ...q }, attempt: 3, when: "" }), true);
+  const retry = { parent: "s1", exercise: { title: "Retry this question", goal: null }, question: q };
+  assert.equal(sameExercise(retry, { ...retry, exercise: { title: "Retry this question", goal: null } }), true);
+  const drill = { parent: "", drill: "setup", promptIndex: 0, exercise: { kind: "Drill · STAR", title: "The 10-second setup",
+    goal: { metric: "structure", op: ">=", target: 4 } }, question: { question_id: "d1", question_text: "A prompt" } };
+  assert.equal(sameExercise(drill, { ...drill }), true);
+  for (const [what, a, b] of [
+    ["a drill", open, { ...open, drill: "setup" }],
+    ["another drill", drill, { ...drill, drill: "action" }],
+    ["a round's follow-up", open, { ...open, round: true }],
+    ["another answer's", open, { ...open, parent: "s2" }],
+    ["another kind", open, { ...open, exercise: { ...x, kind: "Delivery" } }],
+    ["another title", open, { ...open, exercise: { ...x, title: "Retry this question" } }],
+    ["another goal metric", open, { ...open, exercise: { ...x, goal: { ...goal, metric: "content.scores.relevance" } } }],
+    ["another goal op", open, { ...open, exercise: { ...x, goal: { ...goal, op: ">" } } }],
+    ["another goal target", open, { ...open, exercise: { ...x, goal: { ...goal, target: 4 } } }],
+    ["no goal", open, { ...open, exercise: { ...x, goal: null } }],
+    ["another question", open, { ...open, question: { ...q, question_text: "Another question." } }],
+    ["no question", open, { ...open, question: null }],
+  ]) {
+    assert.equal(sameExercise(a, b), false, what);
+    assert.equal(sameExercise(b, a), false, what);
+  }
+});
+
 test("a round's answers: the server's record wins for a question it lists; the rest of this browser's stays", () => {
   const local = { q1: { session_id: "s-retry", mean: 4 }, q2: { session_id: "s2", mean: 3 } };
   const server = { q1: { session_id: "s-first", mean: 2 }, q3: { session_id: "s3", mean: null } };
@@ -928,4 +991,38 @@ test("the wait before trying a busy server again: its Retry-After seconds, 10 s 
     assert.equal(busyWaitSeconds(header), s, String(header));
   }
   assert.equal(busyWaitText(5), "Server busy, trying again in 5 s…");
+});
+
+test("keep going: a random question not yet seen, from the pool given; none when all are seen", () => {
+  const pool = [{ question_text: "A" }, { question_text: "B" }, { question_text: "C" }, null, { question_text: "" }];
+  assert.equal(pickFresh(pool, new Set(), () => 0).question_text, "A");
+  assert.equal(pickFresh(pool, new Set(), () => 0.99).question_text, "C");
+  assert.equal(pickFresh(pool, new Set(["A", "C"]), () => 0.5).question_text, "B");
+  assert.equal(pickFresh(pool, new Set(["A", "B", "C"])), null);
+  assert.equal(pickFresh(undefined, new Set()), null);
+  assert.ok(QUESTION_BANK.length >= 10 && QUESTION_BANK.every((q) => q.question_text.length > 10 && q.question_id === ""));
+});
+
+test("notes on your answer: the strongest skill to keep, a row per skill with the weakest marked, a quote for the margin", () => {
+  const r = {
+    evaluation: { evaluation: { scores: { structure: 4, specificity: 2 }, highest_priority_weakness: "specificity",
+      strengths: ["Clear order."], evidence: [{ dimension: "specificity", quote: "we did some stuff", explanation: "No numbers." }] },
+      rubric: { structure: "Uses STAR." } },
+    audio: { duration_s: 60, transcript: "Um, so, like, we did it.", metrics: { speaking_rate_wpm: 140, filler_count: 3 } },
+    visual: { windows: [{ gaze_on_camera_ratio: 0.8 }] },
+  };
+  const n = answerNotes(r);
+  assert.deepEqual(n.keep, { title: "Structure was your strongest part.", text: "Clear order." });
+  assert.deepEqual(n.rows.map((x) => x.key), ["structure", "specificity", "pace", "fillers", "eye"]);
+  assert.equal(n.rows[0].note, "Uses STAR.");                       // the rubric, when the grader quoted nothing
+  assert.equal(n.rows[1].note, "No numbers.");
+  assert.equal(n.rows.find((x) => x.weak).key, "specificity");
+  assert.deepEqual(n.margin, { quote: "we did some stuff", tip: "Try the same thought in one sentence." });
+  assert.equal(n.score, 3);
+  // no grade: the keep note and the margin come from the speech
+  const s = answerNotes({ audio: r.audio, visual: r.visual });
+  assert.equal(s.keep.title, "Your pace was easy to follow.");
+  assert.equal(s.margin.quote, "Um, so, like, we did it.");
+  assert.equal(s.score, null);
+  assert.deepEqual(answerNotes({}), { keep: null, rows: [], margin: null, score: null });
 });

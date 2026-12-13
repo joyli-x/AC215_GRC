@@ -10,9 +10,10 @@ import {
   memoryTooLarge, notCountedText,
   calibrationStillMeasured, calibrationRetryable, serverBusy, BUSY_RETRIES, busyWaitSeconds, busyWaitText,
   noIdentity, identityText, fromRag, followupRoundGone, FOLLOWUP_BANK_CHANGED_TEXT, mergeAnswered,
-  profileTooLong, healthSummary, uploadStep, videoType, questionKey,
+  profileTooLong, healthSummary, uploadStep, videoType, questionKey, sameExercise,
   uploadRoute, uploadNotFound, uploadLost, uploadAlreadyAnalyzed, analysisFailure, analysisMayFinish, MAX_VIDEO_S, videoTooLong, recordingStoppedText,
   sessionIdProblem, recordingShare, liveHintsOffText, withdrawCode, addWithdrawCode, withdrawCodesFrom, withdrawnText,
+  QUESTION_BANK, pickFresh, answerNotes,
 } from "./logic.js";
 import { TRACKS, drillById, nextDrill, drillExercise, drillForMetric } from "./drills.js";
 import { STEPS, analysisProgress, WAIT_TIPS } from "./progress.js";
@@ -35,6 +36,7 @@ let question = null;           // {question_id, question_text, company_context?}
 let picked = null;             // the question chosen on the Practice page (a retry borrows `question`)
 let retry = null;              // {parent, question, exercise, when} while preparing a retry
 let lastResult = null, resultGoal = null, resultExercise = null;
+let goalFresh = false, resultTry = null;   // the goal popup is still to show; which try this answer was
 const answeredTexts = new Set(); // questions answered in this tab: "Try a different question" skips them
 let homeQs = [];                 // questions shown on Home or fetched for "Try a different question"
 let current = "practice", trail = [];   // the pages behind this one, oldest first: Back on Progress, Settings, Drills
@@ -167,11 +169,20 @@ async function request(path, { busy = null, ...opts } = {}) {
 
 /* ---------- views ---------- */
 // Next to "Try the upload again": how long the take is kept where the answer kit is. A Follow-up page's take goes when
-// the page is left by Home, Drills or its own Back (leaveRetry); only Settings' and Progress' Back come back to it.
+// the page is left by Home, Drills or its own Back (leaveRetry), or another exercise or question starts from Results
+// (openExercise, pickQuestion); Settings', Progress' and Results' Back come back to it, and so does that exercise again.
 const KEPT_ON_RECORD_TEXT = "Your recording is kept until you record or choose another.";
-const KEPT_ON_EXERCISE_TEXT = "Your recording is kept while you stay on this exercise (Back from Settings or Progress returns here); " +
-  "Home, Drills or this page's Back discards it.";
-// `back`: Results' Back, to a fixed page (resultsFrom) that may no longer be on the trail.
+const KEPT_ON_EXERCISE_TEXT = "Your recording is kept while you stay on this exercise (Back from Settings, Progress or Results " +
+  "returns here); Home, Drills, this page's Back, or starting another exercise or question discards it.";
+// Results' Back: the page Results was opened from (resultsFrom). Home and Drills would end a Follow-up page still
+// open (the menu's Results tab leads there from it), so Back goes to that page instead, with its take; a past answer
+// opened from Progress goes back to Progress, whose Back then returns to it.
+const resultsBack = () => (retry && resultsFrom !== "progress" ? "retry" : resultsFrom);
+function drawResultsBack() {
+  const to = resultsBack();
+  $("results-back").textContent = "← Back to " + (to === "retry" ? "the exercise" : { progress: "progress", drills: "drills" }[to] || "home");
+}
+// `back`: Results' Back, to a page (resultsBack) that may no longer be on the trail.
 function show(name, back = false) {
   if (["practice", "record", "drills"].includes(name)) leaveRetry();   // a retry lives on its own page
   if (name === "record" || name === "retry") {
@@ -182,8 +193,8 @@ function show(name, back = false) {
   // A page already on the trail cuts it back to there (Back retraces the way and never bounces between two pages);
   // any other puts the page being left on it, except on a Back. An open Follow-up or drill page (retry set) that the
   // cut would drop, or that is the page being left, goes back on the end: Back on Settings and Progress returns to it
-  // with its take, however the way there went. Their own Back never puts it back (it would have picked that page),
-  // and its own Back ends the retry, so Back can't loop.
+  // with its take, however the way there went (Results' Back too: resultsBack). Their own Back never puts it back (it
+  // would have picked that page), and its own Back ends the retry, so Back can't loop.
   if (name !== current && name !== "processing") {
     const i = trail.indexOf(name);
     const keepRetry = !!retry && name !== "retry" && i >= 0 && (current === "retry" || trail.indexOf("retry") > i);
@@ -191,7 +202,16 @@ function show(name, back = false) {
     if (keepRetry) trail.push("retry");
     current = name;
   }
-  for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "view-" + name;
+  // An exercise (and its analysis) is a popup: the page it came from stays drawn behind it, inert.
+  const popup = name === "retry" || (name === "processing" && !!retry);
+  const behind = popup ? "view-" + (retry && retry.drill ? "drills" : retry && retry.round ? "practice" : lastResult ? "results" : "practice") : "";
+  for (const s of document.querySelectorAll("main > section")) {
+    s.hidden = s.id !== "view-" + name;
+    if (s.id === behind) { s.setAttribute("data-behind", ""); s.setAttribute("inert", ""); }
+    else { s.removeAttribute("data-behind"); s.removeAttribute("inert"); }
+  }
+  document.body.classList.toggle("popup-open", popup);
+  if (name !== "results") popGoal(false);
   const retryTab = retry && retry.drill ? "drills" : "results";
   const tab = name === "processing" ? (retry ? retryTab : "practice") : name === "retry" ? retryTab
     : name === "record" ? "practice" : name;
@@ -202,7 +222,7 @@ function show(name, back = false) {
   // run with nothing on screen showing it.
   if (!["record", "retry"].includes(name) && !isRecording()) cameraOff();
   if (name === "record") drawSidNote();
-  if (name !== "results") $("rv-video").pause();
+  if (name === "results") drawResultsBack(); else $("rv-video").pause();
   if (name === "progress") loadProgress();
   if (name === "drills") renderDrills();
   if (name === "settings") { showCode(); loadMemory(); loadMe(); }   // always what the server has now
@@ -270,16 +290,22 @@ async function loadCompanies() {
 }
 
 // The three ways to start: each card opens in place; opening one closes the other.
+// Home's ways to start: one open at a time, so the page fits on one screen.
 function openOption(id, open) {
   const t = $(id + "-toggle"), body = $(id + "-body");
   t.setAttribute("aria-expanded", String(open));
   body.hidden = !open;
   $(id).classList.toggle("open", open);
 }
-["opt-jd", "opt-own"].forEach((id) => $(id + "-toggle").addEventListener("click", () => {
-  const open = $(id + "-toggle").getAttribute("aria-expanded") !== "true";
-  ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === id && open));
-  if (open) $(id === "opt-jd" ? "jd" : "own-q").focus();
+// An accordion: the résumé + job description card starts open (index.html); clicking another card's row opens it and
+// closes the rest. Clicking the open card's row leaves it open.
+const OPTIONS = ["opt-jd", "opt-own", "opt-skip"];
+const OPTION_FOCUS = { "opt-jd": "jd", "opt-own": "own-q", "opt-skip": "q-random" };
+function openOnly(id) { OPTIONS.forEach((o) => openOption(o, o === id)); }
+OPTIONS.forEach((id) => $(id + "-toggle").addEventListener("click", () => {
+  const was = $(id + "-toggle").getAttribute("aria-expanded") === "true";
+  openOnly(id);
+  if (!was) $(OPTION_FOCUS[id]).focus();
 }));
 
 let chosen = false;              // a question (or "no question") has been picked on Home
@@ -324,6 +350,12 @@ function showContinue() {
 }
 $("q-continue-go").addEventListener("click", () => show("record"));
 $("q-skip").addEventListener("click", () => pickQuestion(null, { skipped: true }));
+// "Try a random question": one from the built-in list not answered in this tab (any, once all have been)
+$("q-random").addEventListener("click", () => {
+  const q = pickFresh(QUESTION_BANK, answeredTexts) || pickFresh(QUESTION_BANK, new Set());
+  pickQuestion(q);
+  $("q-chosen-label").textContent = "A random question";
+});
 $("record-back").addEventListener("click", () => { if (!isRecording()) show("practice"); });
 $("q-change").addEventListener("click", () => { if (!isRecording()) show("practice"); });
 $("own-q-go").addEventListener("click", () => {
@@ -587,7 +619,7 @@ function newRound(r) {
 }
 $("round-new").addEventListener("click", () => {
   newRound(null);
-  ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === "opt-jd"));
+  openOnly("opt-jd");
   $("q-list").replaceChildren();
 });
 // A tracked answer came back: mark it in the round. A question already marked keeps its first answer, as the server
@@ -696,19 +728,20 @@ const MEM_DELETING_TEXT = "Wait a moment: your practice memory is being deleted,
 const ROUND_DELETED_TEXT = "Your practice memory was deleted, and its practice round with it. Start a new round or pick another question.";
 $("mem-delete").addEventListener("click", async () => {
   const s = $("mem-delete-status");
+  if (memDeletes) return;                                 // one at a time: a second one's 404 would hide "Deleted."
   // never under a take: its round question would be gone under it
   if (isRecording() || prep) { s.textContent = "Stop your recording first."; return; }
   if (!window.confirm("Delete your saved résumé, job description, practice rounds and coaching history? Your saved answers stay in your history. This can't be undone.")) return;
   s.textContent = "Deleting…";
   let text = "Deleted.";
-  memDeletes++; memDeletesSent++;
+  memDeletes++; memDeletesSent++; $("mem-delete").disabled = true;
   try { await request("/learner/memory", { method: "DELETE" }); }
   catch (e) {
     // 404: there was none (Delete stays offered when the read failed): the same clean-up, without "Deleted."
     if (e.status !== 404) { s.textContent = "Couldn't delete: " + e.message; return; }
     text = "There was no practice memory to delete.";
   } finally {
-    memDeletes--; memDeleteEnd = memorySeq;
+    memDeletes--; memDeleteEnd = memorySeq; $("mem-delete").disabled = false;
     if ($("go-hint").textContent === MEM_DELETING_TEXT) goHint();
   }
   // A round question picked on Home is gone too: the Record page falls back to "no question", as Skip does. One
@@ -756,8 +789,10 @@ function setRetry(r) {
   const ended = !r && !!retry;
   if (ended) question = picked;            // back to the Practice page's own question
   retry = r;
+  drawResultsBack();                       // a Delete's answer can end a round follow-up under Results
   $("rec-goal").hidden = true; $("rec-limit").textContent = "";
   $("retry-alt").open = false; $("retry-alt-status").textContent = ""; $("retry-own").value = "";
+  $("retry-regen").disabled = !!r && regenFor === r;     // busy only for the exercise still asking
   if (!r) { if (ended) restoreRecordTake(); return; }
   const x = r.exercise || {};
   $("retry-kind").textContent = x.kind ? x.kind + " exercise" : "Retry";
@@ -813,8 +848,10 @@ function restoreRecordTake() {
   showError(k.err, k.canRetry);
 }
 // The Follow-up page for exercise `r` (startRetry, startRoundFollowup, startDrill). It starts with no take: the Record
-// page's own is set aside first.
+// page's own is set aside first. The exercise already open with a take (Results' "Retry this question", Next steps
+// card or "Try again" pressed once more) goes back to its page with the take instead, as Results' Back does.
 function openExercise(r) {
+  if (retry && file && sameExercise(retry, r)) return show("retry");
   keepRecordTake();
   resetAnswer();
   question = r.question;
@@ -835,6 +872,21 @@ $("retry-back").addEventListener("click", () => {
   show(drill ? "drills" : inRound ? "practice" : lastResult ? "results" : "practice");
 });
 
+// "Hide tips" on the exercise popup: the tips fold away and stay folded for the next exercise too.
+function drawTipsToggle() {
+  const off = store.get("grc_tips") === "off";
+  $("retry-help-body").hidden = off;
+  $("retry-tips-toggle").textContent = off ? "Show tips" : "Hide tips";
+  $("retry-tips-toggle").setAttribute("aria-expanded", String(!off));
+  $("st-tips").value = off ? "off" : "on";           // Settings shows the same choice
+}
+$("st-tips").addEventListener("change", (e) => { store.set("grc_tips", e.target.value === "off" ? "off" : "on"); drawTipsToggle(); });
+$("retry-tips-toggle").addEventListener("click", () => {
+  store.set("grc_tips", store.get("grc_tips") === "off" ? "on" : "off");
+  drawTipsToggle();
+});
+drawTipsToggle();
+
 /* "Answer a different question": same exercise and goal, a new question (written or suggested). Not during a
    recording or think time: the recording, or the countdown showing the question, would be for the old one. */
 const COUNTDOWN_BUSY_TEXT = "Cancel the countdown first, then change the question.";
@@ -854,6 +906,7 @@ $("retry-own-go").addEventListener("click", () => {
   if (!text) { $("retry-own").focus(); return; }
   useRetryQuestion({ question_id: "", question_text: text }, "Your question");
 });
+let regenFor = null;                       // the exercise whose "Suggest a new question" is still asking the server
 $("retry-regen").addEventListener("click", async () => {
   const mine = retry, take = file;
   if (!mine || isRecording()) return;
@@ -867,7 +920,7 @@ $("retry-regen").addEventListener("click", async () => {
     return useRetryQuestion(drillExercise(d, mine.promptIndex, null, drillPool).question, "Drill prompt");
   }
   const jd = $("jd").value.trim(), cv = $("cv").value.trim();
-  btn.disabled = true;
+  btn.disabled = true; regenFor = mine;
   try {
     if (jd && cv) {                      // the role from Home: ask the bank again, skip what we've shown
       // one that came too late on the press before (below) goes first, without asking again
@@ -898,7 +951,11 @@ $("retry-regen").addEventListener("click", async () => {
     }
     status.textContent = jd && cv ? "No other questions matched. Write your own above."
       : "To get suggestions, paste a job description and résumé on Home, or write your own above.";
-  } finally { btn.disabled = false; if (status.textContent.startsWith("Finding")) status.textContent = ""; }
+  } finally {
+    if (regenFor === mine) regenFor = null;
+    // another exercise opened meanwhile has its own button and status (setRetry)
+    if (retry === mine) { btn.disabled = false; if (status.textContent.startsWith("Finding")) status.textContent = ""; }
+  }
 });
 
 // "Last time": the evidence for this exercise, or a summary of the previous answer for a plain retry.
@@ -1062,10 +1119,22 @@ function drawLiveOff() {
   $("gaze-summary").hidden = false; $("gaze-summary").textContent = liveHintsOffText(liveOff);
   return true;
 }
-$("gaze-live").addEventListener("change", (e) => {
-  store.set("grc_live_gaze", e.target.checked ? "1" : "0");
-  if (e.target.checked) liveGazeOn(); else { liveGazeOff(); $("gaze-summary").hidden = true; }
+// "Remember these for next time" (Record): unticked, think time and live hints change for this visit only.
+$("prefs-save").checked = store.get("grc_keep_prefs") !== "0";
+const keepPrefs = () => $("prefs-save").checked;
+$("prefs-save").addEventListener("change", (e) => {
+  store.set("grc_keep_prefs", e.target.checked ? "1" : "0");
+  if (e.target.checked) { store.set("grc_think", $("think-opt").value); store.set("grc_live_gaze", $("gaze-live").checked ? "1" : "0"); }
 });
+// One choice, two places: the checkbox under the camera and "Live hints" in Settings.
+function setLiveHints(on) {
+  $("gaze-live").checked = on; $("st-live").value = on ? "1" : "0";
+  if (keepPrefs()) store.set("grc_live_gaze", on ? "1" : "0");
+  if (on) liveGazeOn(); else { liveGazeOff(); $("gaze-summary").hidden = true; }
+}
+$("st-live").value = $("gaze-live").checked ? "1" : "0";
+$("gaze-live").addEventListener("change", (e) => setLiveHints(e.target.checked));
+$("st-live").addEventListener("change", (e) => setLiveHints(e.target.value === "1"));
 
 // "Hide video": the camera keeps recording; only the live preview is covered (remembered per browser).
 let hidePreview = store.get("grc_hide_video") === "1";
@@ -1109,6 +1178,7 @@ function startRec() {
   if (!drawLiveOff()) $("gaze-summary").hidden = true;        // the last take's "Live estimate" goes
   $("rec-time").textContent = "0:00";
   $("rec-badge").hidden = false;
+  deskState("rec");
   $("rec-goal").hidden = !(retry && retry.exercise && retry.exercise.goalText);
   const limit = recLimit();
   $("rec-limit").textContent = limit ? " / " + clock(limit) : "";
@@ -1147,6 +1217,7 @@ function finishRec(owner) {
   $("rec-start").hidden = false; $("rec-stop").hidden = true; $("rec-redo").hidden = false;
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
   setFile(new File([blob], "answer-" + stamp + ext, { type }), "recorded", seconds);
+  deskState("done");
   if (recCapped && file) $("go-hint").textContent = recordingStoppedText(MAX_REC_S) + (question ? "" : " No question chosen: content won't be graded.");
 }
 // A take whose answer was reset or replaced after Stop (the menu or Back left its exercise, an exercise started, a
@@ -1157,13 +1228,35 @@ function dropTake(owner) {
   if (stream === owner.stream) cameraOff();
   $("rec-badge").hidden = true; $("rec-badge").classList.remove("over"); $("rec-goal").hidden = true;
   $("rec-start").hidden = false; $("rec-stop").hidden = true;
+  deskState("idle");
+}
+// The recording desk's labels (Record page): where the take is, and a calm word during the countdown.
+function deskState(k) {
+  const DESK = {
+    idle: ["01 / Get ready", "Standby", "Want a moment to think?", "Pick how long you see the question before the 3-2-1. Kept for every question."],
+    prep: ["02 / Your take", "Get ready", "A pause is okay.", "If you lose your place, take a breath and keep going."],
+    rec: ["02 / Your take", "Recording", "A pause is okay.", "If you lose your place, take a breath and keep going."],
+    done: ["03 / Send it", "Take ready", "Happy with it?", "Analyze it, or record again: nothing is sent until you press Analyze."],
+  };
+  const [step, state, h, p] = DESK[k];
+  $("desk-step").textContent = step; $("desk-state").textContent = state;
+  $("desk-state").dataset.state = k;
+  $("think-h").textContent = h; $("think-p").textContent = p;
 }
 // Think time and a 3-2-1 countdown before the recorder starts (logic.js prepPhase). The camera and the
 // live hints are already on, so this is also the time to fix the light. The length is a choice kept for every
 // question (localStorage `grc_think`), read from the select itself, so it holds with storage blocked too; "No think
 // time" still keeps the countdown.
 $("think-opt").value = String(thinkSeconds(store.get("grc_think")));
-$("think-opt").addEventListener("change", (e) => store.set("grc_think", String(thinkSeconds(e.target.value))));
+// The same choice is in Settings ("Think time"); either select sets both.
+function setThink(value) {
+  const v = String(thinkSeconds(value));
+  $("think-opt").value = v; $("st-think").value = v;
+  if (keepPrefs()) store.set("grc_think", v);
+}
+$("st-think").value = $("think-opt").value;
+$("think-opt").addEventListener("change", (e) => setThink(e.target.value));
+$("st-think").addEventListener("change", (e) => setThink(e.target.value));
 function beginPrep() {
   if (!stream || prep || isRecording()) return;
   if (!camLive()) return cameraStopped();
@@ -1172,16 +1265,21 @@ function beginPrep() {
   $("prep-q").textContent = question && question.question_text
     ? "“" + question.question_text + "”" : "No question: answer whatever you'd like to practice.";
   $("prep").hidden = false;
+  deskState("prep");
   $("rec-start").hidden = true; $("rec-redo").hidden = true;
   $("go").disabled = true;               // no Analyze during think time: the recorder would start behind it
   tickPrep();
-  if (prep) prep.timer = setInterval(tickPrep, 200);
+  if (prep) prep.timer = setInterval(tickPrep, 100);
   $("prep-skip").focus();
 }
 function tickPrep() {
   if (!prep) return;
-  const p = prepPhase((performance.now() - prep.t0) / 1000, prep.thinkS);
+  const t = (performance.now() - prep.t0) / 1000;
+  const p = prepPhase(t, prep.thinkS);
   if (p.phase === "go") { endPrep(); startRec(); return; }
+  // the ring empties as the phase runs out: think time, then each 3-2-1 on its own
+  const left = p.phase === "think" ? 1 - t / prep.thinkS : 1 - ((t - prep.thinkS) % 1);
+  $("prep-arc").setAttribute("stroke-dashoffset", String(Math.round((1 - Math.max(0, Math.min(1, left))) * 1000) / 10));
   const box = $("prep");
   if (box.dataset.phase !== p.phase || $("prep-num").dataset.left !== String(p.left)) {
     box.dataset.phase = p.phase;
@@ -1202,13 +1300,14 @@ function endPrep() {
 function cancelPrep() {
   if (!prep) return;
   endPrep();
+  deskState(file ? "done" : "idle");
   recControlsBack();
 }
 // Start recording and Analyze as before think time: the answer chosen before, if any, can be analyzed again.
 function recControlsBack() {
   $("rec-start").hidden = false; $("rec-stop").hidden = true;
   $("rec-redo").hidden = !(file && fileSource === "recorded");
-  $("go").disabled = !file || checkingLength;
+  $("go").disabled = !file || checkingLength || choosing;
 }
 $("prep-skip").addEventListener("click", () => { if (prep) { prep.t0 = performance.now() - prep.thinkS * 1000; tickPrep(); } });
 $("prep-cancel").addEventListener("click", () => { cancelPrep(); $("rec-start").focus(); });
@@ -1220,6 +1319,7 @@ $("rec-redo").addEventListener("click", async () => { resetAnswer(); await camer
 function resetAnswer() {
   stopRec();
   answerGen++;
+  deskState("idle");
   setFile(null);
   clearTake();
   showError("");
@@ -1245,28 +1345,22 @@ function setFile(f, source = "upload", seconds = null) {
   showError("");
   file = null; fileSource = ""; fileSeconds = null;
   $("go").disabled = true;
+  $("file-hint").dataset.empty = "1";             // shown only on the Upload tab (styles.css)
   $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB and " + MAX_VIDEO_S / 60 + " min";
   goHint();
   if (!f) return;
   // A chosen video replaces the last take, so the Record tab stops showing it: Analyze sends the video. A refused
-  // one never gets here (chooseUpload); a take's answer before it went when it started (startRec), so an empty take
-  // leaves none.
+  // one never gets here (chooseUpload reads its length first, so nothing here refuses it later); a take's answer
+  // before it went when it started (startRec), so an empty take leaves none.
   if (source !== "recorded") clearTake();
   const problem = fileProblem(f);
   if (problem) return showError(problem);
   file = f; fileSource = source; fileSeconds = seconds;
-  if (seconds === null) {
-    readDuration(f).then((s) => {
-      if (file !== f || s === null) return;
-      fileSeconds = s;
-      const tooLong = videoTooLong(s);
-      if (tooLong && !job) { setFile(null); showError(tooLong); }
-    });
-  }
   attemptFor = null;                       // a new answer: analyze() gives it a new attempt_id
   const mb = (f.size / 1048576).toFixed(1) + " MB";
+  $("file-hint").dataset.empty = "0";
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
-  $("go").disabled = false;
+  $("go").disabled = choosing;             // a take handed over while a video is being chosen waits for it too
   goHint();
 }
 // Why the page can't send this file, or "" (its type, over MAX_MB, empty).
@@ -1277,14 +1371,17 @@ function fileProblem(f) {
   if (!f.size) return "That recording is empty. Check your camera and try again.";
   return "";
 }
-// Analyze's hint when nothing is under way: what it needs first, or what the answer is sent with.
+// Analyze's hint when nothing is under way: what it needs first, or what the answer is sent with; while a chosen
+// video's length is read (chooseUpload), that it waits for it.
+const CHECKING_LENGTH_TEXT = "Checking the video's length…";
 function goHint() {
-  $("go-hint").textContent = !file ? "Record or choose a video first." : question ? "" : "No question chosen: content won't be graded.";
+  $("go-hint").textContent = choosing ? CHECKING_LENGTH_TEXT : !file ? "Record or choose a video first."
+    : question ? "" : "No question chosen: content won't be graded.";
 }
 // An uploaded video's length in seconds, read from its metadata by a detached <video> (nothing is sent). Resolves
 // null when the browser can't tell (an unknown format, no duration in the file) within DURATION_WAIT_MS: then the
-// video is sent, and the speech and face services measure it: over 10 minutes, POST /analyze answers 422 with
-// a message that is shown as is (no "Try the upload again"). One read per file, so Analyze waits for the same one.
+// video is taken and sent, and the speech and face services measure it: over 10 minutes, POST /analyze answers 422
+// with a message that is shown as is (no "Try the upload again"). One read per file, so Analyze waits for the same one.
 const DURATION_WAIT_MS = 5000;
 let durationRead = { file: null, seconds: null };
 function readDuration(f) {
@@ -1310,13 +1407,31 @@ function readDuration(f) {
 // Not while a recording runs (the Upload tab leaves it running): when it stops it would replace the chosen video.
 const RECORDING_BUSY_TEXT = "You're still recording: go back to “Record here” and stop it first, then choose a video.";
 // A file the page refuses only says why: the answer before it (a take with its player, another video) stays as it was.
-function chooseUpload(f) {
+// So its length is read before it replaces that answer (at most DURATION_WAIT_MS, Analyze waiting): over the limit it
+// is refused too, and one the browser can't measure is taken. A later choice (also one refused), a take (recT0) or
+// think time started, the answer reset or the page left meanwhile wins: the video is dropped. A take stopped before
+// the choice and handed over meanwhile doesn't: the video replaces it, as it would right after Stop (finishRec).
+let choice = 0, choosing = false;           // the last video chosen; true while its length is read
+async function chooseUpload(f) {
   if (!f) return;
   if (isRecording()) return showError(RECORDING_BUSY_TEXT);
+  const mine = ++choice, gen = answerGen, take = recT0, view = current;
   const problem = fileProblem(f);
-  if (problem) return showError(problem);
-  answerGen++;
-  setFile(f);
+  if (problem) { if (choosing) endChoosing(); return showError(problem); }
+  choosing = true; $("go").disabled = true; goHint();
+  const seconds = await readDuration(f);
+  if (mine !== choice) return;              // a later choice decides
+  const tooLong = videoTooLong(seconds);
+  if (gen === answerGen && recT0 === take && stillOn(view)) {
+    if (!tooLong) { choosing = false; answerGen++; return setFile(f, "upload", seconds); }
+    showError(tooLong);
+  }
+  endChoosing();
+}
+// Analyze back for the answer on the page, unless a take or Analyze's own length check has it.
+function endChoosing() {
+  choosing = false;
+  if (!isRecording() && !checkingLength) { $("go").disabled = !file || !!prep; goHint(); }
 }
 $("choose").addEventListener("click", () => { if (isRecording()) showError(RECORDING_BUSY_TEXT); else $("file").click(); });
 // The input is cleared once its file is read: a browser fires "change" only for a selection that differs from what
@@ -1418,19 +1533,23 @@ async function runAnalysis(me, f, fields, ui) {
     if (step === "direct") {
       const t = ticket.body;
       stage = "put";
-      const put = await send(me, t.method || "PUT", t.url, f, { headers: t.headers || {}, onProgress: ui.progress, onSent: ui.sent });
+      // Not done (ui.sent) when the PUT's bytes are sent: Cancel before storage answers, or before the /analyze below
+      // is sent, stops it with nothing analyzed, so the page must not show it uploaded yet (index.html's Cancel note).
+      const put = await send(me, t.method || "PUT", t.url, f, { headers: t.headers || {}, onProgress: ui.progress });
       if (me.cancelled) return {};
       step = uploadStep("put", put.status, f.size);
       if (step === "retry") return { ...put, stage };
-      if (step === "direct") { uploadId = t.upload_id; ui.sent(); }
+      if (step === "direct") uploadId = t.upload_id;
       else ui.restart();                                 // the progress bar starts over for the fallback
     }
   }
+  // The upload is done once /analyze is sent whole, with the video or its upload_id: from then on the server has the
+  // answer and finishes it even after Cancel (analysisMayFinish).
   const post = (id) => {
     const fd = new FormData();
     if (id) fd.append("upload_id", id); else fd.append("video", f);
     fields.forEach(([k, v]) => fd.append(k, v));
-    return send(me, "POST", api("/analyze"), fd, { headers: PAGE_HEADERS, ...(id ? {} : { onProgress: ui.progress, onSent: ui.sent }) });
+    return send(me, "POST", api("/analyze"), fd, { headers: PAGE_HEADERS, onSent: ui.sent, ...(id ? {} : { onProgress: ui.progress }) });
   };
   const start = (id) => (id ? post(id) : busyRetry(() => post(""), busy));
   let r = await start(uploadId);
@@ -1446,15 +1565,15 @@ let lostFile = null;              // the video whose direct upload /analyze coul
 let identityFile = null;          // the video /analyze refused for want of the cookie on the last try, after a GET /me
 async function analyze() {
   // Not during think time or a recording: the recorder would start (or keep going) behind the processing page.
-  if (!file || job || checkingLength || prep || isRecording()) return;
-  // A chosen video's length first (at most DURATION_WAIT_MS): over the limit the server would refuse it, but only
-  // after the whole upload.
+  if (!file || job || checkingLength || choosing || prep || isRecording()) return;
+  // A chosen video whose length the browser didn't give when it was chosen (chooseUpload): read once more (at most
+  // DURATION_WAIT_MS), since over the limit the server would refuse it, but only after the whole upload.
   if (fileSeconds === null && fileSource !== "recorded") {
     const f = file;
-    checkingLength = true; $("go").disabled = true; $("go-hint").textContent = "Checking the video's length…";
+    checkingLength = true; $("go").disabled = true; $("go-hint").textContent = CHECKING_LENGTH_TEXT;
     try { const s = await readDuration(f); if (file === f && s !== null) fileSeconds = s; }
     finally { checkingLength = false; }
-    if (file !== f) return;                  // replaced or refused (setFile) meanwhile
+    if (file !== f || choosing) return;      // replaced, or another video being chosen, meanwhile
     $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
     if (prep || isRecording()) return;       // "Start recording" meanwhile: cancelPrep gives Analyze back
     $("go").disabled = false;
@@ -1589,6 +1708,8 @@ function onResult(r, sentSid = "", f = file) {
   r._created_at = new Date().toISOString();
   resultExercise = retry && retry.exercise && retry.exercise.goal ? retry.exercise : null;
   resultGoal = resultExercise ? resultExercise.goal : null;
+  goalFresh = !!resultExercise;            // its goal shows in a popup first (goalHero)
+  resultTry = resultExercise && !retry.drill && !retry.round ? retry.attempt || 2 : null;
   if (retry && retry.drill && resultGoal) {
     resultExercise = { ...resultExercise, promptIndex: retry.promptIndex || 0 };
     saveDrillResult(retry.drill, goalCheck(resultGoal, r)[0]);
@@ -1884,8 +2005,7 @@ $("cal-cancel").addEventListener("click", () => { if (cal) { cal.cancelled = tru
 // Opens a result on the Results screen. `saved` is the GET /sessions/{id} body when reopening.
 function openResult(r, saved, from = "practice") {
   if (saved && saved.session) r._created_at = saved.session.created_at;
-  resultsFrom = from;
-  $("results-back").textContent = "← Back to " + ({ progress: "progress", drills: "drills" }[from] || "home");
+  resultsFrom = from;                      // its Back's label: show (drawResultsBack)
   lastResult = r;
   $("nav-results").disabled = false;
   renderResults(r, saved);
@@ -1913,7 +2033,8 @@ function renderResults(r, saved = null) {
   $("re-q").hidden = !q; $("re-q").textContent = q ? q.question_text : "";
   $("re-retry").textContent = q ? "Retry this question" : "Record another";
   $("re-another").hidden = !!r.practice;            // a practice round has its own "Next question"
-  $("re-another-status").textContent = "";
+  $("re-another").disabled = anotherFor === r;       // busy only for the result still asking
+  $("re-another-status").textContent = anotherFor === r ? $("re-another-status").textContent : "";
 
   // notices: partial results, nothing heard, not saved
   const notices = $("re-notices"); notices.replaceChildren();
@@ -1938,6 +2059,7 @@ function renderResults(r, saved = null) {
   else if (gazeModel && gazeModel.mode === "model") note("Eye contact was evaluated with the trained model. The live preview uses a simpler camera rule, so the two may differ.", true);
 
   renderContent(r);
+  renderNotes(r);
 
   // speech
   const noAudio = !a;
@@ -2152,6 +2274,24 @@ $("rv-track").addEventListener("keydown", (e) => {
   video.currentTime = Math.max(0, video.currentTime + (e.key === "ArrowRight" ? 5 : -5));
 });
 
+// "Notes on your answer": the summary above the full notes (logic.js answerNotes).
+function renderNotes(r) {
+  const n = answerNotes(r);
+  $("re-score").hidden = n.score === null;
+  $("re-score-val").textContent = n.score === null ? "" : fmt(n.score, 1) + " / 5";
+  $("re-keep").hidden = !n.keep;
+  $("re-keep-title").textContent = n.keep ? n.keep.title : "";
+  $("re-keep-text").textContent = n.keep ? n.keep.text : "";
+  $("re-note-rows").replaceChildren(...n.rows.map((x) => {
+    const tr = el("tr", x.weak ? "weak" : "");
+    const th = el("th", "", x.name); th.setAttribute("scope", "row");
+    tr.append(th, el("td", "", x.note), el("td", "mono val", x.value));
+    return tr;
+  }));
+  $("re-notes").hidden = !n.keep && !n.rows.length;
+  $("full-h").hidden = $("re-notes").hidden;
+}
+
 function renderContent(r) {
   const box = $("re-content"); box.replaceChildren();
   const g = graded(r);
@@ -2170,7 +2310,7 @@ function renderContent(r) {
   const list = (title, xs) => {
     if (!xs || !xs.length) return;
     const h = el("h3", "", title); h.style.marginTop = "18px"; h.style.marginBottom = "6px";
-    const ul = el("ul", "plain"); xs.forEach((x) => ul.append(el("li", "", x)));
+    const ul = el("ul", "plain comments"); xs.forEach((x) => ul.append(el("li", "", x)));
     box.append(h, ul);
   };
   list("What went well", g.strengths);
@@ -2195,7 +2335,9 @@ function renderContent(r) {
    browser (keptOnServer; the cookie says whose it is) the server is asked too, and its picks replace them
    (data-source "api") if it answers with any. A 404 (another browser's answer, or its result is no longer stored),
    any other error, no answer or an empty list keeps the page's own. A reply for a result no longer on screen, or
-   older than the last ask, is dropped. `saved`: the GET /sessions/{id} body when reopened from History. */
+   older than the last ask, is dropped, and so is one that comes while an exercise started from this answer is open:
+   the card that opened it stays, so pressing it again goes back to it with its take (openExercise).
+   `saved`: the GET /sessions/{id} body when reopened from History. */
 let picksAsk = 0;
 function renderExercises(r, saved = null) {
   const ask = ++picksAsk;
@@ -2203,7 +2345,7 @@ function renderExercises(r, saved = null) {
   drawExercises(r, localFollowups(r).map((x) => fromFollowup(x, r)));
   if (!keptOnServer(r, saved)) return;
   request("/sessions/" + encodeURIComponent(r.session_id) + "/followups", { method: "POST" }).then((j) => {
-    if (ask !== picksAsk || lastResult !== r) return;
+    if (ask !== picksAsk || lastResult !== r || (retry && retry.parent === r.session_id)) return;
     const xs = serverFollowups(j).map((x) => fromFollowup(x, r));   // all cards made before the box changes
     if (!xs.length) return;
     $("re-exercises").dataset.source = "api";
@@ -2434,9 +2576,55 @@ function goalHero(line) {
     $("goal-what").textContent = m.label;
   }
   celebrate(state === "met");
+  // not met: keep going on a new question until it is, or try the same one again
   $("goal-again").hidden = state === "met";
+  $("goal-keep").hidden = state === "met";
+  $("goal-keep").textContent = x.round ? "Try it again →" : "Keep going →";
+  if (x.round) $("goal-again").hidden = true;          // a round's follow-up has one question
   $("goal-next").hidden = state !== "met";
+  $("goal-try").hidden = !resultTry;
+  $("goal-try").textContent = resultTry ? "· try " + resultTry : "";
+  $("goal-pop-what").textContent = m ? m.label.toLowerCase() : "how it went";
+  popGoal(goalFresh);
+  goalFresh = false;
 }
+// The goal's headline as a popup over Results right after an exercise's answer; "View full results" (or Escape, or
+// leaving Results) puts it back at the top of the comparison card.
+function popGoal(on) {
+  const hero = $("goal-hero"), pop = $("goal-pop");
+  if (on && !hero.hidden) { $("goal-pop-slot").append(hero); pop.hidden = false; document.body.classList.add("goal-open"); return; }
+  if (pop.hidden) return;
+  pop.hidden = true; document.body.classList.remove("goal-open");
+  $("re-compare").prepend(hero);
+}
+$("goal-close").addEventListener("click", () => popGoal(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") popGoal(false); });
+// "Keep going": the same exercise again, measured from where this answer got to, on a new question picked at random
+// from Home's list, then the interviewer's follow-up, then a built-in bank. A drill moves to its next prompt; a
+// practice round's follow-up keeps its one question.
+function keepGoing() {
+  if (!lastResult || !resultExercise) return;
+  popGoal(false);
+  const x = resultExercise;
+  if (x.drill) return startDrill(drillById(x.drill), (x.promptIndex || 0) + 1);
+  if (x.round && round && round.followup) return startRoundFollowup();
+  const now = goalCheck(x.goal, lastResult)[0];
+  const item = { ...x.item, baseline: now && now.now !== null ? now.now : x.goal.baseline };
+  const ex = fromFollowup(item, lastResult);
+  const seen = new Set(answeredTexts);
+  const cur = questionOf(lastResult);
+  if (cur) seen.add(cur.question_text);
+  const g = graded(lastResult), follow = g && String(g.recommended_follow_up || "").trim();
+  let q = pickFresh(homeQs, seen), label = "A new question · same goal";
+  if (!q && follow && !seen.has(follow)) { q = { question_id: "", question_text: follow }; label = "The interviewer's follow-up"; }
+  if (!q) q = pickFresh(QUESTION_BANK, seen);
+  startRetry(lastResult, q ? { ...ex, question: q, followup: null } : ex);
+  if (!retry) return;
+  if (q) $("retry-q-label").textContent = label;
+  // counted from the try just made, even before the server's attempt chain (loadComparison) has come back
+  if (resultTry) { retry.attempt = Math.max(retry.attempt || 2, resultTry + 1); $("retry-attempt").textContent = "attempt " + retry.attempt; }
+}
+$("goal-keep").addEventListener("click", keepGoing);
 // A short burst of confetti around the badge when a goal is met (none with reduced motion).
 const BURST_COLORS = ["var(--c-content)", "var(--c-speech)", "var(--c-eye)", "var(--good)", "#FFD27A"];
 function celebrate(on) {
@@ -2468,7 +2656,24 @@ $("goal-next").addEventListener("click", () => {
     if (after) drillSel = { track: after.track, id: after.id, prompt: 0 };
     return show("drills");
   }
-  $("re-exercises").scrollIntoView({ behavior: "smooth", block: "center" });
+  // The button also sits in the popup shown right after the answer: close that first, or the page only scrolls
+  // behind it and nothing seems to happen. Then bring the next steps into view and mark them for a moment.
+  popGoal(false);
+  const next = $("re-exercises").closest(".next-steps") || $("re-exercises");
+  // Beside the notes the next steps are a sticky column: already on screen once the notes have reached the top, so
+  // only scroll when they are still below that (scrollIntoView on a sticky box taller than the window moves the page
+  // down a bit more on every click). Stacked under the notes on a narrow screen, scroll to them as usual.
+  const behavior = REDUCED_MOTION ? "auto" : "smooth";
+  const side = next.closest(".results-side"), grid = next.closest(".results-grid");
+  const sticky = !!(side && window.getComputedStyle && getComputedStyle(side).position === "sticky");
+  if (!sticky) next.scrollIntoView({ behavior, block: "start" });
+  else if (grid && grid.getBoundingClientRect) {
+    const top = grid.getBoundingClientRect().top;
+    if (top > 16 && window.scrollBy) window.scrollBy({ top: top - 16, behavior });
+  }
+  next.classList.remove("flash"); void next.offsetWidth; next.classList.add("flash");
+  const first = $("re-exercises").querySelector("button");
+  if (first) first.focus({ preventScroll: true });
 });
 
 async function loadComparison(r, saved) {
@@ -2513,6 +2718,7 @@ $("re-retry").addEventListener("click", () => { if (lastResult) startRetry(lastR
 // "Try a different question": a new question you haven't answered in this tab, straight to Record. In order:
 // the rest of Home's list, a new one for the role (JD + résumé on Home), the interviewer's follow-up to this
 // answer; otherwise Home's "Type a question" card.
+let anotherFor = null;                     // the result whose "Try a different question" is still asking the server
 async function anotherQuestion() {
   const r = lastResult, btn = $("re-another"), status = $("re-another-status");
   // Only from this result's page with nothing under way: POST /questions can take a minute, and by then the user may
@@ -2525,7 +2731,7 @@ async function anotherQuestion() {
   let q = fresh(homeQs), label = "";
   const jd = $("jd").value.trim(), cv = $("cv").value.trim();
   if (!q && jd && cv) {
-    btn.disabled = true; status.textContent = "Finding a question for your role… this can take a minute";
+    btn.disabled = true; anotherFor = r; status.textContent = "Finding a question for your role… this can take a minute";
     try {
       const j = await request("/questions", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ job_description: jd, resume_text: cv, num_questions: 4,
@@ -2534,7 +2740,10 @@ async function anotherQuestion() {
       q = fresh(j.questions || []);
       if (q) label = "A new question for your role";
     } catch { /* fall through */ }
-    finally { btn.disabled = false; status.textContent = ""; }
+    finally {
+      if (anotherFor === r) anotherFor = null;
+      if (lastResult === r) { btn.disabled = false; status.textContent = ""; }   // another result has its own
+    }
   }
   if (!stillHere()) return;
   if (!q) {
@@ -2547,7 +2756,7 @@ async function anotherQuestion() {
     return;
   }
   show("practice");
-  openOption("opt-own", true); openOption("opt-jd", false);
+  openOnly("opt-own");
   $("own-q").value = "";
   $("opt-own").scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
   $("own-q").focus({ preventScroll: true });
@@ -2555,7 +2764,7 @@ async function anotherQuestion() {
 $("re-another").addEventListener("click", anotherQuestion);
 $("re-progress").addEventListener("click", () => show("progress"));
 // a Back: Results never goes on the trail here, so Progress' or Drills' own Back can't come back to it (show)
-$("results-back").addEventListener("click", () => show(resultsFrom, true));
+$("results-back").addEventListener("click", () => show(resultsBack(), true));
 $("dl").addEventListener("click", () => {
   if (!lastResult) return;
   const plain = { ...lastResult };
@@ -2700,11 +2909,11 @@ $("dr-start").addEventListener("click", () => { if (drillSel) startDrill(drillBy
 
 /* ================= Progress: GET /progress + GET /sessions ================= */
 const METRICS = {
-  score_mean: { label: "Content score", f: (x) => fmt(x, 1) + " / 5" },
+  score_mean: { label: "Content score", f: (x) => fmt(x, 1) + " / 5", axis: [1, 5] },
   speaking_rate_wpm: { label: "Speaking rate", f: (x) => fmt(x, 0) + " wpm", band: [120, 160] },
   fillers_per_min: { label: "Fillers per minute", f: (x) => fmt(x, 1) },
   long_pause_count: { label: "Long pauses", f: (x) => fmt(x, 0) },
-  gaze_on_camera: { label: "Eye contact", f: pct, max: 1 },
+  gaze_on_camera: { label: "Eye contact", f: pct, max: 1, tick: (v) => Math.round(v * 100) + "%" },
 };
 let progressSeq = 0;
 const historyError = (e) => (e.status === 503 ? "Your history is unavailable right now. Your answers still get feedback; try this page again later." : e.message);
@@ -2766,7 +2975,7 @@ function metricCard(def, m) {
     return card;
   }
   card.append(el("span", "v", def.f(m.latest)));
-  if (series.length) card.append(sparkline(series.map((p) => p.value), def));
+  if (series.length) card.append(sparkline(series, def));
   else card.append(el("span", "small muted", "None in your newest 500 answers"));   // measured only before them
   let text, cls = "muted";
   if (n === 1) text = "One session so far";
@@ -2776,35 +2985,65 @@ function metricCard(def, m) {
     if (v.cls) { cls = v.cls; text += " · " + (v.cls === "better" ? "improving" : "slipping"); }
   }
   card.append(el("span", "trend " + cls, text));
-  if (def.band) card.append(el("span", "small muted", "Shaded: easy-to-follow range " + def.band[0] + "–" + def.band[1]));
+  if (def.band) {
+    const key = el("span", "band-key small muted");
+    key.append(el("i", "band-swatch"), el("span", "", "Ideal range: " + def.band[0] + "–" + def.band[1] + " wpm, the pace that is easiest to follow"));
+    card.append(key);
+  }
   return card;
 }
 
-function sparkline(values, def) {
-  const NS = "http://www.w3.org/2000/svg", w = 200, h = 48, pad = 5;
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 " + w + " " + h); svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", def.label + ": " + values.map((x) => def.f(x)).join(", "));
+// A small chart per skill: the answers left to right (oldest first), a value axis with two or three labelled
+// lines, the dates of the first and latest answer underneath, and, where the app has one, the ideal range as a
+// labelled band (speaking rate: 120-160 wpm).
+function sparkline(series, def) {
+  const NS = "http://www.w3.org/2000/svg", w = 320, h = 132, L = 40, R = 10, T = 10, B = 22;
+  const values = series.map((p) => p.value);
+  const mk = (tag, cls, attrs) => {
+    const n = document.createElementNS(NS, tag);
+    if (cls) n.setAttribute("class", cls);
+    Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v));
+    return n;
+  };
+  const svg = mk("svg", "", { viewBox: "0 0 " + w + " " + h, role: "img",
+    "aria-label": def.label + ": " + values.map((x) => def.f(x)).join(", ") + (def.band ? ". Ideal range " + def.band[0] + " to " + def.band[1] : "") });
   let lo = Math.min(...values), hi = Math.max(...values);
-  if (def.band) { lo = Math.min(lo, def.band[0]); hi = Math.max(hi, def.band[1]); }
+  if (def.band) { lo = Math.min(lo, def.band[0] - 20); hi = Math.max(hi, def.band[1] + 20); }
   if (def.max) { lo = 0; hi = Math.max(hi, def.max); }
-  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
-  const y = (v) => h - pad - ((v - lo) / (hi - lo)) * (h - 2 * pad);
-  const x = (i) => (values.length === 1 ? w / 2 : pad + (i * (w - 2 * pad)) / (values.length - 1));
-  if (def.band) {
-    const band = document.createElementNS(NS, "rect");
-    band.setAttribute("class", "band"); band.setAttribute("x", 0); band.setAttribute("width", w);
-    band.setAttribute("y", y(def.band[1])); band.setAttribute("height", Math.max(1, y(def.band[0]) - y(def.band[1])));
-    svg.append(band);
+  else if (def.axis) { lo = Math.min(lo, def.axis[0]); hi = Math.max(hi, def.axis[1]); }
+  else if (!def.band) {                      // from 0 up to a round number, so the three labels are round too
+    lo = 0;
+    const top = Math.max(hi, 1), mag = Math.pow(10, Math.floor(Math.log10(top)));
+    hi = [1, 2, 4, 6, 8, 10].map((k) => k * mag).find((k) => k >= top - 1e-9);
   }
-  const line = document.createElementNS(NS, "polyline");
-  line.setAttribute("class", "spark"); line.setAttribute("vector-effect", "non-scaling-stroke");
-  line.setAttribute("points", values.map((v, i) => x(i) + "," + y(v)).join(" "));
-  svg.append(line);
-  const dot = document.createElementNS(NS, "circle");
-  dot.setAttribute("class", "spark-dot"); dot.setAttribute("r", 3.5);
-  dot.setAttribute("cx", x(values.length - 1)); dot.setAttribute("cy", y(values[values.length - 1]));
-  svg.append(dot);
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const y = (v) => h - B - ((v - lo) / (hi - lo)) * (h - T - B);
+  const x = (i) => (values.length === 1 ? (L + w - R) / 2 : L + 6 + (i * (w - R - L - 12)) / (values.length - 1));
+  const tick = def.tick || ((v) => String(Math.round(v * 10) / 10));
+  if (def.band) {
+    svg.append(mk("rect", "band", { x: L, width: w - R - L, y: y(def.band[1]), height: Math.max(1, y(def.band[0]) - y(def.band[1])) }));
+  }
+  // value axis: the ideal range's two ends when there is one, else bottom, middle and top
+  const ticks = def.band ? [def.band[0], def.band[1]] : [lo, (lo + hi) / 2, hi];
+  ticks.forEach((v) => {
+    svg.append(mk("line", def.band ? "grid band-edge" : "grid", { x1: L, x2: w - R, y1: y(v), y2: y(v) }));
+    const t = mk("text", "axis-label", { x: L - 6, y: y(v) + 3.5, "text-anchor": "end" });
+    t.textContent = tick(v);
+    svg.append(t);
+  });
+  svg.append(mk("line", "axis", { x1: L, x2: L, y1: T, y2: h - B }), mk("line", "axis", { x1: L, x2: w - R, y1: h - B, y2: h - B }));
+  // time axis: when the first and the latest answer were given
+  const day = (p) => {
+    const d = p && p.created_at ? new Date(p.created_at) : null;
+    return d && !isNaN(d) ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  };
+  const first = day(series[0]), last = day(series[series.length - 1]);
+  const xl = (text, at, anchor) => { const t = mk("text", "axis-label", { x: at, y: h - 6, "text-anchor": anchor }); t.textContent = text; svg.append(t); };
+  if (values.length === 1) xl(first || "1 answer", x(0), "middle");
+  else { xl(first || "first", L, "start"); xl(last && (last !== first) ? last : "latest", w - R, "end"); }
+  if (values.length > 1) svg.append(mk("polyline", "spark", { points: values.map((v, i) => x(i) + "," + y(v)).join(" ") }));
+  if (values.length <= 40) values.slice(0, -1).forEach((v, i) => svg.append(mk("circle", "spark-pt", { r: 2.2, cx: x(i), cy: y(v) })));
+  svg.append(mk("circle", "spark-dot", { r: 4, cx: x(values.length - 1), cy: y(values[values.length - 1]) }));
   return svg;
 }
 
@@ -2844,11 +3083,14 @@ $("pg-practice").addEventListener("click", () => show("practice"));
 
 /* ================= Settings ================= */
 $("forget").addEventListener("click", async () => {
+  const btn = $("forget");
+  if (btn.disabled) return;                               // one at a time: a second one would say "nothing to delete"
   if (!window.confirm("Delete every saved answer from this browser's history, with its stored results (scores, transcript, feedback)? Practice memory stays. This can't be undone.")) return;
-  const s = $("forget-status"); s.textContent = "Deleting…";
+  const s = $("forget-status"); s.textContent = "Deleting…"; btn.disabled = true;
   try {
     s.textContent = forgetText(await request("/sessions", { method: "DELETE" }));   // says what couldn't be deleted
   } catch (e) { s.textContent = "Couldn't delete: " + e.message; }
+  finally { btn.disabled = false; }
 });
 // POST /consent/withdraw once per body, adding up withdrawn_sessions. The first refusal (a 429 says to wait) stops it
 // and is shown with the server's message, plus what was already withdrawn.

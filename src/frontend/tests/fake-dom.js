@@ -12,7 +12,8 @@
 // Landmarker result); without it the model fails to load, as it does offline. `env.fire(100)` runs the next frame.
 // With `modelGate` (a promise) the model finishes loading, or fails, only once it resolves (a first visit, a slow network).
 // An XHR's upload ends when its reply comes, unless the route calls `req.bodySent()`: the whole body is sent, and a
-// reply it holds back is still to come (Cancel then aborts an upload that has finished). A reply's `headers` (e.g.
+// reply it holds back is still to come (Cancel then aborts an upload that has finished). As in a browser, a body with a
+// size (a file, not a form) reports its last progress event, all bytes sent, just before. A reply's `headers` (e.g.
 // {"Retry-After": "5"}) are what fetch's `headers.get` and the XHR's getResponseHeader read.
 // pavlos.js runs first, as the classic script it is in index.html; `env.pavlos` is the header's "Ask Pavlos ↗" button.
 // Events sent to `document` (pavlos.js's "pavlos:open") reach the page's document listeners. `env.otherTab(key, value)`
@@ -39,10 +40,14 @@ export class FakeEl {
       toggle: (c, on = !cls.has(c)) => { if (on) cls.add(c); else cls.delete(c); return on; },
     };
   }
-  // a detached <video> (app.js readDuration) reports a 30-second length as soon as it gets a source
+  // a detached <video> (app.js readDuration) reports the chosen file's length (loadApp's `videoLength`, 30 s by
+  // default) a moment after it gets a source; null is a file it can't read (an "error" event)
   set src(v) {
     this._src = v;
-    if (this.tagName === "VIDEO" && v) setTimeout(() => { this.duration = 30; if (this.onloadedmetadata) this.onloadedmetadata(); }, 0);
+    if (this.tagName === "VIDEO" && v) setTimeout(() => Promise.resolve(lengthOf(v)).then((d) => {
+      if (d === null) { if (this.onerror) this.onerror(); return; }
+      this.duration = d; if (this.onloadedmetadata) this.onloadedmetadata();
+    }), 0);
   }
   get src() { return this._src || ""; }
   get childNodes() { return this.children; }
@@ -85,6 +90,8 @@ const header = (res, k) => {
   return hit ? String(hit[1]) : null;
 };
 
+let lengthOf = () => 30;                               // the running app's (loadApp's videoLength)
+
 export const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 // Lets pending promise callbacks and 0-ms timers run.
 export const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -102,9 +109,12 @@ function defaultRoute(req) {
 let instance = 0;
 // Installs the fake browser and loads a fresh copy of app.js. `route(req)` answers fetch and XHR requests
 // ({path, method, cookie, headers, body}); it may return a promise to hold a reply back. `storage` seeds localStorage.
+// `videoLength(name)`: the length in seconds a detached <video> reads for a chosen file of that name; null if it can't
+// tell, a promise to hold it back (never resolved: app.js gives up after its own 5-second wait, `env.fire(5000)`).
 export async function loadApp({ cookieEnabled = true, reducedMotion = true, route = () => undefined, storage: seed = {},
-  camera = false, face = null, modelGate = null } = {}) {
+  camera = false, face = null, modelGate = null, videoLength = () => 30 } = {}) {
   const env = { cookie: false, calls: [], intervals: [], cookieEnabled, recorders: [], tracks: [], objectUrls: new Map() };
+  lengthOf = (url) => { const f = env.objectUrls.get(url); return f && f.name ? videoLength(f.name) : 30; };
   const asksForIdentity = (req) => req.method === "GET" && req.path === "/me" && req.headers["X-GRC-Page"] === "1";
   const reply = (req) => Promise.resolve(route(req)).then((res) => res || defaultRoute(req)).then((res) => {
     if (cookieEnabled && asksForIdentity(req) && !res.noCookie) env.cookie = true;   // only the page's own GET /me gets a cookie
@@ -199,7 +209,13 @@ export async function loadApp({ cookieEnabled = true, reducedMotion = true, rout
     setRequestHeader(k, v) { this.headers[k] = v; }
     send(data) {
       let uploaded = false;
-      const bodySent = () => { if (!uploaded && !this.aborted) { uploaded = true; if (this.upload.onload) this.upload.onload(); } };
+      const bodySent = () => {
+        if (uploaded || this.aborted) return;
+        uploaded = true;
+        const size = data && typeof data.size === "number" ? data.size : null;
+        if (size !== null && this.upload.onprogress) this.upload.onprogress({ lengthComputable: true, loaded: size, total: size });
+        if (this.upload.onload) this.upload.onload();
+      };
       const req = { path: String(this.url).replace(/^\/api/, ""), method: this.method, cookie: env.cookie,
         headers: this.headers, body: data, xhr: true, bodySent: () => { Promise.resolve().then(bodySent); } };
       env.calls.push(req);

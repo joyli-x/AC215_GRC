@@ -83,14 +83,15 @@ export function longestLookaway(W) {
 
 // The page's own picks for "Next steps": items {kind, area, instruction, goal: {metric, op, target}, baseline}
 // (the shape of a practice round's follow-up exercise too, so one renderer serves both): one measurable goal
-// per exercise, weakest area first, at most two (plus a follow-up question).
+// per exercise, weakest area first, at most two (plus a follow-up question). Each goal is written as api-service's
+// followups.py writes it, so this card and the server's for the same weakness are one exercise (sameExercise).
 export function localFollowups(r) {
   const g = graded(r), m = measures(r), out = [];
   if (g) {
     const dim = g.highest_priority_weakness || Object.entries(g.scores).sort((a, b) => a[1] - b[1])[0]?.[0];
     const score = dim ? num(g.scores[dim]) : null;
     if (dim && score !== null && score < 5) {
-      out.push({ kind: "content", area: dim, baseline: score, goal: { metric: dim, op: ">", target: score },
+      out.push({ kind: "content", area: dim, baseline: score, goal: { metric: "content.scores." + dim, op: ">=", target: Math.min(5, score + 1) },
         instruction: g.retry_instruction || "Answer the same question again, focusing on " + pretty(dim) + "." });
     }
   }
@@ -828,3 +829,88 @@ export function withdrawnText(n, error = "") {
 // Which question an answer is for. A practice answer's attempt_id must change with the question (the server
 // refuses one attempt_id for two different answers) but stay the same on "Try the upload again".
 export const questionKey = (q) => (q ? [q.practice_id || "", q.question_id || "", q.question_text || ""].join("\u0001") : "");
+// Whether exercise `b`, about to open, is `a`, the one open on the Follow-up page: the same kind (drill, round
+// follow-up), answer it retries, exercise (its goal, not the "now" it started from) and question. Then Results'
+// "Retry this question", Next steps card or "Try again" goes back to `a` with its take (app.js openExercise).
+export function sameExercise(a, b) {
+  const key = (r) => {
+    const x = r.exercise || {}, g = x.goal;
+    return JSON.stringify([r.drill || "", !!r.round, r.parent || "", x.kind || "", x.title || "",
+      g ? [g.metric, g.op, g.target] : null, questionKey(r.question)]);
+  };
+  return key(a) === key(b);
+}
+
+// "Keep going" on an exercise: a new question each try, so the goal is practised rather than one answer memorised.
+// Common behavioral questions, used when Home has no list left and there is no follow-up to ask.
+export const QUESTION_BANK = [
+  "Tell me about a time you worked with a difficult team member.",
+  "Describe a project that fell short of expectations. What did you do?",
+  "Tell me about a time you handled a tight deadline.",
+  "How did you deliver difficult feedback to a coworker?",
+  "Tell me about a time you disagreed with your manager.",
+  "Describe a time you took the lead without being asked.",
+  "Tell me about a mistake you made and what you learned from it.",
+  "Describe a time you had to learn something new quickly.",
+  "Tell me about a time you had to persuade someone to see things your way.",
+  "Describe a decision you made with incomplete information.",
+  "Tell me about a time you juggled several priorities at once.",
+  "Describe a time you went beyond what your role asked for.",
+].map((question_text) => ({ question_id: "", question_text }));
+// One question from `pool` whose text isn't in `seen`, chosen at random (`rand` is Math.random's shape); null if none.
+export function pickFresh(pool, seen, rand = Math.random) {
+  const left = (pool || []).filter((q) => q && q.question_text && !seen.has(q.question_text));
+  if (!left.length) return null;
+  return left[Math.min(left.length - 1, Math.floor(rand() * left.length))];
+}
+
+// "Notes on your answer", the summary at the top of Results: one thing to keep, a short note per skill, and one
+// line from the answer worth saying again. Every part may be missing (no grade, no speech, no face).
+const FILLER_RE = /\b(um+|uh+|erm|like|you know|kind of|sort of|basically|actually)\b/gi;
+const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+export function answerNotes(r) {
+  const g = graded(r), m = measures(r);
+  const rubric = (r.evaluation && r.evaluation.rubric) || {};
+  const evidence = (g && g.evidence) || [];
+  const evFor = (k) => evidence.find((e) => e && e.dimension === k && (e.explanation || e.quote));
+  const rows = [];
+  let keep = null;
+  if (g) {
+    const entries = Object.entries(g.scores).filter(([, v]) => num(v) !== null);
+    entries.forEach(([k, v]) => {
+      const ev = evFor(k);
+      rows.push({ key: k, name: cap(pretty(k)), note: (ev && ev.explanation) || rubric[k] || "", value: v + " / 5",
+        weak: k === g.highest_priority_weakness });
+    });
+    const best = entries.slice().sort((a, b) => b[1] - a[1])[0];
+    if (best && best[1] >= 3) keep = { title: cap(pretty(best[0])) + " was your strongest part.", text: (g.strengths || [])[0] || "" };
+    else if ((g.strengths || []).length) keep = { title: "Something to keep.", text: g.strengths[0] };
+  }
+  const wpm = m.speaking_rate_wpm, fpm = m.fillers_per_min, eye = m.gaze_on_camera;
+  if (wpm !== null) {
+    const easy = wpm >= PACE.band[0] && wpm <= PACE.band[1];
+    rows.push({ key: "pace", name: "Pace", note: easy ? "Easy to follow." : wpm < PACE.band[0] ? "A little slow: try fewer pauses mid-sentence." : "Quick: slow down at the key points.",
+      value: fmt(wpm, 0) + " wpm", weak: false });
+    if (!keep && easy) keep = { title: "Your pace was easy to follow.", text: fmt(wpm, 0) + " words per minute, inside the " + PACE.band[0] + "–" + PACE.band[1] + " range listeners find comfortable." };
+  }
+  if (m.filler_count !== null) {
+    rows.push({ key: "fillers", name: "Filler words", note: fpm !== null && fpm > 4 ? "Pause instead of filling the silence." : "Few fillers. Nice.",
+      value: String(m.filler_count) + (fpm !== null ? " · " + fmt(fpm, 1) + "/min" : ""), weak: false });
+  }
+  if (eye !== null) {
+    rows.push({ key: "eye", name: "Eye contact", note: eye >= 0.7 ? "You kept coming back to the camera." : "Look at the camera when you make your main point.",
+      value: pct(eye), weak: false });
+    if (!keep && eye >= 0.7) keep = { title: "You held eye contact.", text: pct(eye) + " of the time your face was visible, you were looking at the camera." };
+  }
+  // In the margin: the grader's quote for the weakest skill, else the sentence with the most fillers
+  let margin = null;
+  const weakEv = g && evFor(g.highest_priority_weakness);
+  if (weakEv && weakEv.quote) margin = { quote: weakEv.quote, tip: "Try the same thought in one sentence." };
+  else {
+    const text = String((r.audio && r.audio.transcript) || "");
+    const best = text.split(/(?<=[.!?])\s+/).map((s) => ({ s: s.trim(), n: (s.match(FILLER_RE) || []).length }))
+      .sort((a, b) => b.n - a.n)[0];
+    if (best && best.n >= 2) margin = { quote: best.s, tip: "Try the same thought without the fillers." };
+  }
+  return { keep, rows, margin, score: m.score_mean };
+}

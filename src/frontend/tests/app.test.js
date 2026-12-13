@@ -620,13 +620,13 @@ test("think time: Analyze waits (nothing is sent, nothing records behind it); Ca
 });
 
 test("think time started while Analyze checks the video's length: the analysis doesn't start behind it", async () => {
-  const env = await loadApp(CAMERA);
+  const env = await loadApp({ ...CAMERA, videoLength: () => null });
   try {
     await settle();
     await env.$("q-skip").click();
     await env.$("cam-on").click();
-    await env.chooseFile("answer.mp4");
-    const analyzing = env.$("go").click();                        // its length isn't known yet: Analyze reads it first
+    await env.chooseFile("answer.mp4"); await settle();          // taken, its length unknown
+    const analyzing = env.$("go").click();                        // so Analyze reads it first
     assert.equal(env.$("go-hint").textContent, "Checking the video's length…");
     await env.$("rec-start").click();
     await analyzing;
@@ -2006,6 +2006,38 @@ test("calibration: reopened during the upload, the popup and Settings keep 'Uplo
     await closePopup(env);
     await env.$("st-recal").click();                                // the run is over: a fresh popup, as before
     assert.deepEqual(both(), ["", ""]);
+  } finally { env.cleanup(); }
+});
+
+test("Settings: a second press of either Delete while its DELETE is out sends nothing, and the first answer's status stays", async () => {
+  const saved = { revision: 1, profile: { job_description: "JD", resume_text: "CV" }, coaching_memory: null };
+  const sent = { sessions: 0, memory: 0 };
+  const slowHistory = deferred(), slowMemory = deferred();
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/sessions" && req.method === "DELETE") { sent.sessions++; return sent.sessions === 1 ? slowHistory.promise : { status: 200, body: { deleted: 0 } }; }
+    if (req.path === "/learner/memory" && req.method === "DELETE") { sent.memory++; return sent.memory === 1 ? slowMemory.promise : { status: 404, body: { detail: "none" } }; }
+    if (req.path === "/learner/memory") return { status: 200, body: saved };
+  } });
+  try {
+    await settle();
+    await env.nav("settings").click(); await settle();
+    const forgetting = env.$("forget").click();
+    assert.equal(env.$("forget").disabled, true);
+    await env.$("forget").click();                                  // the page ignores it even if it fires
+    assert.equal(sent.sessions, 1);
+    slowHistory.resolve({ status: 200, body: { deleted: 2 } });
+    await forgetting; await settle();
+    assert.equal(env.$("forget").disabled, false);
+    assert.match(env.$("forget-status").textContent, /^Deleted 2/);
+
+    const deleting = env.$("mem-delete").click();
+    assert.equal(env.$("mem-delete").disabled, true);
+    await env.$("mem-delete").click();
+    assert.equal(sent.memory, 1);
+    slowMemory.resolve({ status: 204 });
+    await deleting; await settle();
+    assert.equal(env.$("mem-delete").disabled, false);
+    assert.equal(env.$("mem-delete-status").textContent, "Deleted.");
   } finally { env.cleanup(); }
 });
 
@@ -3818,10 +3850,12 @@ test("a take whose upload failed on Record is set aside for a drill: back on Rec
   }
 });
 
-test("a failed upload says how long the take is kept: on Record until another take; on the Follow-up page only there and back from Settings or Progress", async () => {
+// Next to "Try the upload again" on a Follow-up page (app.js KEPT_ON_EXERCISE_TEXT).
+const ON_EXERCISE = "Your recording is kept while you stay on this exercise (Back from Settings, Progress or Results returns " +
+  "here); Home, Drills, this page's Back, or starting another exercise or question discards it.";
+
+test("a failed upload says how long the take is kept: on Record until another take; on the Follow-up page only there and back from Settings, Progress or Results", async () => {
   const ON_RECORD = "Your recording is kept until you record or choose another.";
-  const ON_EXERCISE = "Your recording is kept while you stay on this exercise (Back from Settings or Progress returns here); " +
-    "Home, Drills or this page's Back discards it.";
   let n = 0;
   const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === 2 ? { status: 200, body: RESULT } : SERVICE_DOWN; } });
   try {
@@ -4088,25 +4122,29 @@ test("Stop on a drill or Follow-up page, then at once the menu or its Back: the 
 });
 
 test("Stop, then at once a video chosen on the Upload tab: the video is the answer, and the late take never replaces it", async () => {
-  const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
-  try {
-    await settle();
-    await env.$("q-skip").click();
-    await startRecording(env);
-    env.holdStops = true;
-    await env.$("rec-stop").click();
-    await env.$("tab-upload").click();
-    await env.chooseFile("chosen.webm");
-    env.releaseStops(); await settle();
-    assert.match(env.$("file-hint").textContent, /^chosen\.webm/);
-    assert.equal(env.$("playback").hidden, true);                  // no player or "Record again" for a take Analyze won't send
-    assert.equal(env.$("rec-redo").hidden, true);
-    assert.equal(env.$("rec-stop").hidden, true);
-    assert.equal(env.$("rec-start").hidden, false);
-    assert.ok(env.tracks.every((t) => !t.live));                   // the camera is off, as after any take
-    await env.$("go").click(); await settle(20);
-    assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "chosen.webm");
-  } finally { env.cleanup(); }
+  // the take handed over while the video's length is read, or only once the video was taken
+  for (const handedOver of ["during", "after"]) {
+    const env = await loadApp({ ...RECORDING, route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      await startRecording(env);
+      env.holdStops = true;
+      await env.$("rec-stop").click();
+      await env.$("tab-upload").click();
+      await env.chooseFile("chosen.webm");
+      if (handedOver === "after") { await settle(); assert.match(env.$("file-hint").textContent, /^chosen\.webm/); }
+      env.releaseStops(); await settle();
+      assert.match(env.$("file-hint").textContent, /^chosen\.webm/, handedOver);
+      assert.equal(env.$("playback").hidden, true, handedOver);    // no player or "Record again" for a take Analyze won't send
+      assert.equal(env.$("rec-redo").hidden, true, handedOver);
+      assert.equal(env.$("rec-stop").hidden, true, handedOver);
+      assert.equal(env.$("rec-start").hidden, false, handedOver);
+      assert.ok(env.tracks.every((t) => !t.live), handedOver);     // the camera is off, as after any take
+      await env.$("go").click(); await settle(20);
+      assert.equal(env.calls.find((c) => c.path === "/analyze").body.get("video").name, "chosen.webm", handedOver);
+    } finally { env.cleanup(); }
+  }
 });
 
 test("Stop on Record, then at once a drill: the late take never becomes the drill's answer", async () => {
@@ -4163,7 +4201,8 @@ const API_GOAL = { kind: "content", area: "specificity", instruction: "Name the 
 const API_ASK = { kind: "content", area: "follow-up", optional: true, question: { question_id: "", question_text: ASK },
   instruction: "Answer the interviewer's follow-up as you would in the room." };
 const PICKS = { status: 200, body: { followups: [API_GOAL, API_ASK] } };
-const API_GOAL_TEXT = "Goal: specificity at least 3 / 5 (now 2 / 5)", LOCAL_GOAL_TEXT = "Goal: specificity above 2 / 5";
+// The page's own content goal is written as followups.py writes it, so both cards read the same; their texts differ.
+const API_GOAL_TEXT = "Goal: specificity at least 3 / 5 (now 2 / 5)", LOCAL_TEXT = "Answer the same question again, focusing on specificity.";
 const picksAsked = (env) => env.calls.filter((c) => /^\/sessions\/[^/]+\/followups$/.test(c.path));
 const source = (env) => env.$("re-exercises").dataset.source;
 const cards = (env) => env.$("re-exercises").children;
@@ -4242,7 +4281,7 @@ test("Next steps: a 404, a 500, no answer, an empty list or items with nothing i
       assert.equal(picksAsked(env).length, 1, how);
       assert.equal(source(env), "local", how);
       assert.equal(cards(env).length, 2, how);                       // never left empty
-      assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT, how);
+      assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT, how);
       assert.equal(part(cards(env)[1], "BLOCKQUOTE").textContent, "“" + ASK + "”", how);
       assert.equal(onScreen(env), "results", how);
       assert.equal(env.$("re-notices").children.length, 0, how);    // nothing said about it
@@ -4271,7 +4310,7 @@ test("Next steps: the sample, and an answer whose result isn't kept here (not sa
       assert.equal(onScreen(env), "results", how);
       assert.equal(picksAsked(env).length, 0, how);
       assert.equal(source(env), "local", how);
-      assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT, how);
+      assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT, how);
     } finally { env.cleanup(); }
   }
 });
@@ -4287,9 +4326,11 @@ test("Next steps: the page's own picks show at once while the server is asked; i
     await analyzeVideo(env); await settle();
     assert.equal(picksAsked(env).length, 1);
     assert.equal(source(env), "local");
-    assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT);
+    assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT);
+    assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT);              // the same goal as the server's, written the same way
     reply.resolve(PICKS); await settle();
     assert.equal(source(env), "api");
+    assert.equal(part(cards(env)[0], "P").textContent, API_GOAL.instruction);
     assert.equal(goalOf(cards(env)[0]), API_GOAL_TEXT);
   } finally { env.cleanup(); }
 });
@@ -4310,7 +4351,7 @@ test("Next steps: a reply for a result no longer on screen is dropped, and a slo
     assert.equal(env.$("re-sample").hidden, false);
     reply.resolve(PICKS); await settle();
     assert.equal(source(env), "local");
-    assert.equal(goalOf(cards(env)[0]), LOCAL_GOAL_TEXT);
+    assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT);
   } finally { env.cleanup(); }
   // Analyze (s1, its reply held), then Progress → Open s1, whose reply comes first: the held one arrives last.
   const replies = [];
@@ -4531,4 +4572,707 @@ test("a take started while the live hints' model is still loading: no 'Live esti
       assert.match(env.$("gaze-summary").textContent, /^Live estimate: you looked at the camera about 100%/);
     } finally { document.createElement = make; env.cleanup(); }
   }
+});
+
+/* ---------- round-35 audit: a video over 10 minutes refused before it replaces the take, Results' Back to an open Follow-up page ---------- */
+
+const TOO_LONG = "This video is 12:00 long, and the limit is 10 minutes. Trim it or record a shorter answer.";
+const CHECKING = "Checking the video's length…";
+const NO_QUESTION_HINT = "No question chosen: content won't be graded.";
+const video = (name) => new File([new Uint8Array(2048)], name, { type: "video/webm" });
+
+test("a video over 10 minutes, picked or dropped, is refused before it replaces the answer: the take with its player, or the video before it, stays", async () => {
+  let n = 0;
+  const env = await loadApp({ ...RECORDING, videoLength: (name) => (name.startsWith("long") ? 720 : 30),
+    route: (req) => { if (req.path === "/analyze") return ++n === 1 ? SERVICE_DOWN : { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    env.advance(20000);
+    await env.$("rec-stop").click(); await settle();
+    await env.$("go").click(); await settle(20);                    // the upload fails: the take waits
+    assert.equal(env.$("err-actions").hidden, false);
+    const hint = env.$("file-hint").textContent, src = env.$("playback").src;
+    assert.match(hint, /^Recorded answer · 0:20/);
+    await env.$("tab-upload").click();
+    for (const how of ["pick", "drop"]) {
+      const f = video("long-" + how + ".webm");
+      if (how === "drop") await env.$("drop").dispatch("drop", { dataTransfer: { files: [f] } });
+      else { env.$("file").files = [f]; await env.$("file").dispatch("change"); }
+      await settle();
+      assert.equal(env.$("err-text").textContent, TOO_LONG, how);
+      assert.equal(env.$("file-hint").textContent, hint, how);
+      assert.equal(env.$("go").disabled, false, how);
+      assert.equal(env.$("go-hint").textContent, NO_QUESTION_HINT, how);
+      assert.equal(env.$("playback").hidden, false, how);
+      assert.equal(env.$("playback").src, src, how);
+    }
+    await env.$("tab-record").click();
+    assert.equal(env.$("rec-redo").hidden, false);
+    await env.$("go").click(); await settle(20);
+    const sent = env.calls.filter((c) => c.path === "/analyze").map((c) => c.body.get("video"));
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1], sent[0]);                                  // the same recorded take
+    assert.equal(onScreen(env), "results");
+    // another video before it stays the same way
+    await env.nav("practice").click();
+    await env.$("q-skip").click();
+    await env.chooseFile("short.webm"); await settle();
+    await env.chooseFile("long-again.webm"); await settle();
+    assert.equal(env.$("err-text").textContent, TOO_LONG);
+    assert.match(env.$("file-hint").textContent, /^short\.webm/);
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.calls.filter((c) => c.path === "/analyze").at(-1).body.get("video").name, "short.webm");
+  } finally { env.cleanup(); }
+});
+
+test("a file refused at once (its type) only says why: a take stopped at the time limit keeps its note under Analyze", async () => {
+  const env = await loadApp(RECORDING);
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    env.advance(181000); env.every(250); await settle();             // stops itself at 3 minutes
+    const note = env.$("go-hint").textContent;
+    assert.match(note, /^Recording stopped at the 3-minute limit/);
+    await env.$("tab-upload").click();
+    await env.chooseFile("clip.m4v"); await settle();
+    assert.match(env.$("err-text").textContent, /^That file type \(\.m4v\) isn't supported/);
+    assert.match(env.$("file-hint").textContent, /^Recorded answer · 3:0/);
+    assert.equal(env.$("go").disabled, false);
+    assert.equal(env.$("go-hint").textContent, note);
+  } finally { env.cleanup(); }
+});
+
+test("while a chosen video's length is read, the take stays and Analyze and 'Try the upload again' wait; one whose length can't be read is taken after the wait", async () => {
+  let n = 0;
+  const env = await loadApp({ ...RECORDING, videoLength: () => new Promise(() => {}),   // the browser never tells
+    route: (req) => { if (req.path === "/analyze") return ++n === 1 ? SERVICE_DOWN : { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await startRecording(env);
+    await env.$("rec-stop").click(); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.$("err-actions").hidden, false);
+    const hint = env.$("file-hint").textContent;
+    await env.$("tab-upload").click();
+    await env.chooseFile("unreadable.webm"); await settle();
+    assert.equal(env.$("file-hint").textContent, hint);
+    assert.equal(env.$("go").disabled, true);
+    assert.equal(env.$("go-hint").textContent, CHECKING);
+    await env.$("go").click(); await env.$("err-retry").click(); await settle(20);
+    assert.equal(count(env, "/analyze"), 1);                         // the take isn't sent in the video's place
+    env.fire(5000); await settle();                                  // readDuration gives up: the video is taken
+    assert.match(env.$("file-hint").textContent, /^unreadable\.webm/);
+    assert.equal(env.$("playback").hidden, true);
+    assert.equal(env.$("go").disabled, false);
+    assert.equal(env.$("go-hint").textContent, NO_QUESTION_HINT);
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.calls.filter((c) => c.path === "/analyze")[1].body.get("video").name, "unreadable.webm");
+  } finally { env.cleanup(); }
+});
+
+test("Stop, then at once a video over 10 minutes: refused, and the take handed over before or after that is the answer", async () => {
+  for (const handedOver of ["before", "after"]) {
+    let held;
+    const env = await loadApp({ ...RECORDING, videoLength: () => (held = deferred()).promise });
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      await startRecording(env);
+      env.holdStops = true;
+      await env.$("rec-stop").click();
+      await env.$("tab-upload").click();
+      await env.chooseFile("long.webm"); await settle();
+      if (handedOver === "before") {
+        env.releaseStops(); await settle();
+        assert.match(env.$("file-hint").textContent, /^Recorded answer/);
+        assert.equal(env.$("go").disabled, true);                    // Analyze still waits for the video's length
+        assert.equal(env.$("go-hint").textContent, CHECKING);
+      }
+      held.resolve(720); await settle();
+      assert.equal(env.$("err-text").textContent, TOO_LONG, handedOver);
+      if (handedOver === "after") { env.releaseStops(); await settle(); }      // a new answer: the message goes
+      assert.match(env.$("file-hint").textContent, /^Recorded answer/, handedOver);
+      assert.equal(env.$("playback").hidden, false, handedOver);
+      assert.equal(env.$("rec-redo").hidden, false, handedOver);
+      assert.equal(env.$("go").disabled, false, handedOver);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a later choice wins over a video whose length is still being read, also when it is refused at once", async () => {
+  const held = {};
+  const env = await loadApp({ videoLength: (name) => (name.startsWith("long") ? 720 : (held[name] = deferred()).promise) });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.chooseFile("a.webm"); await env.chooseFile("b.webm"); await settle();
+    held["a.webm"].resolve(30); await settle();
+    assert.doesNotMatch(env.$("file-hint").textContent, /webm/);     // b.webm came after it
+    assert.equal(env.$("go-hint").textContent, CHECKING);
+    held["b.webm"].resolve(30); await settle();
+    assert.match(env.$("file-hint").textContent, /^b\.webm/);
+    assert.equal(env.$("go").disabled, false);
+    // one too long after it: refused, and the earlier one still being read doesn't come in after it
+    await env.chooseFile("c.webm"); await env.chooseFile("long.webm"); await settle();
+    assert.equal(env.$("err-text").textContent, TOO_LONG);
+    assert.match(env.$("file-hint").textContent, /^b\.webm/);
+    assert.equal(env.$("go").disabled, false);
+    held["c.webm"].resolve(30); await settle();
+    assert.match(env.$("file-hint").textContent, /^b\.webm/);
+    assert.equal(env.$("err-text").textContent, TOO_LONG);
+    // the same for one refused for its type at once: Analyze is back for b.webm, and d.webm never comes in
+    await env.chooseFile("d.webm"); await env.chooseFile("e.m4v"); await settle();
+    assert.match(env.$("err-text").textContent, /^That file type \(\.m4v\) isn't supported/);
+    assert.equal(env.$("go").disabled, false);
+    assert.equal(env.$("go-hint").textContent, NO_QUESTION_HINT);
+    held["d.webm"].resolve(30); await settle();
+    assert.match(env.$("file-hint").textContent, /^b\.webm/);
+    assert.match(env.$("err-text").textContent, /^That file type/);
+  } finally { env.cleanup(); }
+});
+
+test("a chosen video set aside for an exercise comes back as it was, even if its length reads as too long only then", async () => {
+  let reads = 0;
+  const env = await loadApp({ videoLength: (name) => (name !== "kept.webm" ? 30 : reads++ ? 720 : null),
+    route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    await env.nav("practice").click();
+    await env.$("q-skip").click();
+    await env.chooseFile("kept.webm"); await settle();             // its length can't be read: taken
+    assert.match(env.$("file-hint").textContent, /^kept\.webm/);
+    await env.nav("results").click();
+    await env.$("re-retry").click();                                 // set aside for the retry
+    await env.chooseFile("retry-take.webm"); await settle();
+    await env.$("retry-back").click(); await settle();               // back: the Record page's video again
+    await env.nav("practice").click();
+    await env.$("q-continue-go").click();
+    assert.equal(onScreen(env), "record");
+    assert.match(env.$("file-hint").textContent, /^kept\.webm/);
+    assert.equal(env.$("err").hidden, true);
+    await env.$("go").click(); await settle();                       // Analyze reads it again, and refuses it
+    assert.equal(env.$("err-text").textContent, TOO_LONG);
+    assert.match(env.$("file-hint").textContent, /^kept\.webm/);
+    assert.equal(count(env, "/analyze"), 1);
+  } finally { env.cleanup(); }
+});
+
+test("a take or think time started while a chosen video's length is read wins: the video is dropped", async () => {
+  // a take recorded meanwhile (no answer before it), and one still recording when the length comes
+  for (const stopped of [true, false]) {
+    let held;
+    const env = await loadApp({ ...RECORDING, videoLength: () => (held = deferred()).promise,
+      route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      await env.$("tab-upload").click();
+      await env.chooseFile("slow.webm"); await settle();
+      assert.doesNotMatch(env.$("file-hint").textContent, /webm/);
+      await env.$("tab-record").click();
+      await startRecording(env);
+      if (stopped) { await env.$("rec-stop").click(); await settle(); }
+      held.resolve(30); await settle();
+      if (!stopped) {
+        assert.equal(env.recorders[0].state, "recording");
+        assert.equal(env.$("go-hint").textContent, "Recording…");
+        await env.$("rec-stop").click(); await settle();
+      }
+      assert.match(env.$("file-hint").textContent, /^Recorded answer/, String(stopped));
+      assert.equal(env.$("playback").hidden, false, String(stopped));
+      await env.$("go").click(); await settle(20);
+      assert.match(env.calls.find((c) => c.path === "/analyze").body.get("video").name, /^answer-/, String(stopped));
+    } finally { env.cleanup(); }
+  }
+  // think time: Analyze stays off through it (also once it is cancelled before the length is in)
+  let held;
+  const env = await loadApp({ ...CAMERA, videoLength: () => (held = deferred()).promise });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.$("cam-on").click();
+    await env.chooseFile("first.webm"); await settle(); held.resolve(30); await settle();
+    await env.chooseFile("slow.webm"); await settle();
+    await env.$("rec-start").click();
+    await env.$("prep-cancel").click();
+    assert.equal(env.$("go").disabled, true);                        // its length isn't in yet
+    await env.$("rec-start").click();
+    held.resolve(30); await settle();
+    assert.equal(env.$("prep").hidden, false);
+    assert.equal(env.$("go").disabled, true);                        // never Analyze during think time
+    assert.match(env.$("file-hint").textContent, /^first\.webm/);
+    await env.$("prep-cancel").click();
+    assert.equal(env.$("go").disabled, false);
+    assert.equal(env.$("go-hint").textContent, NO_QUESTION_HINT);
+  } finally { env.cleanup(); }
+});
+
+test("leaving the page while a chosen video's length is read drops the video; Analyze comes back for the answer there", async () => {
+  let held;
+  const env = await loadApp({ videoLength: () => (held = deferred()).promise });
+  try {
+    await settle();
+    await env.$("q-skip").click();
+    await env.chooseFile("first.webm"); await settle(); held.resolve(30); await settle();
+    await env.chooseFile("slow.webm"); await settle();
+    assert.match(env.$("file-hint").textContent, /^first\.webm/);
+    await env.nav("settings").click();
+    held.resolve(30); await settle();
+    assert.equal(await pressBack(env), "record");
+    assert.match(env.$("file-hint").textContent, /^first\.webm/);
+    assert.equal(env.$("go").disabled, false);
+    assert.equal(env.$("go-hint").textContent, NO_QUESTION_HINT);
+    // a drill page left by the menu, and another drill opened before the length came: it starts with no take
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    await env.chooseFile("drill.webm"); await settle();
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    assert.equal(onScreen(env), "retry");
+    held.resolve(30); await settle();
+    assert.match(env.$("file-hint").textContent, /^No answer yet/);
+    assert.equal(env.$("go").disabled, true);
+    assert.equal(env.$("go-hint").textContent, "Record or choose a video first.");
+  } finally { env.cleanup(); }
+});
+
+test("a video chosen while Analyze reads the length of the one before: refused, that analysis goes on; taken, it doesn't start", async () => {
+  for (const later of ["long-later.webm", "c.webm"]) {
+    let reads = 0, held;
+    const env = await loadApp({ videoLength: (name) => (name.startsWith("long") ? 720 : name === "a.webm" && !reads++ ? null
+      : (held = deferred()).promise), route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+    const sent = () => env.calls.filter((c) => c.path === "/analyze").map((c) => c.body.get("video").name);
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      await env.chooseFile("a.webm"); await settle();                // its length can't be read: taken
+      await env.chooseFile("long.webm"); await settle();             // refused; Analyze then reads a.webm's again
+      assert.match(env.$("file-hint").textContent, /^a\.webm/);
+      const analyzing = env.$("go").click(); await settle();
+      const first = held;
+      assert.equal(env.$("go-hint").textContent, CHECKING);
+      await env.chooseFile(later); await settle();
+      if (later !== "c.webm") {
+        assert.equal(env.$("err-text").textContent, TOO_LONG);
+        assert.equal(env.$("go").disabled, true);                    // Analyze is still reading a.webm's length
+        assert.equal(env.$("go-hint").textContent, CHECKING);
+        first.resolve(null); await analyzing; await settle(20);
+        assert.deepEqual(sent(), ["a.webm"]);
+        continue;
+      }
+      first.resolve(null); await analyzing; await settle();
+      assert.deepEqual(sent(), []);
+      assert.match(env.$("file-hint").textContent, /^a\.webm/);
+      held.resolve(30); await settle();
+      assert.match(env.$("file-hint").textContent, /^c\.webm/);
+      await env.$("go").click(); await settle(20);
+      assert.deepEqual(sent(), ["c.webm"]);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Results opened by the menu from a Follow-up page: its Back ('← Back to the exercise') returns there with the take, also after Settings or Progress", async () => {
+  let n = 0;
+  const env = await loadApp({ route: (req) => (req.path === "/analyze" ? (++n === 2 ? SERVICE_DOWN : { status: 200, body: RESULT }) : pastRoute(req)) });
+  try {
+    await settle();
+    await analyzeVideo(env);                                         // Record, then Results
+    assert.equal(env.$("results-back").textContent, "← Back to home");
+    await env.$("re-retry").click();
+    await env.chooseFile("retry-take.webm"); await settle();
+    await env.$("go").click(); await settle(20);                    // fails: the take waits with "Try the upload again"
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("err-actions").hidden, false);
+    await env.nav("results").click();                                // the menu's tab for this page
+    assert.equal(env.$("results-back").textContent, "← Back to the exercise");
+    assert.equal(await pressBack(env), "retry");
+    assert.match(env.$("file-hint").textContent, /^retry-take\.webm/);
+    assert.equal(env.$("err-actions").hidden, false);
+    for (const via of ["settings", "progress"]) {
+      await env.nav("results").click();
+      await env.nav(via).click(); await settle();
+      assert.deepEqual([await pressBack(env), await pressBack(env)], ["results", "retry"], via);
+      assert.match(env.$("file-hint").textContent, /^retry-take\.webm/, via);
+    }
+    await env.$("err-retry").click(); await settle(20);             // its result: the exercise is over
+    assert.equal(onScreen(env), "results");
+    assert.equal(env.calls.filter((c) => c.path === "/analyze")[2].body.get("parent_session_id"), "s1");
+    assert.equal(env.$("results-back").textContent, "← Back to home");
+    assert.equal(await pressBack(env), "practice");
+  } finally { env.cleanup(); }
+});
+
+test("once the Follow-up page is left (Home, Drills, its own Back, a round deleted), Results' Back goes where it usually does", async () => {
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return { status: 200, body: RESULT }; } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    for (const leave of ["practice", "drills", "retry-back"]) {
+      await env.$("re-retry").click();
+      await env.chooseFile("retry-take.webm"); await settle();
+      await env.nav("results").click();
+      assert.equal(env.$("results-back").textContent, "← Back to the exercise", leave);
+      if (leave === "retry-back") { await pressBack(env); await env.$("retry-back").click(); }
+      else { await env.nav(leave).click(); await env.nav("results").click(); }
+      assert.equal(onScreen(env), "results", leave);
+      assert.equal(env.$("results-back").textContent, "← Back to home", leave);
+    }
+    assert.equal(await pressBack(env), "practice");
+    // a drill page: the same, and its own Back ends it
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    await env.chooseFile("drill-take.webm"); await settle();
+    await env.nav("results").click();
+    assert.equal(env.$("results-back").textContent, "← Back to the exercise");
+    assert.equal(await pressBack(env), "retry");
+    assert.match(env.$("file-hint").textContent, /^drill-take\.webm/);
+    assert.equal(await pressBack(env), "drills");
+    await env.nav("results").click();
+    assert.equal(env.$("results-back").textContent, "← Back to home");
+  } finally { env.cleanup(); }
+  // the round's follow-up page, ended by a Delete that answers while Results is on screen
+  const del = deferred();
+  const env2 = await loadApp({ storage: DONE_ROUND, route: (req) => {
+    if (req.path === "/practice-rounds/p1") return ROUND_P1_FOLLOWUP;
+    if (req.path === "/learner/memory" && req.method === "DELETE") return del.promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env2);
+    await env2.nav("practice").click();
+    await answerFollowup(env2);
+    assert.equal(env2.$("retry-q").textContent, "F1 question");
+    await env2.nav("settings").click();
+    const deleting = env2.$("mem-delete").click(); await settle();
+    await env2.nav("results").click();
+    assert.equal(env2.$("results-back").textContent, "← Back to the exercise");
+    del.resolve({ status: 204 }); await deleting;
+    assert.equal(env2.$("results-back").textContent, "← Back to home");
+    assert.equal(await pressBack(env2), "practice");
+  } finally { env2.cleanup(); }
+});
+
+/* ---------- round-36 audit: Results' buttons with a take on the Follow-up page still open ---------- */
+
+// Results' button for an exercise: "Retry this question", the first Next steps card, or the goal's "Try again".
+const pressOn = (env, how) => (how === "card" ? part(cards(env)[0], "BUTTON") : env.$(how)).click();
+// Choose a take on the open Follow-up page and press Analyze; the upload fails, so the take waits with "Try the upload again".
+async function takeFails(env, name) {
+  await env.chooseFile(name); await settle();
+  await env.$("go").click(); await settle(20);
+  assert.equal(onScreen(env), "retry", name);
+  assert.equal(env.$("err-actions").hidden, false, name);
+  assert.equal(env.$("err-kept").textContent, ON_EXERCISE, name);
+}
+
+test("Results' 'Retry this question', Next steps card or 'Try again' for the exercise still open goes back to it with its take, as Results' Back does", async () => {
+  for (const how of ["re-retry", "card", "goal-again"]) {
+    let n = 0;
+    const failing = how === "goal-again" ? 3 : 2;                    // the open exercise's take
+    const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === failing ? SERVICE_DOWN : retryAware(req); } });
+    const sent = () => env.calls.filter((c) => c.path === "/analyze").at(-1).body;
+    try {
+      await settle();
+      await analyzeVideo(env);                                       // s1, with a weak area
+      if (how === "goal-again") {                                    // an exercise's answer (s2) that misses its goal
+        await part(cards(env)[0], "BUTTON").click();
+        await env.chooseFile("first-try.webm"); await settle();
+        await env.$("go").click(); await settle(20);
+        assert.equal(env.$("goal-again").hidden, false);
+      }
+      await pressOn(env, how);
+      const title = env.$("retry-title").textContent, goal = env.$("retry-goal").textContent;
+      await takeFails(env, "my-take.webm");
+      await env.nav("results").click();
+      assert.equal(env.$("results-back").textContent, "← Back to the exercise", how);
+      await pressOn(env, how);                                       // the same button again
+      assert.equal(onScreen(env), "retry", how);
+      assert.equal(env.$("retry-title").textContent, title, how);
+      assert.equal(env.$("retry-goal").textContent, goal, how);
+      assert.match(env.$("file-hint").textContent, /^my-take\.webm/, how);
+      assert.equal(env.$("err-text").textContent, SERVICE_DOWN.body.detail, how);
+      assert.equal(env.$("err-actions").hidden, false, how);
+      assert.equal(env.$("err-kept").textContent, ON_EXERCISE, how);
+      await env.$("err-retry").click(); await settle(20);            // sent as that exercise's answer
+      assert.equal(onScreen(env), "results", how);
+      assert.equal(sent().get("video").name, "my-take.webm", how);
+      assert.equal(sent().get("parent_session_id"), how === "goal-again" ? "s2" : "s1", how);
+      assert.equal(env.$("results-back").textContent, "← Back to home", how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("a drill's 'Try again' on Results, with that drill still open with a take, goes back to it with its take too", async () => {
+  // a drill answer that misses the first drill's goal (structure at least 4)
+  const LOOSE = { ...RESULT, question: { question_id: "", question_text: "A drill prompt" },
+    evaluation: { evaluation: { scores: { relevance: 4, structure: 2, specificity: 4 } } } };
+  let n = 0;
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === 2 ? SERVICE_DOWN : { status: 200, body: LOOSE }; } });
+  try {
+    await settle();
+    await env.nav("drills").click();
+    await env.$("dr-start").click();
+    await env.chooseFile("drill-1.webm"); await settle();
+    await env.$("go").click(); await settle(20);
+    assert.equal(env.$("goal-again").hidden, false);
+    await env.$("goal-again").click();
+    const prompt = env.$("retry-q").textContent;
+    await takeFails(env, "drill-2.webm");
+    await env.nav("results").click();
+    await env.$("goal-again").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-q").textContent, prompt);
+    assert.match(env.$("file-hint").textContent, /^drill-2\.webm/);
+    assert.equal(env.$("err-actions").hidden, false);
+    await env.$("err-retry").click(); await settle(20);
+    assert.equal(env.calls.filter((c) => c.path === "/analyze").at(-1).body.get("video").name, "drill-2.webm");
+  } finally { env.cleanup(); }
+});
+
+test("Results' buttons for another exercise or question discard the open exercise's take, as the line next to 'Try the upload again' says", async () => {
+  let n = 0;
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return ++n === 1 ? retryAware(req) : SERVICE_DOWN; } });
+  const fresh = (what) => {
+    assert.equal(onScreen(env), "retry", what);
+    assert.match(env.$("file-hint").textContent, /^No answer yet/, what);
+    assert.equal(env.$("err").hidden, true, what);
+  };
+  try {
+    await settle();
+    await analyzeVideo(env);                                         // s1, with a weak area
+    await env.$("re-retry").click();
+    await takeFails(env, "retry-take.webm");
+    await env.nav("results").click();
+    await pressOn(env, "card");                                      // a goal for this answer: another exercise
+    fresh("a Next steps card");
+    assert.equal(env.$("retry-goal").textContent, goalOf(cards(env)[0]));
+    await takeFails(env, "card-take.webm");
+    await env.nav("results").click();
+    await env.$("re-retry").click();                                 // the plain retry: another exercise again
+    fresh("'Retry this question'");
+    // its question changed on the page: the retry of this answer's own question is another one
+    env.$("retry-own").value = "My own question";
+    await env.$("retry-own-go").click();
+    await takeFails(env, "own-take.webm");
+    await env.nav("results").click();
+    await env.$("re-retry").click();
+    fresh("another question");
+    assert.equal(env.$("retry-q").textContent, "Tell me about a project.");
+    // "Try a different question" (here the interviewer's follow-up): Record, without the exercise's take
+    await takeFails(env, "last-take.webm");
+    await env.nav("results").click();
+    await env.$("re-another").click(); await settle();
+    assert.equal(onScreen(env), "record");
+    assert.equal(env.$("q-chosen-text").textContent, ASK);
+    assert.match(env.$("file-hint").textContent, /^No answer yet/);
+  } finally { env.cleanup(); }
+});
+
+test("with no take on it, the same exercise opens afresh from the answer Results shows now (here reopened from Progress)", async () => {
+  const env = await loadApp({ route: (req) => (req.path === "/analyze" ? { status: 200, body: RESULT } : pastRoute(req)) });
+  // "Last time" on the Follow-up page: the content score of the answer it retries
+  const lastScore = () => env.$("retry-last-body").children[0].children[1].textContent;
+  try {
+    await settle();
+    await analyzeVideo(env);                                         // s1 just answered: 4.0
+    await env.$("re-retry").click();
+    assert.equal(lastScore(), "4.0 / 5");
+    await env.nav("progress").click(); await settle();
+    await env.$("hist-rows").children[0].children.at(-1).children[0].click(); await settle();
+    assert.equal(onScreen(env), "results");                         // s1 as saved: 3.3
+    await env.$("re-retry").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(lastScore(), "3.3 / 5");
+  } finally { env.cleanup(); }
+});
+
+/* ---------- round-37 audit: Next steps cards while an exercise is open; a direct upload is done once storage has it ---------- */
+
+test("Next steps: the server's picks that come after a card opened an exercise don't replace the cards, so that card goes back to it with its take", async () => {
+  // the same exercise as the page's own first card, or another one (the server picks from its own summary of the answer)
+  const OTHER = { kind: "content", area: "structure", instruction: "Use STAR.", baseline: 4,
+    goal: { metric: "content.scores.structure", op: ">=", target: 5 } };
+  for (const [how, picks] of [["the same exercise", PICKS], ["another exercise", { status: 200, body: { followups: [OTHER, API_ASK] } }]]) {
+    const reply = deferred();
+    let n = 0;
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/analyze") return ++n === 1 ? retryAware(req) : SERVICE_DOWN;
+      if (req.path === "/sessions/s1/followups") return reply.promise;
+    } });
+    try {
+      await settle();
+      await analyzeVideo(env);                                       // s1, with the page's own picks
+      assert.equal(source(env), "local", how);
+      await pressOn(env, "card");                                    // before the server's picks come
+      const title = env.$("retry-title").textContent, goal = env.$("retry-goal").textContent;
+      reply.resolve(picks); await settle();
+      await takeFails(env, "my-take.webm");
+      await env.nav("results").click();
+      assert.equal(source(env), "local", how);                       // the cards that opened it stay
+      assert.equal(part(cards(env)[0], "P").textContent, LOCAL_TEXT, how);
+      await pressOn(env, "card");                                    // the same card again
+      assert.equal(onScreen(env), "retry", how);
+      assert.equal(env.$("retry-title").textContent, title, how);
+      assert.equal(env.$("retry-goal").textContent, goal, how);
+      assert.match(env.$("file-hint").textContent, /^my-take\.webm/, how);
+      assert.equal(env.$("err-actions").hidden, false, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("Next steps: the page's own card is the server's exercise too, so on the answer reopened from Progress it goes back to the exercise with its take", async () => {
+  const stored = { ...WEAK };
+  delete stored.history;
+  let n = 0, asks = 0;
+  const env = await loadApp({ route: (req) => {
+    if (req.path === "/analyze") return ++n === 1 ? retryAware(req) : SERVICE_DOWN;
+    if (req.path === "/sessions/s1/followups") return ++asks === 1 ? PICKS : { status: 500, body: { detail: "Internal Server Error" } };
+    if (req.path === "/sessions/s1") return { status: 200, body: { session: { created_at: "2026-12-01T10:00:00Z" }, result: stored } };
+    return pastRoute(req);
+  } });
+  try {
+    await settle();
+    await analyzeVideo(env);
+    assert.equal(source(env), "api");
+    await pressOn(env, "card");                                      // the server's card
+    const title = env.$("retry-title").textContent, goal = env.$("retry-goal").textContent;
+    await takeFails(env, "my-take.webm");
+    await env.nav("progress").click(); await settle();
+    await openPast(env); await settle();                             // s1 again: this time only the page's own picks
+    assert.equal(source(env), "local");
+    await pressOn(env, "card");
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-title").textContent, title);
+    assert.equal(env.$("retry-goal").textContent, goal);
+    assert.match(env.$("file-hint").textContent, /^my-take\.webm/);
+  } finally { env.cleanup(); }
+});
+
+test("upload step: 'Done' only once /analyze has the whole answer (a direct upload's PUT answered, then /analyze sent), which is when Cancel lets the server finish it", async () => {
+  const step = () => document.querySelector('#pc-steps [data-step="upload"]');
+  const held = (req, sent) => { if (sent) req.bodySent(); return deferred().promise; };
+  // [case, PUT, /analyze, Done before Cancel]: each reply held, or answered; `true`: its body sent whole
+  const cases = [
+    ["PUT sent, storage not answered", true, null, false],
+    ["PUT answered, /analyze not sent whole", { status: 200 }, false, false],
+    ["PUT answered, /analyze sent whole", { status: 200 }, true, true],
+    ["multipart /analyze sent whole", null, true, true],
+  ];
+  for (const [how, put, analyze, done] of cases) {
+    const env = await loadApp({ route: (req) => {
+      if (req.path === "/uploads") return put ? TICKET : undefined;   // none: local compose, multipart
+      if (req.path === "https://storage.example/put") return put === true ? held(req, true) : put;
+      if (req.path === "/analyze") return held(req, analyze);
+    } });
+    try {
+      await settle();
+      await env.$("q-skip").click();
+      env.$("sid").value = "interview-1";
+      await env.chooseFile("answer.webm", put ? BIG : 2048); await settle();
+      env.$("go").click(); await settle(20);
+      env.every(250);
+      assert.equal(step().dataset.state, done ? "done" : "active", how);
+      assert.equal(step().querySelector(".pstep-sub").textContent, done ? "Done" : "100% of 30.0 MB", how);
+      assert.equal(step().querySelector(".pstep-bar i").style.width, "100%", how);
+      assert.equal(env.$("stage").textContent, done ? "Listening and watching eye contact…" : "Uploading…", how);
+      await env.$("cancel").click(); await settle(20);
+      assert.equal(onScreen(env), "record", how);
+      // Done: the server may still save it under the typed Session ID, so it is cleared; else nothing was analyzed
+      assert.equal(env.$("sid").value, done ? "" : "interview-1", how);
+      assert.equal(env.$("sid-used").hidden, !done, how);
+    } finally { env.cleanup(); }
+  }
+});
+
+// Round 38: a suggestion still being asked for one exercise or result doesn't grey out the next one's button.
+test("'Suggest a new question' still asking for an exercise that was left: the next exercise's button works", async () => {
+  const reply = deferred(), next = deferred();
+  let asks = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/questions") return (asks++ ? next : reply).promise;
+    if (req.path === "/analyze") return { status: 200, body: RESULT };
+  } });
+  try {
+    await onRetryPage(env);
+    const suggested = env.$("retry-regen").click();
+    await settle();
+    assert.equal(env.$("retry-regen").disabled, true);
+    await env.$("retry-back").click(); await settle();
+    await env.$("re-retry").click();                             // another exercise, opened afresh
+    assert.equal(env.$("retry-regen").disabled, false);
+    const own = env.$("retry-regen").click();                    // this exercise's own ask, still out when the old one ends
+    await settle();
+    reply.resolve(NEW_QUESTION);
+    await suggested;
+    assert.equal(env.$("retry-regen").disabled, true);
+    assert.equal(env.$("retry-q").textContent, "Tell me about a project.");   // the old ask changes nothing here
+    next.resolve({ questions: [] });
+    await own;
+    assert.equal(env.$("retry-regen").disabled, false);
+  } finally { env.cleanup(); }
+});
+
+test("'Try a different question' still asking for one result: the next result's button works", async () => {
+  const reply = deferred(), next = deferred();
+  let asks = 0;
+  const env = await loadApp({ ...RECORDING, route: (req) => {
+    if (req.path === "/questions") return (asks++ ? next : reply).promise;
+    if (req.path === "/analyze") return { status: 200, body: { ...RESULT } };   // each reply its own, as a real one
+  } });
+  try {
+    await settle();
+    env.$("jd").value = "A job description"; env.$("cv").value = "A résumé";
+    await analyzeVideo(env);
+    const asked = env.$("re-another").click();
+    await settle();
+    assert.equal(env.$("re-another").disabled, true);
+    await env.nav("practice").click();
+    await analyzeVideo(env);                                     // a new result on Results
+    assert.equal(env.$("re-another").disabled, false);
+    assert.equal(env.$("re-another-status").textContent, "");
+    const own = env.$("re-another").click();                     // this result's own ask, still out when the old one ends
+    await settle();
+    reply.resolve(NEW_QUESTION);
+    await asked;
+    assert.equal(env.$("re-another").disabled, true);
+    assert.match(env.$("re-another-status").textContent, /^Finding/);
+    next.resolve({ questions: [] });
+    await own;
+    assert.equal(env.$("re-another").disabled, false);
+  } finally { env.cleanup(); }
+});
+
+test("an exercise opens as a popup over Results; its answer's goal pops up first, and Keep going retries it on a new question", async () => {
+  const env = await loadApp({ route: (req) => { if (req.path === "/analyze") return retryAware(req); } });
+  try {
+    await settle();
+    await analyzeVideo(env);                                         // s1, with a weak area
+    await part(cards(env)[0], "BUTTON").click();
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("view-results").getAttribute("data-behind"), "");   // drawn behind, and inert
+    assert.equal(env.$("view-results").getAttribute("inert"), "");
+    assert.equal(globalThis.document.body.classList.contains("popup-open"), true);
+    const goal = env.$("retry-goal").textContent;
+    await env.chooseFile("first-try.webm"); await settle();
+    await env.$("go").click(); await settle(20);                     // s2: misses its goal
+    assert.equal(onScreen(env), "results");
+    assert.equal(env.$("view-results").getAttribute("data-behind"), null);
+    assert.equal(globalThis.document.body.classList.contains("popup-open"), false);
+    assert.equal(env.$("goal-pop").hidden, false);                   // the goal first, in its popup
+    assert.equal(env.$("goal-keep").hidden, false);
+    assert.equal(env.$("goal-try").textContent, "· try 2");
+    await env.$("goal-keep").click();
+    assert.equal(env.$("goal-pop").hidden, true);
+    assert.equal(onScreen(env), "retry");
+    assert.equal(env.$("retry-attempt").textContent, "attempt 3");
+    assert.equal(env.$("retry-goal").textContent.split(" (now")[0], goal.split(" (now")[0]);   // same goal, from where s2 got to
+    assert.notEqual(env.$("retry-q").textContent, "");
+    assert.match(env.$("retry-q-label").textContent, /new question|follow-up/);
+  } finally { env.cleanup(); }
 });

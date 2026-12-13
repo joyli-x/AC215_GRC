@@ -19,6 +19,11 @@ from learner_memory import DIMENSIONS, baseline_attempts, context, public_memory
 from learner_store import Conflict, LearnerStore, TooLarge, empty_document, now
 
 COOKIE = browser.COOKIE
+# Reads load the whole document (up to 4 MiB), so like history reads they have a budget of their own: far above
+# what the page asks for, but a script can't loop on them forever. Every route that loads it is charged (GET memory,
+# GET round, follow-up, text answer, new round), whatever it answers.
+MEMORY_READS_PER_BROWSER = 300
+MEMORY_READS_PER_INSTANCE = 3000
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -238,9 +243,14 @@ def record_answer(gateway, prepared, evaluation, answer_text):
 
 
 def install(app, gateway):
+    def reading(request: Request):
+        gateway.rate_limit(request, "memory-read", per_browser=MEMORY_READS_PER_BROWSER,
+                           per_instance=MEMORY_READS_PER_INSTANCE)
+
     @app.get("/learner/memory", tags=["Learner memory"])
     def read_memory(request: Request):
         """This browser's practice memory, or 204 when it has none (never saved, or deleted)."""
+        reading(request)
         try:
             return public_memory(document_for(gateway, identity(request)))
         except HTTPException as exc:
@@ -296,6 +306,7 @@ def install(app, gateway):
         if gateway.MOCK:
             raise HTTPException(503, gateway.MOCK_NO_ROUNDS)
         browser.require(request, "practice rounds")
+        reading(request)                      # the document is loaded before any refusal below
         token = identity(request)
         document = await asyncio.to_thread(lambda: store(gateway).read(token))   # the client is built off the loop
         revive_from = tombstone_revision(document)
@@ -356,6 +367,7 @@ def install(app, gateway):
 
     @app.get("/practice-rounds/{practice_id}", tags=["Practice rounds"])
     def read_round(practice_id: str, request: Request):
+        reading(request)
         document = document_for(gateway, identity(request))
         practice = get_round(document, practice_id)
         return {"practice_id": practice_id, "questions": practice["questions"], "progress": progress(document, practice),
@@ -365,6 +377,7 @@ def install(app, gateway):
     async def text_answer(practice_id: str, body: AnswerInput, request: Request):
         if not body.answer_text.strip():
             raise HTTPException(422, "answer_text cannot be blank")
+        reading(request)                      # a refused or re-sent answer loads the document too
         digest = hashlib.sha256(body.answer_text.encode()).hexdigest()
         prepared = await asyncio.to_thread(prepare_answer, gateway, request, practice_id, body.question_id,
                                            body.attempt_id, digest, lambda: gateway.rate_limit(request))
@@ -380,6 +393,7 @@ def install(app, gateway):
 
     @app.post("/practice-rounds/{practice_id}/followup", tags=["Practice rounds"])
     async def followup(practice_id: str, request: Request):
+        reading(request)
         token = identity(request)
         document = await asyncio.to_thread(document_for, gateway, token)
         practice = get_round(document, practice_id)

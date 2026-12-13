@@ -237,6 +237,8 @@ async def request_trace(request: Request, call_next):
         response = await call_next(request)
         status = response.status_code
         response.headers["X-Request-ID"] = rid
+        # Replies carry résumés, transcripts and feedback: none may outlive a delete in the browser's disk cache.
+        response.headers.setdefault("Cache-Control", "no-store")
         return response
     finally:
         # A refused request (4xx) is the caller's problem, not an outage: WARNING keeps ERROR alerts meaningful.
@@ -679,12 +681,7 @@ def take_staged_upload(user: str, upload_id: str, session_id: str) -> tuple[str,
     if blob.size > UPLOAD_MAX_BYTES:
         blob.delete()
         raise HTTPException(413, "That video is larger than 500 MB.")
-    # Each upload_id is analyzed once. Its signed URL stays valid for UPLOAD_TTL_S and could put a video
-    # there again, and /analyze doesn't charge a direct upload (POST /uploads did): without this one ticket
-    # would buy any number of analyses. Whoever creates the marker first wins (the uploads/ lifecycle
-    # rule removes markers after a day; refuse_stale refuses any upload old enough to outlive its marker).
-    if not bucket_create(staged_key(user, upload_id) + ".taken", uuid.uuid4().hex.encode()):
-        raise HTTPException(409, ALREADY_ANALYZED)
+    # Its ticket was spent when /analyze found it (staged_upload), before anything was claimed or read.
     ext = "." + upload_id.rsplit(".", 1)[1]
     target = f"sessions/{session_id}/raw-{uuid.uuid4().hex[:8]}{ext}"
     bucket = _bucket()
@@ -730,7 +727,13 @@ def ext_of(name: str | None) -> str:
 
 
 def staged_upload(user: str, upload_id: str):
-    """This browser's direct upload, not yet analyzed: its blob (metadata loaded), else 409 or 422."""
+    """This browser's direct upload, not yet analyzed: its blob (metadata loaded), else 409 or 422. Finding it
+    spends its ticket. Each upload_id is analyzed once: its signed URL stays valid for UPLOAD_TTL_S and could put a
+    video there again, and /analyze doesn't charge a direct upload (POST /uploads did), so an /analyze refused later
+    (a round or question that isn't there, a compressed upload) must not leave it reusable, or one ticket would buy
+    any number of round lookups and claims. The page uploads anew after any answer (analyze() drops the upload
+    however it ends). Whoever creates the marker first wins (the uploads/ lifecycle rule removes markers after a
+    day; refuse_stale refuses any upload old enough to outlive its marker)."""
     if upload_taken(user, upload_id):
         raise HTTPException(409, ALREADY_ANALYZED)
     blob = _bucket().blob(staged_key(user, upload_id))
@@ -739,6 +742,8 @@ def staged_upload(user: str, upload_id: str):
     except NotFound:
         raise HTTPException(422, "That upload wasn't found (it may have expired). Upload the video again.")
     refuse_stale(blob)
+    if not bucket_create(staged_key(user, upload_id) + ".taken", uuid.uuid4().hex.encode()):
+        raise HTTPException(409, ALREADY_ANALYZED)
     return blob
 
 
@@ -1243,9 +1248,12 @@ async def _analyze(
         identity.require(request, "an answer under a Session ID")
     # After the identity checks, so a request they refuse doesn't use up the shared cookieless budget.
     # MOCK saves the model cost, not the writes (a folder, result.json, a history row): it is charged every time,
-    # a direct upload too (mock doesn't mark one analyzed, so one ticket could otherwise buy any number).
+    # a direct upload too.
     if video is not None or MOCK:
         rate_limit(request)
+    if practice_id:                       # the round's lookup loads the whole learner document (practice.reading)
+        rate_limit(request, "memory-read", per_browser=practice.MEMORY_READS_PER_BROWSER,
+                   per_instance=practice.MEMORY_READS_PER_INSTANCE)
     fresh = getattr(request.state, "browser_fresh", False)   # no cookie: nothing is kept (keep_answer)
     question = question_text.strip() or None
     staged = None
@@ -1449,9 +1457,10 @@ async def keep_answer(result: dict, user: str, parent_session_id: str, made_fold
         except Exception as exc:          # the row still goes in, so "Delete my history" reaches the folder
             stored = False
             log_stage(sid, "result", time.monotonic(), "error", type(exc).__name__)
-            if not made_folder and not PRACTICE_ID.fullmatch(sid):
+            if not made_folder and not claimed and not PRACTICE_ID.fullmatch(sid):
                 # A typed id answered before: its earlier result.json would show under this answer's row. If it
-                # can't go, the earlier row stays instead, with its own result.
+                # can't go, the earlier row stays instead, with its own result. An id this answer just claimed
+                # has no earlier result, so its row always goes in and "Delete my history" reaches the folder.
                 try:
                     await asyncio.to_thread(store_delete, sid, "result.json")
                 except Exception as gone:
@@ -1908,11 +1917,35 @@ async def consent_withdraw(request: Request):
         h = current_user(request)
     # Limited per code and per instance; per code (not per browser) so nobody can use up someone
     # else's withdrawals.
-    rate_limit(request, "withdraw", per_browser=10, per_instance=300, who=h)
-    withdrawn = await asyncio.to_thread(withdraw_consents, h)
+    with withdrawal_place():
+        rate_limit(request, "withdraw", per_browser=10, per_instance=300, who=h)
+        withdrawn = await asyncio.to_thread(withdraw_consents, h)
     print(json.dumps({"severity": "INFO", "service": "api-service", "stage": "consent_withdraw",
                       "user": h[:12], "sessions": len(withdrawn), "status": "ok"}), flush=True)
     return {"user": h[:12], "withdrawn_sessions": len(withdrawn)}
+
+
+WITHDRAWALS_AT_ONCE = 2
+WITHDRAWAL_RETRY_AFTER_S = 30
+_withdrawing = 0                    # withdrawals running on this instance now (under _hits_lock)
+
+
+@contextlib.contextmanager
+def withdrawal_place():
+    """One of this instance's few withdrawal places for the request's whole life. A withdrawal reads and lists
+    each indexed session (a code may have hundreds), so a few at once must not hold every request slot, nor the
+    threads uploads and storage use. Before the per-code budget: a refusal doesn't spend it."""
+    global _withdrawing
+    with _hits_lock:
+        if _withdrawing >= WITHDRAWALS_AT_ONCE:
+            raise HTTPException(429, "Other withdrawals are running on the server right now. Try again in a minute.",
+                                headers={"Retry-After": str(WITHDRAWAL_RETRY_AFTER_S)})
+        _withdrawing += 1
+    try:
+        yield
+    finally:
+        with _hits_lock:
+            _withdrawing -= 1
 
 
 CALIBRATION_DATA = {"calibration_evaluate.parquet", "gaze_task.json", "visual_shadow.json"}
@@ -1999,6 +2032,16 @@ def withdraw_consents(h: str) -> list[str]:
             changed = True
         if changed:                        # a second withdrawal reports 0, not the same sessions again
             withdrawn.append(sid)
+        # Withdrawn and cleaned: off the index, so a later withdrawal doesn't read and list it all over again. A
+        # consent given again meanwhile (session_consent writes consent.json, then its index entry) keeps it. So
+        # does a calibration's lock: visual may still write features (a run whose api-service died can't drop them
+        # at its end), and only a later withdrawal reaches them.
+        if CAL_LOCK in store_files(sid):
+            continue
+        unindex_consent(h, sid)
+        again = store_read_json(sid, "consent.json")
+        if again and again.get("user_hash") == h and not again.get("withdrawn_at"):
+            index_consent(h, sid)
     return withdrawn
 
 
