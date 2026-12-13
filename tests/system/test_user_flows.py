@@ -470,6 +470,7 @@ def test_consent_withdraw_code_in_settings(app: Page):
     app.click("nav button[data-view=settings]")
     expect(app.locator("#st-code-text")).to_have_text(code)
 
+    app.click("#code-more summary")          # the code field sits in a closed "Withdraw with a code" section
     app.fill("#code-in", "not-a-code")
     app.click("#withdraw-code")
     expect(app.locator("#withdraw-code-status")).to_contain_text("64 characters")
