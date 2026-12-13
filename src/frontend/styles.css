@@ -1296,3 +1296,21 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 .next-steps.flash { animation: next-flash 1.4s ease-out; }
 @keyframes next-flash { 0%, 35% { box-shadow: 0 0 0 4px var(--note-line); } 100% { box-shadow: 0 0 0 4px transparent; } }
 @media (prefers-reduced-motion: reduce) { .next-steps.flash { animation: none; } }
+
+/* ---------- MS5: Progress charts with axes and a labelled ideal range ---------- */
+.metric, .metric:nth-child(3n+1), .metric:nth-child(3n+2), .metric:nth-child(3n+3) { background: var(--surface); border-color: var(--edge); }
+.metric[class*="skill-"] { border-top: 1px solid var(--edge); }
+.metric svg { width: 100%; height: auto; aspect-ratio: 320 / 132; margin: 4px 0 2px; overflow: visible; }
+.metric .band { fill: var(--sage); stroke: none; }
+.metric .band-key { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.metric .band-swatch { flex: none; width: 14px; height: 10px; margin-top: 4px; background: var(--sage); border: 1px dashed var(--sage-line); border-radius: 2px; }
+.metric .grid { stroke: var(--line); stroke-width: 1; }
+.metric .grid.band-edge { stroke: var(--sage-line); stroke-dasharray: 3 3; }
+.metric .axis { stroke: var(--line-strong); stroke-width: 1; }
+.metric .axis-label { font-family: var(--mono); font-size: 10px; fill: var(--mid); }
+.metric .spark { fill: none; stroke: var(--ink); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.metric .spark-pt { fill: var(--surface); stroke: var(--ink); stroke-width: 1.25; }
+.metric .spark-dot { fill: var(--plum); }
+.metric[class*="skill-"] .spark { stroke: var(--ink); }
+.metric[class*="skill-"] .spark-dot { fill: var(--plum); }
+.metrics { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }

@@ -2909,11 +2909,11 @@ $("dr-start").addEventListener("click", () => { if (drillSel) startDrill(drillBy
 
 /* ================= Progress: GET /progress + GET /sessions ================= */
 const METRICS = {
-  score_mean: { label: "Content score", f: (x) => fmt(x, 1) + " / 5" },
+  score_mean: { label: "Content score", f: (x) => fmt(x, 1) + " / 5", axis: [1, 5] },
   speaking_rate_wpm: { label: "Speaking rate", f: (x) => fmt(x, 0) + " wpm", band: [120, 160] },
   fillers_per_min: { label: "Fillers per minute", f: (x) => fmt(x, 1) },
   long_pause_count: { label: "Long pauses", f: (x) => fmt(x, 0) },
-  gaze_on_camera: { label: "Eye contact", f: pct, max: 1 },
+  gaze_on_camera: { label: "Eye contact", f: pct, max: 1, tick: (v) => Math.round(v * 100) + "%" },
 };
 let progressSeq = 0;
 const historyError = (e) => (e.status === 503 ? "Your history is unavailable right now. Your answers still get feedback; try this page again later." : e.message);
@@ -2975,7 +2975,7 @@ function metricCard(def, m) {
     return card;
   }
   card.append(el("span", "v", def.f(m.latest)));
-  if (series.length) card.append(sparkline(series.map((p) => p.value), def));
+  if (series.length) card.append(sparkline(series, def));
   else card.append(el("span", "small muted", "None in your newest 500 answers"));   // measured only before them
   let text, cls = "muted";
   if (n === 1) text = "One session so far";
@@ -2985,35 +2985,65 @@ function metricCard(def, m) {
     if (v.cls) { cls = v.cls; text += " · " + (v.cls === "better" ? "improving" : "slipping"); }
   }
   card.append(el("span", "trend " + cls, text));
-  if (def.band) card.append(el("span", "small muted", "Shaded: easy-to-follow range " + def.band[0] + "–" + def.band[1]));
+  if (def.band) {
+    const key = el("span", "band-key small muted");
+    key.append(el("i", "band-swatch"), el("span", "", "Ideal range: " + def.band[0] + "–" + def.band[1] + " wpm, the pace that is easiest to follow"));
+    card.append(key);
+  }
   return card;
 }
 
-function sparkline(values, def) {
-  const NS = "http://www.w3.org/2000/svg", w = 200, h = 48, pad = 5;
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 " + w + " " + h); svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", def.label + ": " + values.map((x) => def.f(x)).join(", "));
+// A small chart per skill: the answers left to right (oldest first), a value axis with two or three labelled
+// lines, the dates of the first and latest answer underneath, and, where the app has one, the ideal range as a
+// labelled band (speaking rate: 120-160 wpm).
+function sparkline(series, def) {
+  const NS = "http://www.w3.org/2000/svg", w = 320, h = 132, L = 40, R = 10, T = 10, B = 22;
+  const values = series.map((p) => p.value);
+  const mk = (tag, cls, attrs) => {
+    const n = document.createElementNS(NS, tag);
+    if (cls) n.setAttribute("class", cls);
+    Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v));
+    return n;
+  };
+  const svg = mk("svg", "", { viewBox: "0 0 " + w + " " + h, role: "img",
+    "aria-label": def.label + ": " + values.map((x) => def.f(x)).join(", ") + (def.band ? ". Ideal range " + def.band[0] + " to " + def.band[1] : "") });
   let lo = Math.min(...values), hi = Math.max(...values);
-  if (def.band) { lo = Math.min(lo, def.band[0]); hi = Math.max(hi, def.band[1]); }
+  if (def.band) { lo = Math.min(lo, def.band[0] - 20); hi = Math.max(hi, def.band[1] + 20); }
   if (def.max) { lo = 0; hi = Math.max(hi, def.max); }
-  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
-  const y = (v) => h - pad - ((v - lo) / (hi - lo)) * (h - 2 * pad);
-  const x = (i) => (values.length === 1 ? w / 2 : pad + (i * (w - 2 * pad)) / (values.length - 1));
-  if (def.band) {
-    const band = document.createElementNS(NS, "rect");
-    band.setAttribute("class", "band"); band.setAttribute("x", 0); band.setAttribute("width", w);
-    band.setAttribute("y", y(def.band[1])); band.setAttribute("height", Math.max(1, y(def.band[0]) - y(def.band[1])));
-    svg.append(band);
+  else if (def.axis) { lo = Math.min(lo, def.axis[0]); hi = Math.max(hi, def.axis[1]); }
+  else if (!def.band) {                      // from 0 up to a round number, so the three labels are round too
+    lo = 0;
+    const top = Math.max(hi, 1), mag = Math.pow(10, Math.floor(Math.log10(top)));
+    hi = [1, 2, 4, 6, 8, 10].map((k) => k * mag).find((k) => k >= top - 1e-9);
   }
-  const line = document.createElementNS(NS, "polyline");
-  line.setAttribute("class", "spark"); line.setAttribute("vector-effect", "non-scaling-stroke");
-  line.setAttribute("points", values.map((v, i) => x(i) + "," + y(v)).join(" "));
-  svg.append(line);
-  const dot = document.createElementNS(NS, "circle");
-  dot.setAttribute("class", "spark-dot"); dot.setAttribute("r", 3.5);
-  dot.setAttribute("cx", x(values.length - 1)); dot.setAttribute("cy", y(values[values.length - 1]));
-  svg.append(dot);
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const y = (v) => h - B - ((v - lo) / (hi - lo)) * (h - T - B);
+  const x = (i) => (values.length === 1 ? (L + w - R) / 2 : L + 6 + (i * (w - R - L - 12)) / (values.length - 1));
+  const tick = def.tick || ((v) => String(Math.round(v * 10) / 10));
+  if (def.band) {
+    svg.append(mk("rect", "band", { x: L, width: w - R - L, y: y(def.band[1]), height: Math.max(1, y(def.band[0]) - y(def.band[1])) }));
+  }
+  // value axis: the ideal range's two ends when there is one, else bottom, middle and top
+  const ticks = def.band ? [def.band[0], def.band[1]] : [lo, (lo + hi) / 2, hi];
+  ticks.forEach((v) => {
+    svg.append(mk("line", def.band ? "grid band-edge" : "grid", { x1: L, x2: w - R, y1: y(v), y2: y(v) }));
+    const t = mk("text", "axis-label", { x: L - 6, y: y(v) + 3.5, "text-anchor": "end" });
+    t.textContent = tick(v);
+    svg.append(t);
+  });
+  svg.append(mk("line", "axis", { x1: L, x2: L, y1: T, y2: h - B }), mk("line", "axis", { x1: L, x2: w - R, y1: h - B, y2: h - B }));
+  // time axis: when the first and the latest answer were given
+  const day = (p) => {
+    const d = p && p.created_at ? new Date(p.created_at) : null;
+    return d && !isNaN(d) ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  };
+  const first = day(series[0]), last = day(series[series.length - 1]);
+  const xl = (text, at, anchor) => { const t = mk("text", "axis-label", { x: at, y: h - 6, "text-anchor": anchor }); t.textContent = text; svg.append(t); };
+  if (values.length === 1) xl(first || "1 answer", x(0), "middle");
+  else { xl(first || "first", L, "start"); xl(last && (last !== first) ? last : "latest", w - R, "end"); }
+  if (values.length > 1) svg.append(mk("polyline", "spark", { points: values.map((v, i) => x(i) + "," + y(v)).join(" ") }));
+  if (values.length <= 40) values.slice(0, -1).forEach((v, i) => svg.append(mk("circle", "spark-pt", { r: 2.2, cx: x(i), cy: y(v) })));
+  svg.append(mk("circle", "spark-dot", { r: 4, cx: x(values.length - 1), cy: y(values[values.length - 1]) }));
   return svg;
 }
 
