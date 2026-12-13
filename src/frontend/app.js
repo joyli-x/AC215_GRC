@@ -2656,7 +2656,14 @@ $("goal-next").addEventListener("click", () => {
     if (after) drillSel = { track: after.track, id: after.id, prompt: 0 };
     return show("drills");
   }
-  $("re-exercises").scrollIntoView({ behavior: "smooth", block: "center" });
+  // The button also sits in the popup shown right after the answer: close that first, or the page only scrolls
+  // behind it and nothing seems to happen. Then bring the next steps into view and mark them for a moment.
+  popGoal(false);
+  const next = $("re-exercises").closest(".next-steps") || $("re-exercises");
+  next.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "nearest" });
+  next.classList.remove("flash"); void next.offsetWidth; next.classList.add("flash");
+  const first = $("re-exercises").querySelector("button");
+  if (first) first.focus({ preventScroll: true });
 });
 
 async function loadComparison(r, saved) {

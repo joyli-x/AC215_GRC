@@ -1291,3 +1291,8 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 .prep .btn.primary { background: var(--on-deep); border-color: var(--on-deep); color: var(--deep); }
 .prep .btn.primary:hover:not(:disabled) { background: #fff; border-color: #fff; box-shadow: none; }
 .video-empty .empty-h { font-size: clamp(20px, 7cqh, 26px); }
+
+/* "See your next exercise": the next steps light up for a moment so the eye lands on them */
+.next-steps.flash { animation: next-flash 1.4s ease-out; }
+@keyframes next-flash { 0%, 35% { box-shadow: 0 0 0 4px var(--note-line); } 100% { box-shadow: 0 0 0 4px transparent; } }
+@media (prefers-reduced-motion: reduce) { .next-steps.flash { animation: none; } }
