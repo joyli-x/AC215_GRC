@@ -446,6 +446,7 @@ def test_lighting_problems_come_with_a_fix(app: Page, clip: Path):
 
 
 def test_random_question_from_home(app: Page):
+    app.click("#opt-skip-toggle")                    # the third card opens (and the first closes)
     app.click("#q-random")
     expect(app.locator("#view-record")).to_be_visible()
     expect(app.locator("#q-chosen-label")).to_have_text("A random question")
@@ -491,8 +492,8 @@ def test_delete_history(app: Page, clip: Path):
 
 
 def test_home_cards_open_one_at_a_time(app: Page):
-    expect(app.locator("#opt-jd-body")).to_be_hidden()
-    app.click("#opt-jd-toggle")
+    expect(app.locator("#opt-jd-body")).to_be_visible()       # the résumé + job description card starts open
+    app.click("#opt-jd-toggle")                               # clicking the open card leaves it open
     expect(app.locator("#opt-jd-body")).to_be_visible()
     expect(app.locator("#opt-jd-toggle")).to_have_attribute("aria-expanded", "true")
     shot(app, "0a_home")

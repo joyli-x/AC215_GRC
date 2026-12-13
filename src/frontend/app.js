@@ -297,10 +297,15 @@ function openOption(id, open) {
   body.hidden = !open;
   $(id).classList.toggle("open", open);
 }
-["opt-jd", "opt-own"].forEach((id) => $(id + "-toggle").addEventListener("click", () => {
-  const open = $(id + "-toggle").getAttribute("aria-expanded") !== "true";
-  ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === id && open));
-  if (open) $(id === "opt-jd" ? "jd" : "own-q").focus();
+// An accordion: the résumé + job description card starts open (index.html); clicking another card's row opens it and
+// closes the rest. Clicking the open card's row leaves it open.
+const OPTIONS = ["opt-jd", "opt-own", "opt-skip"];
+const OPTION_FOCUS = { "opt-jd": "jd", "opt-own": "own-q", "opt-skip": "q-random" };
+function openOnly(id) { OPTIONS.forEach((o) => openOption(o, o === id)); }
+OPTIONS.forEach((id) => $(id + "-toggle").addEventListener("click", () => {
+  const was = $(id + "-toggle").getAttribute("aria-expanded") === "true";
+  openOnly(id);
+  if (!was) $(OPTION_FOCUS[id]).focus();
 }));
 
 let chosen = false;              // a question (or "no question") has been picked on Home
@@ -614,7 +619,7 @@ function newRound(r) {
 }
 $("round-new").addEventListener("click", () => {
   newRound(null);
-  ["opt-jd", "opt-own"].forEach((o) => openOption(o, o === "opt-jd"));
+  openOnly("opt-jd");
   $("q-list").replaceChildren();
 });
 // A tracked answer came back: mark it in the round. A question already marked keeps its first answer, as the server
@@ -873,7 +878,9 @@ function drawTipsToggle() {
   $("retry-help-body").hidden = off;
   $("retry-tips-toggle").textContent = off ? "Show tips" : "Hide tips";
   $("retry-tips-toggle").setAttribute("aria-expanded", String(!off));
+  $("st-tips").value = off ? "off" : "on";           // Settings shows the same choice
 }
+$("st-tips").addEventListener("change", (e) => { store.set("grc_tips", e.target.value === "off" ? "off" : "on"); drawTipsToggle(); });
 $("retry-tips-toggle").addEventListener("click", () => {
   store.set("grc_tips", store.get("grc_tips") === "off" ? "on" : "off");
   drawTipsToggle();
@@ -1112,10 +1119,22 @@ function drawLiveOff() {
   $("gaze-summary").hidden = false; $("gaze-summary").textContent = liveHintsOffText(liveOff);
   return true;
 }
-$("gaze-live").addEventListener("change", (e) => {
-  store.set("grc_live_gaze", e.target.checked ? "1" : "0");
-  if (e.target.checked) liveGazeOn(); else { liveGazeOff(); $("gaze-summary").hidden = true; }
+// "Remember these for next time" (Record): unticked, think time and live hints change for this visit only.
+$("prefs-save").checked = store.get("grc_keep_prefs") !== "0";
+const keepPrefs = () => $("prefs-save").checked;
+$("prefs-save").addEventListener("change", (e) => {
+  store.set("grc_keep_prefs", e.target.checked ? "1" : "0");
+  if (e.target.checked) { store.set("grc_think", $("think-opt").value); store.set("grc_live_gaze", $("gaze-live").checked ? "1" : "0"); }
 });
+// One choice, two places: the checkbox under the camera and "Live hints" in Settings.
+function setLiveHints(on) {
+  $("gaze-live").checked = on; $("st-live").value = on ? "1" : "0";
+  if (keepPrefs()) store.set("grc_live_gaze", on ? "1" : "0");
+  if (on) liveGazeOn(); else { liveGazeOff(); $("gaze-summary").hidden = true; }
+}
+$("st-live").value = $("gaze-live").checked ? "1" : "0";
+$("gaze-live").addEventListener("change", (e) => setLiveHints(e.target.checked));
+$("st-live").addEventListener("change", (e) => setLiveHints(e.target.value === "1"));
 
 // "Hide video": the camera keeps recording; only the live preview is covered (remembered per browser).
 let hidePreview = store.get("grc_hide_video") === "1";
@@ -1229,7 +1248,15 @@ function deskState(k) {
 // question (localStorage `grc_think`), read from the select itself, so it holds with storage blocked too; "No think
 // time" still keeps the countdown.
 $("think-opt").value = String(thinkSeconds(store.get("grc_think")));
-$("think-opt").addEventListener("change", (e) => store.set("grc_think", String(thinkSeconds(e.target.value))));
+// The same choice is in Settings ("Think time"); either select sets both.
+function setThink(value) {
+  const v = String(thinkSeconds(value));
+  $("think-opt").value = v; $("st-think").value = v;
+  if (keepPrefs()) store.set("grc_think", v);
+}
+$("st-think").value = $("think-opt").value;
+$("think-opt").addEventListener("change", (e) => setThink(e.target.value));
+$("st-think").addEventListener("change", (e) => setThink(e.target.value));
 function beginPrep() {
   if (!stream || prep || isRecording()) return;
   if (!camLive()) return cameraStopped();
@@ -1318,6 +1345,7 @@ function setFile(f, source = "upload", seconds = null) {
   showError("");
   file = null; fileSource = ""; fileSeconds = null;
   $("go").disabled = true;
+  $("file-hint").dataset.empty = "1";             // shown only on the Upload tab (styles.css)
   $("file-hint").textContent = "No answer yet · .mp4 .mov .webm .mkv .avi · up to " + MAX_MB + " MB and " + MAX_VIDEO_S / 60 + " min";
   goHint();
   if (!f) return;
@@ -1330,6 +1358,7 @@ function setFile(f, source = "upload", seconds = null) {
   file = f; fileSource = source; fileSeconds = seconds;
   attemptFor = null;                       // a new answer: analyze() gives it a new attempt_id
   const mb = (f.size / 1048576).toFixed(1) + " MB";
+  $("file-hint").dataset.empty = "0";
   $("file-hint").textContent = source === "recorded" ? "Recorded answer · " + clock(seconds || 0) + " · " + mb : f.name + " · " + mb;
   $("go").disabled = choosing;             // a take handed over while a video is being chosen waits for it too
   goHint();
@@ -2261,9 +2290,6 @@ function renderNotes(r) {
   }));
   $("re-notes").hidden = !n.keep && !n.rows.length;
   $("full-h").hidden = $("re-notes").hidden;
-  $("re-margin").hidden = !n.margin;
-  $("re-margin-quote").textContent = n.margin ? "“" + n.margin.quote.replace(/^[“"]|[”"]$/g, "") + "”" : "";
-  $("re-margin-tip").textContent = n.margin ? n.margin.tip : "";
 }
 
 function renderContent(r) {
@@ -2713,7 +2739,7 @@ async function anotherQuestion() {
     return;
   }
   show("practice");
-  openOption("opt-own", true); openOption("opt-jd", false);
+  openOnly("opt-own");
   $("own-q").value = "";
   $("opt-own").scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
   $("own-q").focus({ preventScroll: true });

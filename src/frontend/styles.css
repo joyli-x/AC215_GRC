@@ -916,3 +916,349 @@ main:has(> #view-practice:not([hidden])) { padding-top: 28px; padding-bottom: 30
 .option .cols textarea { min-height: 58px; }
 #company-note { flex: 1 1 200px; }
 .page-foot { padding-bottom: 20px; }
+
+/* ---------- MS5: one look on every page (from the reference recording) ----------
+   A sturdier serif, the same page head everywhere (label / big title / one line), Home as an accordion with a ruled
+   note card, a centred recording panel, and Drills, Progress and Settings in the notebook's cards. */
+h1, h2, .brand, .hero-line, .option-head strong, .keep-card h3, .exercise h3, .goal-head, .qcard #q-chosen-text,
+.think-card h3, .pavlos-card h3, .margin-card blockquote, .drill-prompt { font-family: var(--serif); font-weight: 500; }
+.margin-card blockquote { font-weight: 400; }
+h1 { letter-spacing: -.022em; }
+.eyebrow .sep { margin: 0 8px; opacity: .55; }
+.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px 24px; flex-wrap: wrap; }
+.page-head.desk-head { align-items: flex-start; }
+.page-sub { font-size: 16px; max-width: 72ch; }
+main > section > .btn.back { margin-bottom: -10px; font-size: 13.5px; }
+
+/* Home: a ruled note card, and three rows that open one at a time */
+:root { --rule: rgba(120, 100, 50, .13); --rule-margin: rgba(170, 90, 70, .28); }
+:root[data-theme="dark"] { --rule: rgba(236, 232, 221, .07); --rule-margin: rgba(224, 138, 110, .28); }
+.home-grid { grid-template-columns: minmax(260px, 0.78fr) minmax(0, 2fr); gap: 30px; }
+.home-intro {
+  padding: 30px 26px 28px 40px; border-color: var(--note-line);
+  background:
+    linear-gradient(90deg, transparent 22px, var(--rule-margin) 22px, var(--rule-margin) 23px, transparent 23px),
+    repeating-linear-gradient(180deg, transparent 0 35px, var(--rule) 35px 36px),
+    var(--note);
+}
+.hero-line { font-size: 54px; line-height: 1; letter-spacing: -.025em; }
+.hero-sub { font-size: 16px; line-height: 1.45; }
+.options { gap: 12px; }
+.option { border-radius: 14px; }
+.option.open { background: var(--surface); border-color: var(--line-strong); }
+.option-head { padding: 22px 24px; gap: 16px; }
+.option-head strong { font-size: 28px; line-height: 1.1; letter-spacing: -.012em; }
+.option-head .small { font-size: 14px; }
+.option.open .option-head { cursor: default; }
+.option.open .option-head:hover { background: none; }
+.num-badge { width: 40px; height: 40px; border-radius: 9px; font-size: 13px; }
+.plus { margin-right: 8px; }
+.option-body { padding: 18px 24px 22px; border-top: 1px solid var(--line); gap: 12px; }
+.option-body textarea { background: var(--fill); }
+.look-around { gap: 6px 8px; margin-top: 4px; }
+.look-sep { opacity: .5; margin: 0 4px; }
+@media (max-width: 900px) { .option-body { padding-left: 24px; } .hero-line { font-size: 46px; } }
+@media (max-width: 720px) { .option-head strong { font-size: 23px; } .option-head { padding: 16px; } .option-body { padding: 16px; } }
+
+/* Record: the camera fills its column, so the panel lines up with the card's edges */
+.stage-wrap, .review-player { max-width: none; }
+#answer-card { padding: 20px 22px 22px; }
+#answer-kit { gap: 16px; }
+#pane-record { gap: 14px; }
+#answer-kit .tabs { align-self: center; }
+.dropzone { border-width: 1.5px; border-color: var(--line-strong); background: var(--surface); }
+.go-row { border-top: 1px solid var(--sage-line); align-items: center; }
+.qcard #q-chosen-text { font-size: 26px; }
+
+/* popups sit in the middle of the space under the tabs */
+.popup:not([hidden]) { display: flex; padding: 112px 24px 40px; }
+.pop-box { margin: auto; }
+.pop-body { padding: 26px 28px 30px; }
+.retry-grid { align-items: start; }
+.coach-hero h1 { font-size: 42px; }
+@media (max-width: 720px) { .popup:not([hidden]) { padding: 16px 10px 24px; } }
+
+/* Drills */
+.drills-grid { gap: 20px; }
+.drill-hero, .drill-hero[data-skill] {
+  background: var(--grey); border: 1px solid var(--grey-line) !important; border-radius: 14px; padding: 22px 24px;
+}
+.drill-hero h2 { font-size: 36px; line-height: 1.08; letter-spacing: -.015em; }
+.drill-hero .muted { font-size: 16px; }
+.tag-dark, .drill-hero[data-skill] .tag-dark { background: none; color: var(--plum); padding: 0; font-size: 11px; letter-spacing: .08em; }
+.contrast-card { border-radius: 14px; padding: 18px 20px; }
+.contrast-card.weak { border: 1px solid var(--line); }
+.contrast-card.strong { border: 1px solid var(--sage-line); }
+.contrast-tag, .weak .contrast-tag, .strong .contrast-tag { background: none; border: 0; padding: 0; }
+.weak .contrast-tag { color: var(--rust); } .strong .contrast-tag { color: var(--good); }
+.drill-prompt { font-size: 27px; line-height: 1.18; letter-spacing: -.01em; }
+.bank-row { background: var(--fill); border: 1px solid var(--line); }
+.drills-side .card { padding: 20px; }
+.drills-side .card:first-child { background: var(--sage); border-color: var(--sage-line); }
+.drills-side .seg { background: var(--surface); border-color: var(--sage-line); align-self: stretch; }
+.syllabus button:hover { background: var(--surface); }
+.syllabus button[aria-current="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--sage-line); }
+#dr-suggest { background: var(--note); border-color: var(--note-line); }
+
+/* Progress */
+.metric { border-radius: 14px; padding: 18px 20px; }
+.metric .v { font-family: var(--serif); font-size: 34px; font-weight: 500; letter-spacing: -.01em; }
+#pg-history { padding: 0; border: 0; background: none; }
+#pg-history h2 { font-size: 30px; }
+#pg-history .scroll { border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); }
+#pg-history table.compact th { background: var(--grey); color: var(--ink); font-family: var(--sans); font-size: 13px; font-weight: 500; text-transform: none; letter-spacing: 0; border-bottom: 1px solid var(--grey-line); }
+#pg-history table.compact tr:last-child td { border-bottom: 0; }
+#pg-history td.text { font-weight: 600; }
+.placeholder { background: var(--fill); border: 1px dashed var(--line-strong); border-radius: 14px; padding: 36px 20px; }
+
+/* Settings: cards with a tinted head */
+.set-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.set-card { border: 1px solid var(--edge); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.set-head { display: flex; flex-direction: column; gap: 6px; padding: 18px 22px 16px; border-bottom: 1px solid var(--line); }
+.set-head h2 { font-size: 28px; }
+.set-head.lilac { background: var(--grey); border-bottom-color: var(--grey-line); }
+.set-head.sage { background: var(--sage); border-bottom-color: var(--sage-line); }
+.set-head.note { background: var(--note); border-bottom-color: var(--note-line); }
+.set-body { padding: 18px 22px 20px; gap: 12px; }
+.code-box { border-width: 1px; background: var(--fill); }
+@media (max-width: 900px) { .set-grid { grid-template-columns: 1fr; } }
+
+/* dialogs */
+#cal-dialog, #pavlos-dialog { border: 1px solid var(--edge); border-radius: 18px; background: var(--panel); }
+#cal-dialog::backdrop, #pavlos-dialog::backdrop { background: var(--scrim); }
+.consent { border-width: 1px; background: var(--fill); border-radius: 10px; }
+/* Home fits one laptop screen with a card open; the open card has nothing to collapse, so no minus */
+.option-head { padding: 16px 24px; }
+.option-head strong { font-size: 26px; }
+.option.open .plus { visibility: hidden; }
+/* the recording panel: camera centred in its card, controls centred under it */
+.stage-wrap { max-width: 620px; margin-inline: auto; }
+#pane-record > .row { justify-content: center; text-align: center; }
+#rec-hint { flex-basis: 100%; }
+#pane-record .gaze-summary, #file-hint { text-align: center; }
+#pane-upload .dropzone { max-width: 620px; margin-inline: auto; }
+/* a popup never slides under the folder tabs: the box stays put under them and its body scrolls */
+.popup:not([hidden]) { overflow: hidden; padding: 104px 24px 28px; }
+.pop-box { display: flex; flex-direction: column; max-height: 100%; }
+.pop-head { flex: none; }
+.pop-body { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+@media (max-width: 720px) { .popup:not([hidden]) { padding: 16px 10px 16px; } }
+
+/* ---------- MS5: quieter ---------- */
+/* folder tabs: plain paper, no colour; the open tab is the sheet itself */
+:root { --tab: #EAE7DC; --tab-line: #DAD5C7; }
+:root[data-theme="dark"] { --tab: #24241F; --tab-line: #3A3933; }
+nav button, nav button:nth-child(3n+2), nav button:nth-child(3n+3) { background: var(--tab); border-color: var(--tab-line); color: var(--mid); }
+nav button:hover:not(:disabled) { color: var(--ink); filter: none; }
+nav button[aria-current="page"] { background: var(--panel); border-color: var(--edge); color: var(--ink); }
+
+/* Settings: two cards of plain rows, a name and a line on the left, one control on the right */
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+.set-card > .set-row:last-child { border-bottom: 0; }
+.set-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; font-weight: 400; }
+.set-label strong { font-size: 15.5px; font-weight: 600; }
+.set-select { flex: none; min-height: 36px; min-width: 150px; padding: 0 10px; font-size: 14px; font-weight: 500; background: var(--fill); border-color: var(--line); }
+.set-row .btn { flex: none; background: var(--fill); border-color: var(--line); }
+.set-extra { padding: 14px 22px 18px; gap: 10px; }
+.set-extra details > summary { color: var(--mid); font-weight: 500; }
+.good-note { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding: 12px 18px; background: var(--note); border: 1px solid var(--note-line); border-radius: 12px; color: var(--mid); }
+@media (max-width: 560px) { .set-row { flex-wrap: wrap; } }
+
+/* Home: a plain note card (no ruled lines), and cards that fold open and shut */
+.home-intro { background: var(--note); padding: 28px 26px; }
+.option-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s cubic-bezier(.3, .7, .3, 1); }
+.option.open .option-fold { grid-template-rows: 1fr; }
+.option-fold-in { min-height: 0; overflow: hidden; }
+/* a closed card's body stays laid out so it can slide, but is not shown, focusable or clickable */
+.option-fold .option-body[hidden] { display: flex !important; visibility: hidden; transition: visibility 0s .3s; }
+.option-fold .option-body { transition: visibility 0s; }
+.option { transition: border-color .3s, background-color .3s; }
+@media (prefers-reduced-motion: reduce) { .option-fold, .option-fold .option-body[hidden], .option { transition: none; } }
+
+/* ---------- MS5: a calmer pass over every screen ---------- */
+/* buttons: one height, less shouting */
+.btn { min-height: 40px; padding: 0 16px; font-size: 14.5px; }
+.btn.primary { min-height: 42px; padding: 0 20px; }
+.btn.small-btn { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.btn.link { padding: 0 2px; }
+#cal-open { min-height: 34px; padding: 0 12px; font-size: 13px; color: var(--mid); background: none; }
+.results-actions .btn { min-height: 40px !important; }
+/* next steps: every card is the same quiet card; the first is marked by its label, not a frame */
+.exercise, .exercise.featured, .exercise.compact.featured, .exercise[class*="skill-"], .exercise.featured[class*="skill-"] {
+  border: 1px solid var(--line); box-shadow: none; outline: 0;
+}
+.exercise.compact .btn { min-height: 38px; padding: 0 12px; }
+.ex-num { background: none; color: var(--mid); border: 1px solid var(--line-strong); }
+.exercise .goal { font-size: 12.5px; }
+/* results: lighter tiles and score cells */
+.tile { padding: 16px 18px; background: var(--surface); }
+.tile .v { font-family: var(--serif); font-size: 34px; font-weight: 500; letter-spacing: -.01em; }
+.tile .v.sm { font-family: var(--mono); font-size: 14px; font-weight: 400; }
+.skill-section { padding: 24px 26px; }
+.banner { border-style: solid; border-color: var(--line); background: var(--fill); color: var(--mid); }
+.chip { font-size: 12px; padding: 3px 10px; color: var(--mid); }
+details.more > summary { color: var(--mid); font-size: 14px; }
+/* record: quiet helper text */
+#rec-hint, #file-hint { font-size: 12.5px; }
+.think-card, .qcard { border-radius: 14px; }
+
+/* ---------- MS5: Home without the note block; Record led by the question ---------- */
+.home-intro { background: none; border: 0; padding: 6px 0 0; }
+
+.q-hero { gap: 10px; }
+.q-hero #q-chosen-text { font-family: var(--serif); font-weight: 500; font-size: clamp(32px, 3.7vw, 48px); line-height: 1.06; letter-spacing: -.022em; max-width: 24em; text-wrap: balance; }
+.q-hero-foot { gap: 6px 16px; font-size: 15px; }
+.desk-grid { grid-template-columns: minmax(0, 1fr) 270px; gap: 20px; }
+#answer-card { padding: 0; overflow: hidden; background: var(--panel); border-color: var(--edge); border-radius: 16px; }
+.take-head, .pop-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px 12px 22px; background: var(--grey); border-bottom: 1px solid var(--grey-line); }
+.pop-crumb h2 { display: inline; font: inherit; letter-spacing: inherit; }
+.take-body { padding: 22px 24px 24px; }
+.stage-wrap { max-width: 660px; background: var(--deep); border: 0; }
+#pane-upload .dropzone { max-width: 660px; }
+.video-empty { background: var(--fill); color: var(--ink); gap: 8px; border: 1px solid var(--line); border-radius: 12px; }
+.video-empty p { color: var(--mid); opacity: 1; }
+.video-empty .empty-h { font-family: var(--serif); font-size: 26px; font-weight: 500; color: var(--ink); }
+.video-empty .btn { margin-top: 8px; }
+.btn.rec { background: var(--plum); border-color: var(--plum); color: var(--on-accent); }
+.btn.rec:hover:not(:disabled) { background: var(--plum); filter: brightness(.92); }
+.go-row { border-top: 1px solid var(--line); }
+#answer-kit:has(#tab-record[aria-selected="true"]) #file-hint[data-empty="1"] { display: none; }
+.desk-side { gap: 12px; }
+.desk-side h3 { font-family: var(--serif); font-weight: 500; font-size: 22px; line-height: 1.15; }
+.pref-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--sage-line); font-weight: 500; font-size: 14.5px; }
+.pref-line small { display: block; font-weight: 400; font-size: 12.5px; color: var(--mid); }
+.pref-line input[type=checkbox], .pref-save input { width: 16px; height: 16px; accent-color: var(--accent); flex: none; }
+.pref-save { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--sage-line); color: var(--mid); font-weight: 400; }
+.desk-side #cal-open { align-self: flex-start; }
+@media (max-width: 900px) { .desk-grid { grid-template-columns: 1fr; } }
+
+/* ---------- MS5: one spacing rhythm (4 / 8 / 12 / 16 / 24 / 32) ----------
+   Measured on every page: the sheet's padding, the gap between a page's blocks, and label -> title -> line are the
+   same everywhere; nothing empty takes up room; everything starts on the same left edge. */
+main, main:has(> #view-practice:not([hidden])) { padding: 32px 44px 40px; }
+main > section.stack, #view-practice { gap: 24px; }
+.btn.link { min-height: 0; }
+.btn.back, .btn.link.back { margin: 0 0 -12px; padding: 0; min-height: 24px; }          /* 12px to what follows, on the left edge */
+.page-head > .stack, .notes-head > .stack { gap: 8px !important; }
+.page-head { margin-bottom: 4px; }
+#re-notices:empty, #q-list:empty, #round-list:empty { display: none; }
+#company:disabled { display: none; }
+
+/* Home: both columns start on one line; the links sit with the text they belong to */
+.home-grid { gap: 32px; }
+.home-intro { padding: 0; gap: 16px; }
+.home-main { gap: 12px; }
+#start-h { margin: 0; }
+.intro-links { margin-top: 8px; gap: 8px; }
+.options { gap: 12px; }
+.option-body, #opt-jd-body { padding: 20px 24px 24px; gap: 16px; }
+#opt-jd-body .cols { gap: 16px; }
+.option-body .stack[style] { gap: 8px !important; }
+.look-around { margin-top: 4px; min-height: 0; }
+
+/* Record */
+.q-hero { gap: 12px; }
+.q-hero-foot { gap: 8px 16px; }
+.desk-grid { gap: 24px; margin-top: 4px; }
+.take-head, .pop-head { padding: 12px 16px 12px 24px; }
+.take-body { padding: 24px; }
+#answer-kit, #pane-record { gap: 16px; }
+#pane-record > .row { gap: 8px 12px; }
+.go-row { padding-top: 16px; gap: 16px; }
+.side-note { padding: 20px; }
+.desk-side { gap: 16px; }
+.pref-line, .pref-save { padding-top: 12px; }
+
+/* Results */
+.results-actions { gap: 8px; margin-top: 4px; }
+.results-grid { gap: 24px; }
+.results-main, .results-side { gap: 24px !important; }
+.notes-sum { gap: 16px; }
+#notes-h { margin-top: 8px; }
+.keep-card { padding: 16px 20px; gap: 4px; }
+.next-steps { padding: 24px; gap: 16px !important; }
+.next-steps .exercises { gap: 12px; }
+.exercise.compact, .exercise.compact.featured { padding: 16px; gap: 8px; }
+.full-h { margin-top: 16px; margin-bottom: -8px; }
+.skill-section { padding: 24px; gap: 16px !important; }
+.tiles { gap: 12px; }
+.scores-grid { gap: 12px; }
+
+/* Drills, Progress, Settings, popups */
+.drills-grid { gap: 24px; }
+.drills-grid > .stack { gap: 24px !important; }
+.drill-hero { padding: 24px; }
+.contrast { gap: 12px; }
+.drills-side .card { padding: 20px; }
+.metrics { gap: 12px; }
+.set-grid { gap: 24px; }
+.set-head { padding: 20px 24px 16px; gap: 4px; }
+.set-row { padding: 16px 24px; }
+.set-extra { padding: 16px 24px 20px; gap: 12px; }
+.good-note { padding: 12px 24px; gap: 16px; }
+.pop-body { padding: 24px; }
+.retry-grid { gap: 24px; }
+.retry-main { gap: 16px; }
+.retry-side { gap: 16px; }
+/* the popup clears the folder tabs by 12px; no gap for an empty line; Home fits a 1280 x 810 screen */
+.popup:not([hidden]) { padding: 136px 24px 24px; }
+body.popup-open #view-processing { top: 136px; max-height: calc(100vh - 160px); }
+#retry-when:empty, #retry-goal:empty { display: none; }
+.option-body, #opt-jd-body { padding: 16px 24px 20px; gap: 12px; }
+.page-foot { padding: 12px 2px 12px; }
+@media (max-width: 720px) { .popup:not([hidden]) { padding: 16px 10px; } body.popup-open #view-processing { top: 16px; } main, main:has(> #view-practice:not([hidden])) { padding: 24px 18px 28px; } }
+
+/* ---------- MS5: the exercise popup, simple and above everything ---------- */
+/* It sits over the whole page, tabs included. Clicks outside the box still reach the tabs, as before. */
+body.popup-open main::after, body.goal-open main::after { z-index: 70; pointer-events: none; }
+.popup:not([hidden]) { z-index: 80; padding: 32px 24px; pointer-events: none; }
+.pop-box { pointer-events: auto; width: min(1000px, 100%); }
+body.popup-open #view-processing { z-index: 80; top: 50%; transform: translate(-50%, -50%); max-height: calc(100vh - 64px); }
+.pop-head, .take-head { background: var(--tab); border-bottom-color: var(--tab-line); }
+.pop-crumb { color: var(--mid); }
+@media (max-width: 720px) { .popup:not([hidden]) { padding: 12px 10px; } body.popup-open #view-processing { top: 50%; } }
+
+/* one screen, no scrolling: title and goal on a line, a compact question, a camera sized to the room left */
+#view-retry .coach-hero { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+#view-retry .coach-hero h1 { font-size: 36px; line-height: 1.1; }
+#view-retry .coach-goal { align-self: center; font-size: 12.5px; padding: 4px 10px; }
+#view-retry .retry-main { gap: 12px; }
+#view-retry .qbox { padding: 10px 14px; }
+#view-retry .qbox p { font-weight: 600; }
+#view-retry #answer-kit, #view-retry #pane-record { gap: 12px; }
+#view-retry .tabs { padding: 3px; }
+#view-retry .tabs button { padding: 5px 12px; font-size: 13.5px; }
+#view-retry .stage-wrap, #view-retry .dropzone { max-width: min(660px, max(300px, calc((100vh - 566px) * 16 / 9))); }
+#view-retry #rec-hint { flex-basis: auto; }
+#view-retry .go-row { border-top: 0; padding-top: 0; }
+#view-retry details.alt-q { border-top: 1px solid var(--line); padding-top: 10px; }
+#view-retry details.alt-q > summary { font-size: 13.5px; }
+#view-retry .retry-grid { grid-template-columns: minmax(0, 1fr) 270px; }
+#view-retry .side-note { padding: 16px 18px; }
+#view-retry #retry-help-h { font-size: 21px; }
+details#retry-last > summary { cursor: pointer; }
+@media (max-width: 860px) { #view-retry .retry-grid { grid-template-columns: 1fr; } }
+
+/* ---------- MS5: small signs of life on hover and press ---------- */
+.btn, nav button, .option, .option-head, .num-badge, .plus, .exercise, .metric, .set-row, .tabs button, .seg button,
+.syllabus button, .notes-table tr, #hist-rows tr, .round-list li, .contrast-card, .tile, .score, select, textarea, input[type=text] {
+  transition: background-color .18s, border-color .18s, color .18s, box-shadow .18s, transform .18s;
+}
+.btn:hover:not(:disabled):not(.link) { transform: translateY(-1px); box-shadow: 0 3px 10px -6px rgba(40, 36, 20, .45); border-color: var(--line-strong); }
+.btn:active:not(:disabled):not(.link) { transform: translateY(0) scale(.98); box-shadow: none; }
+.btn.primary:hover:not(:disabled) { box-shadow: 0 6px 16px -8px var(--accent); }
+.btn.link:hover:not(:disabled) { color: var(--accent); text-decoration-thickness: 2px; }
+nav button:hover:not(:disabled):not([aria-current="page"]) { background: var(--panel); transform: translateY(-2px); }
+.option:not(.open):hover { border-color: var(--line-strong); box-shadow: 0 6px 18px -14px rgba(40, 36, 20, .5); }
+.option:not(.open):hover .num-badge { transform: scale(1.06) rotate(-3deg); }
+.option:not(.open):hover .plus { transform: rotate(90deg); }
+.exercise:hover, .metric:hover, .tile:hover, .score:hover, .contrast-card:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.set-row:hover { background: var(--fill); }
+.notes-table tr:hover, #hist-rows tr:hover { background: var(--fill); }
+.notes-table tr.weak:hover { background: var(--hl-row); }
+.round-list li:hover { border-color: var(--line-strong); }
+select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-color: var(--line-strong); }
+.tabs button:hover:not([aria-selected="true"]), .seg button:hover:not([aria-selected="true"]) { color: var(--ink); background: var(--surface); }
+@media (prefers-reduced-motion: reduce) {
+  .btn, nav button, .option, .num-badge, .plus, .exercise, .metric, .tile, .score, .contrast-card { transition: none; transform: none !important; }
+}
