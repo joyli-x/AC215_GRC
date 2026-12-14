@@ -193,7 +193,13 @@
   <!-- the question leads the page: it is what the answer is about -->
   <div class="q-hero stack" id="q-chosen">
     <h1 id="rc-h" class="sr-only">Record a practice answer</h1>
-    <span class="eyebrow" id="q-chosen-label">Your question</span>
+    <div class="row q-hero-label">
+      <span class="eyebrow" id="q-chosen-label">Your question</span>
+      <!-- only for "Try a random question": swap it for another one without going back to Home -->
+      <button type="button" class="reroll" id="q-reroll" aria-label="Another random question" title="Another random question" hidden>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </button>
+    </div>
     <p id="q-chosen-text"></p>
     <div class="row q-hero-foot">
       <span class="muted">A practice take. Start, stop and send it when you're ready.</span>

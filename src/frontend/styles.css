@@ -1321,3 +1321,96 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 .retry-opts label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .retry-opts input { width: 15px; height: 15px; accent-color: var(--accent); }
 .retry-opts label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+
+/* ---------- MS5: re-roll a random question (Record) ---------- */
+.q-hero-label { gap: 10px; align-items: center; min-height: 30px; }
+.reroll { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--edge); border-radius: 999px; background: var(--surface); color: var(--mid); cursor: pointer; transition: color .15s, border-color .15s, background .15s, transform .15s; }
+.reroll:hover { color: var(--ink); border-color: var(--line-strong); transform: rotate(40deg); }
+.reroll:active { transform: rotate(90deg) scale(.94); }
+.reroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reroll.spin svg { animation: reroll-spin .45s ease-out; }
+@keyframes reroll-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .reroll, .reroll:hover, .reroll:active { transition: none; transform: none; } .reroll.spin svg { animation: none; } }
+/* a new question glides to its own height and fades in; nothing is held empty for a longer one */
+.q-hero #q-chosen-text.swap { overflow: hidden; transition: height .28s cubic-bezier(.2, .7, .2, 1); animation: q-swap .28s ease-out; }
+@keyframes q-swap { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (max-width: 640px) { .reroll { width: 36px; height: 36px; } }
+
+/* ==================== Narrow screens (tablet and phone) ====================
+   Last in the file on purpose: the blocks above set desktop layouts after the older media queries, so those
+   queries lost. Everything a narrow screen needs is said again here, once. */
+@media (max-width: 860px) {
+  /* the exercise popup in one column: title, then the question and goal, then the camera, then the tips */
+  #view-retry .retry-grid { gap: 14px; }
+  #view-retry .retry-main, #view-retry .retry-side { display: contents; }
+  #view-retry .coach-hero { order: -2; }
+  #view-retry .retry-brief { order: -1; }
+  #view-retry #retry-help, #view-retry #retry-last { order: 1; }
+}
+@media (max-width: 900px) {
+  .home-grid, .desk-grid, .results-grid, .drills-grid, .set-grid, .retry-grid, #view-retry .retry-grid { grid-template-columns: minmax(0, 1fr); }
+  .home-intro, .results-side, .drills-side { position: static; }
+  .home-grid { gap: 28px; }
+  main, main:has(> #view-practice:not([hidden])) { padding: 28px 28px 36px; }
+}
+@media (max-width: 640px) {
+  /* the sheet: thinner margins, and five tabs that share the width instead of running off it */
+  header { width: calc(100% - 20px); grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand tools" "nav nav"; gap: 14px 10px; padding-top: 14px; align-items: center; }
+  .brand { font-size: 24px; min-width: 0; }
+  .brand .logo { width: 24px; height: 24px; }
+  header > .row { gap: 6px; flex-wrap: nowrap; }
+  .brand { font-size: 22px; white-space: nowrap; }
+  header > .row .btn { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+  /* the API status keeps its dot; its words stay for screen readers */
+  #pill { padding: 0; width: 30px; height: 30px; justify-content: center; gap: 0; }
+  #pill-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .theme-toggle { width: 32px; height: 32px; }
+  header > nav { gap: 3px; flex-wrap: nowrap; overflow: visible; }
+  nav button { flex: 1 1 0; min-width: 0; justify-content: center; padding: 9px 2px 10px; font-size: 13px; white-space: nowrap; }
+  nav button::before { display: none; }
+  main, main:has(> #view-practice:not([hidden])) { width: calc(100% - 20px); padding: 22px 16px 28px; border-radius: 0 0 14px 14px; }
+  .page-foot { width: calc(100% - 20px); flex-wrap: wrap; gap: 4px 12px; }
+
+  /* type: one step down everywhere */
+  h1, .page-head h1 { font-size: 32px; line-height: 1.08; }
+  .hero-line { font-size: 40px; }
+  .q-hero #q-chosen-text { font-size: 28px; line-height: 1.12; }
+  .option-head strong { font-size: 22px; }
+  .metric .v { font-size: 30px; }
+
+  /* blocks that sat side by side now stack */
+  .page-head { flex-direction: column; align-items: stretch; gap: 14px; }
+  .page-head > .btn { align-self: flex-start; }
+  .options, .exercises, .scores-grid, .metrics, .contrast, .pgroup-steps { grid-template-columns: minmax(0, 1fr); }
+  .option-head { padding: 16px; gap: 12px; }
+  .option-body, #opt-jd-body { padding: 14px 16px 18px; }
+  .take-head, .pop-head { padding: 10px 12px 10px 16px; flex-wrap: wrap; }
+  .take-body { padding: 16px 12px; }
+  .set-row { flex-wrap: wrap; }
+  .go-row { flex-direction: column; align-items: stretch; }
+  .go-row #go-hint { text-align: left; }
+  .go-row .btn { width: 100%; justify-content: center; }
+
+  /* the short notes: name and number on one line, the note under them */
+  .notes-table, .notes-table tbody { display: block; }
+  .notes-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 11px 8px; border-top: 1px solid var(--line); }
+  .notes-table tr:last-child { border-bottom: 1px solid var(--line); }
+  .notes-table th, .notes-table td, .notes-table tr:last-child th, .notes-table tr:last-child td { border: 0; padding: 0; width: auto; white-space: normal; }
+  .notes-table td:not(.val) { grid-column: 1 / -1; grid-row: 2; }
+
+  /* the camera: a phone holds it upright, and the think-time question needs the height */
+  .stage-wrap:has(#cam-empty[hidden]) { aspect-ratio: 4 / 5; }
+  #view-retry .stage-wrap, #view-retry .dropzone { max-width: none; }
+  .seg { display: flex; flex-wrap: nowrap; }
+  .seg button { flex: 1 1 0; min-width: 0; padding-inline: 6px; font-size: 13px; }
+  .look-sep { display: none; }
+
+  /* popups: the whole screen, scrolling inside */
+  .popup:not([hidden]) { padding: 8px; }
+  .pop-box { width: 100%; max-height: 100%; }
+  .pop-body { padding: 16px 14px 20px; }
+  #view-retry .coach-hero { flex-direction: column; align-items: flex-start; }
+  .pop-head { flex-wrap: nowrap; }
+  .pop-head .pop-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pop-head .btn { flex: none; }
+}
