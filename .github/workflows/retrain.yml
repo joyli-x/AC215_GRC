@@ -1,4 +1,5 @@
 name: Retrain and release gaze model
+# Defaults are this team's project (none is a secret); a repository variable of the same name overrides one.
 on:
   workflow_run:
     workflows: [CI]
@@ -14,7 +15,6 @@ permissions:
 jobs:
   train:
     if: >-
-      vars.WIF_PROVIDER != '' && vars.GCP_PROJECT != '' &&
       (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
@@ -30,13 +30,13 @@ jobs:
       run_id: ${{ steps.submission.outputs.run_id }}
       commit: ${{ steps.commit.outputs.sha }}
     env:
-      PROJECT: ${{ vars.GCP_PROJECT }}
+      PROJECT: ${{ (vars.GCP_PROJECT || 'ac215-peter') }}
       REGION: ${{ vars.GCP_REGION || 'us-central1' }}
       REPOSITORY: ${{ vars.ARTIFACT_REPOSITORY || 'grc' }}
-      ML_BUCKET: ${{ vars.ML_BUCKET }}
-      BASE_INPUTS_URI: ${{ vars.TRAINING_BASE_INPUTS_URI }}
-      SESSIONS_BUCKET: ${{ vars.SESSIONS_BUCKET }}
-      PIPELINE_SA: ${{ vars.PIPELINE_SERVICE_ACCOUNT }}
+      ML_BUCKET: ${{ (vars.ML_BUCKET || 'ac215-grc-ml') }}
+      BASE_INPUTS_URI: ${{ (vars.TRAINING_BASE_INPUTS_URI || 'gs://ac215-grc-ml/training/gaze/inputs/v1') }}
+      SESSIONS_BUCKET: ${{ (vars.SESSIONS_BUCKET || 'ac215-grc-sessions') }}
+      PIPELINE_SA: ${{ (vars.PIPELINE_SERVICE_ACCOUNT || 'pipeline@ac215-peter.iam.gserviceaccount.com') }}
       EVENT: ${{ github.event_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -57,8 +57,8 @@ jobs:
       - uses: google-github-actions/auth@v3
         with:
           project_id: ${{ env.PROJECT }}
-          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
-          service_account: ${{ vars.TRAINING_AUTOMATION_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ (vars.WIF_PROVIDER || 'projects/938429744133/locations/global/workloadIdentityPools/grc-github/providers/github') }}
+          service_account: ${{ (vars.TRAINING_AUTOMATION_SERVICE_ACCOUNT || 'grc-automation@ac215-peter.iam.gserviceaccount.com') }}
       - uses: google-github-actions/setup-gcloud@v3
       - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-python@v5
@@ -139,8 +139,8 @@ jobs:
       MODEL_MANIFEST: ${{ needs.train.outputs.manifest }}
       RELEASE_ID: ${{ needs.train.outputs.run_id }}
       EXPECTED_COMMIT: ${{ needs.train.outputs.commit }}
-      APP_URL: ${{ vars.APP_URL }}
-      SMOKE_VIDEO_URI: ${{ vars.SMOKE_VIDEO_URI }}
+      APP_URL: ${{ (vars.APP_URL || 'https://8-232-135-18.nip.io') }}
+      SMOKE_VIDEO_URI: ${{ (vars.SMOKE_VIDEO_URI || 'gs://ac215-grc-ml/smoke/umms.webm') }}
       SMOKE_VIDEO: /tmp/grc-smoke.webm
       EVIDENCE_DIR: /tmp/grc-model-evidence
     steps:
@@ -149,14 +149,14 @@ jobs:
           ref: ${{ needs.train.outputs.commit }}
       - uses: google-github-actions/auth@v3
         with:
-          project_id: ${{ vars.GCP_PROJECT }}
-          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
-          service_account: ${{ vars.GKE_DEPLOY_SERVICE_ACCOUNT }}
+          project_id: ${{ (vars.GCP_PROJECT || 'ac215-peter') }}
+          workload_identity_provider: ${{ (vars.WIF_PROVIDER || 'projects/938429744133/locations/global/workloadIdentityPools/grc-github/providers/github') }}
+          service_account: ${{ (vars.GKE_DEPLOY_SERVICE_ACCOUNT || 'grc-deployer@ac215-peter.iam.gserviceaccount.com') }}
       - uses: google-github-actions/setup-gcloud@v3
       - uses: google-github-actions/get-gke-credentials@v3
         with:
-          cluster_name: ${{ vars.GKE_CLUSTER }}
-          location: ${{ vars.GKE_LOCATION }}
+          cluster_name: ${{ (vars.GKE_CLUSTER || 'grc-ms5') }}
+          location: ${{ (vars.GKE_LOCATION || 'us-central1') }}
       - name: Verify the release again, deploy and test actual inference
         run: |
           gcloud storage cp "$MODEL_MANIFEST" /tmp/grc-release.json
