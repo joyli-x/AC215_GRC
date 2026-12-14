@@ -1331,7 +1331,9 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 .reroll.spin svg { animation: reroll-spin .45s ease-out; }
 @keyframes reroll-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .reroll, .reroll:hover, .reroll:active { transition: none; transform: none; } .reroll.spin svg { animation: none; } }
-@media (max-width: 640px) { .reroll { width: 36px; height: 36px; } }
+/* a random question keeps room for a longer one from the start, so the first re-roll doesn't move the camera */
+.q-hero:has(#q-reroll:not([hidden])) #q-chosen-text { min-height: 2.12em; }
+@media (max-width: 640px) { .reroll { width: 36px; height: 36px; } .q-hero:has(#q-reroll:not([hidden])) #q-chosen-text { min-height: 3.36em; } }
 
 /* ==================== Narrow screens (tablet and phone) ====================
    Last in the file on purpose: the blocks above set desktop layouts after the older media queries, so those

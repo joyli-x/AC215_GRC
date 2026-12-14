@@ -316,8 +316,9 @@ function pickQuestion(q, { keepRetry = false, skipped = false, random = false } 
   if (!keepRetry) { leaveRetry(); setRetry(null); }
   question = q; picked = q; chosen = true; randomPick = random && !!q;
   $("round-gone").hidden = true;
+  if (!randomPick) $("q-chosen-text").style.minHeight = "";   // the room a run of re-rolls kept (below)
   drawChosen(skipped ? NO_QUESTION_TEXT : "");
-  show("record");
+  if (current !== "record") show("record");   // already there (a re-roll): the page stays where it is scrolled
 }
 // The Record page's question box: Home's pick, which is what the Record page's answer is sent with.
 function drawChosen(note = "") {
@@ -363,7 +364,13 @@ function randomQuestion() {
 $("q-random").addEventListener("click", randomQuestion);
 $("q-reroll").addEventListener("click", () => {
   if (isRecording()) return;
+  // Questions run one to three lines: the tallest seen so far keeps its room, so the camera below doesn't hop
+  // up and down from one question to the next.
+  const text = $("q-chosen-text");
+  const room = () => { text.style.minHeight = Math.max(parseFloat(text.style.minHeight) || 0, text.offsetHeight || 0) + "px"; };
+  room();
   randomQuestion();
+  room();
   const b = $("q-reroll"); b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");
 });
 $("record-back").addEventListener("click", () => { if (!isRecording()) show("practice"); });
