@@ -1426,3 +1426,11 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 #re-transcript-more[open] > summary::before { transform: rotate(45deg); margin-top: -3px; }
 #re-transcript-more > summary:hover { background: var(--fill); }
 #re-transcript-more[open] .when-closed, #re-transcript-more:not([open]) .when-open { display: none; }
+
+/* ---------- Ask Pavlos: the (fictional) price gets a shop-window sale sticker ---------- */
+.pavlos-price { align-items: center; }
+.pavlos-sale { margin-left: auto; display: inline-flex; flex-direction: column; align-items: center; padding: 8px 16px; border-radius: 6px;
+  background: #FFE27A; color: #B3261E; border: 2px dashed #B3261E; transform: rotate(-5deg); line-height: 1.15;
+  text-transform: uppercase; letter-spacing: .04em; box-shadow: 2px 3px 0 rgba(179, 38, 30, .25); }
+.pavlos-sale b { font-size: 16px; font-weight: 800; }
+.pavlos-sale span { font-size: 12.5px; font-weight: 700; }
