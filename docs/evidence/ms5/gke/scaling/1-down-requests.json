@@ -1,0 +1,8 @@
+{
+  "passed": true,
+  "pods_seen": [
+    "api-service-c64bc65d8-79974"
+  ],
+  "retry_comparison": "persisted",
+  "inference": "live"
+}

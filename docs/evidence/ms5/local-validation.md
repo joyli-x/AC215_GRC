@@ -52,13 +52,10 @@ image-build, fixture mounts, Postgres configuration, coverage and report-generat
 The offline resource check is `python infra/ci/validate_manifests.py` with
 `kubernetes-validate==1.37.0` installed.
 
-## Cloud execution still pending
+## Cloud execution
 
-This workspace has no usable Google application-default credentials and no selected Kubernetes
-context. No GKE resources were created or scaled, no Vertex training was submitted, and no
-production model was promoted in this validation. The recorded real-data MS3 candidates remain
-rejected by the original quality gate. Successful synthetic gate tests do not change that result.
-
-Follow [MS5.md](../../MS5.md) to configure GitHub WIF, cluster/buckets, HTTPS domain and the consented
-smoke clip, then collect the checklist in [README.md](README.md). No cloud success evidence is
-substituted with generated manifests or local fixture output.
+GKE: cluster `grc-ms5` was created with `infra/k8s/bootstrap.sh` on 2026-12-13, images for commit 17c0e78 were
+built with Cloud Build, and `deploy.sh` and `scale.sh` ran from a workstation against it; their output is in
+[gke/](gke/). Automatic deploys from `main` and Vertex retraining still wait for the repository variables. The
+recorded real-data MS3 candidates remain rejected by the original quality gate; successful synthetic gate tests
+do not change that result.

@@ -2,7 +2,6 @@
 import base64
 import json
 import os
-import secrets
 import subprocess
 
 
@@ -21,7 +20,8 @@ def ensure(name, values):
 
 
 def database():
-    password = secrets.token_hex(32)
+    # os.urandom, not the secrets module: this file is named secrets.py and would shadow it
+    password = os.urandom(32).hex()
     return {"POSTGRES_PASSWORD": password, "DATABASE_URL": f"postgresql+psycopg://grc:{password}@postgres:5432/grc"}
 
 

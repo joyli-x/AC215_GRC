@@ -1,0 +1,1173 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "grc"
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "name": "grc-config-17c0e78ca85b",
+        "namespace": "grc"
+      },
+      "data": {
+        "RUNTIME_ENV": "kubernetes",
+        "GOOGLE_CLOUD_PROJECT": "ac215-peter",
+        "GOOGLE_CLOUD_LOCATION": "global",
+        "SESSIONS_BUCKET": "ac215-grc-sessions",
+        "LEARNERS_BUCKET": "ac215-grc-learners",
+        "AUDIO_URL": "http://audio:8000",
+        "VISUAL_URL": "http://visual:8000",
+        "RAG_URL": "http://interview-rag:8080",
+        "CHROMA_HOST": "chromadb",
+        "CHROMA_PORT": "8000",
+        "CHROMA_COLLECTION_SUFFIX": "17c0e78ca85b",
+        "MOCK": "0"
+      },
+      "immutable": true
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "frontend",
+        "namespace": "grc"
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "frontend",
+        "namespace": "grc"
+      },
+      "spec": {
+        "replicas": 1,
+        "revisionHistoryLimit": 3,
+        "strategy": {
+          "type": "RollingUpdate",
+          "rollingUpdate": {
+            "maxUnavailable": 0,
+            "maxSurge": 1
+          }
+        },
+        "selector": {
+          "matchLabels": {
+            "app": "frontend"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "frontend"
+            },
+            "annotations": {
+              "grc/code-version": "17c0e78ca85b93a1809e156e1e2431837e85d2b5",
+              "grc/model-release": "rule-12-15"
+            }
+          },
+          "spec": {
+            "serviceAccountName": "frontend",
+            "terminationGracePeriodSeconds": 900,
+            "containers": [
+              {
+                "name": "frontend",
+                "image": "us-central1-docker.pkg.dev/ac215-peter/grc/frontend@sha256:e4ae693c0ddbc3b26d26701fcf9744c4423a21a5b14626bc919cb34f205bb861",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "name": "http",
+                    "containerPort": 3000
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "grc-config-17c0e78ca85b"
+                    }
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "PORT",
+                    "value": "3000"
+                  },
+                  {
+                    "name": "SESSIONS_DIR",
+                    "value": "/tmp/sessions"
+                  },
+                  {
+                    "name": "API_UPSTREAM",
+                    "value": "http://api-service:8000"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "250m",
+                    "memory": "256Mi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "256Mi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 6
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 90
+                },
+                "lifecycle": {
+                  "preStop": {
+                    "sleep": {
+                      "seconds": 20
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "progressDeadlineSeconds": 1200
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "frontend",
+        "namespace": "grc",
+        "annotations": {
+          "cloud.google.com/backend-config": "{\"default\":\"grc-long-requests\"}"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "frontend"
+        },
+        "ports": [
+          {
+            "port": 3000,
+            "targetPort": "http"
+          }
+        ],
+        "type": "NodePort"
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "api-service",
+        "namespace": "grc",
+        "annotations": {
+          "iam.gke.io/gcp-service-account": "api-service@ac215-peter.iam.gserviceaccount.com"
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "api-service",
+        "namespace": "grc"
+      },
+      "spec": {
+        "replicas": 1,
+        "revisionHistoryLimit": 3,
+        "strategy": {
+          "type": "RollingUpdate",
+          "rollingUpdate": {
+            "maxUnavailable": 0,
+            "maxSurge": 1
+          }
+        },
+        "selector": {
+          "matchLabels": {
+            "app": "api-service"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "api-service"
+            },
+            "annotations": {
+              "grc/code-version": "17c0e78ca85b93a1809e156e1e2431837e85d2b5",
+              "grc/model-release": "rule-12-15"
+            }
+          },
+          "spec": {
+            "serviceAccountName": "api-service",
+            "terminationGracePeriodSeconds": 900,
+            "containers": [
+              {
+                "name": "api-service",
+                "image": "us-central1-docker.pkg.dev/ac215-peter/grc/api-service@sha256:786782f22cc18ddaeefce4c797f27129a8f5e6ef75ea6a28d0c10fb8627f1f0b",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "name": "http",
+                    "containerPort": 8000
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "grc-config-17c0e78ca85b"
+                    }
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "PORT",
+                    "value": "8000"
+                  },
+                  {
+                    "name": "SESSIONS_DIR",
+                    "value": "/tmp/sessions"
+                  },
+                  {
+                    "name": "DATABASE_URL",
+                    "valueFrom": {
+                      "secretKeyRef": {
+                        "name": "grc-database",
+                        "key": "DATABASE_URL"
+                      }
+                    }
+                  },
+                  {
+                    "name": "GAZE_USER_HASH_SALT",
+                    "valueFrom": {
+                      "secretKeyRef": {
+                        "name": "grc-secrets",
+                        "key": "GAZE_USER_HASH_SALT"
+                      }
+                    }
+                  },
+                  {
+                    "name": "FORWARDED_ALLOW_IPS",
+                    "value": "*"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "500m",
+                    "memory": "1Gi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "1Gi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/ready",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/live",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 6
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/ready",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 90
+                },
+                "lifecycle": {
+                  "preStop": {
+                    "sleep": {
+                      "seconds": 20
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "progressDeadlineSeconds": 1200
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "api-service",
+        "namespace": "grc"
+      },
+      "spec": {
+        "selector": {
+          "app": "api-service"
+        },
+        "ports": [
+          {
+            "port": 8000,
+            "targetPort": "http"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "audio",
+        "namespace": "grc",
+        "annotations": {
+          "iam.gke.io/gcp-service-account": "audio-service@ac215-peter.iam.gserviceaccount.com"
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "audio",
+        "namespace": "grc"
+      },
+      "spec": {
+        "replicas": 1,
+        "revisionHistoryLimit": 3,
+        "strategy": {
+          "type": "RollingUpdate",
+          "rollingUpdate": {
+            "maxUnavailable": 0,
+            "maxSurge": 1
+          }
+        },
+        "selector": {
+          "matchLabels": {
+            "app": "audio"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "audio"
+            },
+            "annotations": {
+              "grc/code-version": "17c0e78ca85b93a1809e156e1e2431837e85d2b5",
+              "grc/model-release": "rule-12-15"
+            }
+          },
+          "spec": {
+            "serviceAccountName": "audio",
+            "terminationGracePeriodSeconds": 900,
+            "containers": [
+              {
+                "name": "audio",
+                "image": "us-central1-docker.pkg.dev/ac215-peter/grc/audio@sha256:468f678d0cebae3e0268edbead708c04ad6d5a9cd16c09ff2586419d108231fa",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "name": "http",
+                    "containerPort": 8000
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "grc-config-17c0e78ca85b"
+                    }
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "PORT",
+                    "value": "8000"
+                  },
+                  {
+                    "name": "SESSIONS_DIR",
+                    "value": "/tmp/sessions"
+                  },
+                  {
+                    "name": "SCHEMA_DIR",
+                    "value": "/templates"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "1",
+                    "memory": "4Gi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "4Gi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 6
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 90
+                },
+                "lifecycle": {
+                  "preStop": {
+                    "sleep": {
+                      "seconds": 20
+                    }
+                  }
+                },
+                "volumeMounts": [
+                  {
+                    "name": "schemas",
+                    "mountPath": "/templates",
+                    "readOnly": true
+                  }
+                ]
+              }
+            ],
+            "volumes": [
+              {
+                "name": "schemas",
+                "configMap": {
+                  "name": "grc-schemas-17c0e78ca85b"
+                }
+              }
+            ]
+          }
+        },
+        "progressDeadlineSeconds": 1200
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "audio",
+        "namespace": "grc"
+      },
+      "spec": {
+        "selector": {
+          "app": "audio"
+        },
+        "ports": [
+          {
+            "port": 8000,
+            "targetPort": "http"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "visual",
+        "namespace": "grc",
+        "annotations": {
+          "iam.gke.io/gcp-service-account": "visual@ac215-peter.iam.gserviceaccount.com"
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "visual",
+        "namespace": "grc"
+      },
+      "spec": {
+        "replicas": 1,
+        "revisionHistoryLimit": 3,
+        "strategy": {
+          "type": "RollingUpdate",
+          "rollingUpdate": {
+            "maxUnavailable": 0,
+            "maxSurge": 1
+          }
+        },
+        "selector": {
+          "matchLabels": {
+            "app": "visual"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "visual"
+            },
+            "annotations": {
+              "grc/code-version": "17c0e78ca85b93a1809e156e1e2431837e85d2b5",
+              "grc/model-release": "rule-12-15"
+            }
+          },
+          "spec": {
+            "serviceAccountName": "visual",
+            "terminationGracePeriodSeconds": 900,
+            "containers": [
+              {
+                "name": "visual",
+                "image": "us-central1-docker.pkg.dev/ac215-peter/grc/visual@sha256:d103226f3ccdaed5b418916f86f0a8b0a7f7379aa2bf38803fff2e4e1cefea63",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "name": "http",
+                    "containerPort": 8000
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "grc-config-17c0e78ca85b"
+                    }
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "PORT",
+                    "value": "8000"
+                  },
+                  {
+                    "name": "SESSIONS_DIR",
+                    "value": "/tmp/sessions"
+                  },
+                  {
+                    "name": "GAZE_SERVING_MODE",
+                    "value": "rule"
+                  },
+                  {
+                    "name": "GAZE_MODEL_MANIFEST",
+                    "value": ""
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "1",
+                    "memory": "4Gi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "4Gi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/ready",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 6
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/ready",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 90
+                },
+                "lifecycle": {
+                  "preStop": {
+                    "sleep": {
+                      "seconds": 20
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "progressDeadlineSeconds": 1200
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "visual",
+        "namespace": "grc"
+      },
+      "spec": {
+        "selector": {
+          "app": "visual"
+        },
+        "ports": [
+          {
+            "port": 8000,
+            "targetPort": "http"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "interview-rag",
+        "namespace": "grc",
+        "annotations": {
+          "iam.gke.io/gcp-service-account": "interview-rag@ac215-peter.iam.gserviceaccount.com"
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "interview-rag",
+        "namespace": "grc"
+      },
+      "spec": {
+        "replicas": 1,
+        "revisionHistoryLimit": 3,
+        "strategy": {
+          "type": "RollingUpdate",
+          "rollingUpdate": {
+            "maxUnavailable": 0,
+            "maxSurge": 1
+          }
+        },
+        "selector": {
+          "matchLabels": {
+            "app": "interview-rag"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "interview-rag"
+            },
+            "annotations": {
+              "grc/code-version": "17c0e78ca85b93a1809e156e1e2431837e85d2b5",
+              "grc/model-release": "rule-12-15"
+            }
+          },
+          "spec": {
+            "serviceAccountName": "interview-rag",
+            "terminationGracePeriodSeconds": 900,
+            "containers": [
+              {
+                "name": "interview-rag",
+                "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:7f9aebc8d9004b295b9b431666bdc568f782728cd0752998474d7d7b59811146",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "name": "http",
+                    "containerPort": 8080
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "grc-config-17c0e78ca85b"
+                    }
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "PORT",
+                    "value": "8080"
+                  },
+                  {
+                    "name": "SESSIONS_DIR",
+                    "value": "/tmp/sessions"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "500m",
+                    "memory": "2Gi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "2Gi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 6
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "http"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 90
+                },
+                "lifecycle": {
+                  "preStop": {
+                    "sleep": {
+                      "seconds": 20
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "progressDeadlineSeconds": 1200
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "interview-rag",
+        "namespace": "grc"
+      },
+      "spec": {
+        "selector": {
+          "app": "interview-rag"
+        },
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": "http"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "postgres",
+        "namespace": "grc"
+      },
+      "spec": {
+        "clusterIP": "None",
+        "selector": {
+          "app": "postgres"
+        },
+        "ports": [
+          {
+            "port": 5432
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "metadata": {
+        "name": "postgres",
+        "namespace": "grc"
+      },
+      "spec": {
+        "serviceName": "postgres",
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "postgres"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "postgres"
+            }
+          },
+          "spec": {
+            "securityContext": {
+              "fsGroup": 70
+            },
+            "containers": [
+              {
+                "name": "postgres",
+                "image": "postgres:16-alpine",
+                "ports": [
+                  {
+                    "containerPort": 5432
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "POSTGRES_DB",
+                    "value": "grc"
+                  },
+                  {
+                    "name": "POSTGRES_USER",
+                    "value": "grc"
+                  },
+                  {
+                    "name": "PGDATA",
+                    "value": "/var/lib/postgresql/data/pgdata"
+                  },
+                  {
+                    "name": "POSTGRES_PASSWORD",
+                    "valueFrom": {
+                      "secretKeyRef": {
+                        "name": "grc-database",
+                        "key": "POSTGRES_PASSWORD"
+                      }
+                    }
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "250m",
+                    "memory": "1Gi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "1Gi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                },
+                "readinessProbe": {
+                  "exec": {
+                    "command": [
+                      "pg_isready",
+                      "-U",
+                      "grc",
+                      "-d",
+                      "grc"
+                    ]
+                  },
+                  "periodSeconds": 10
+                },
+                "volumeMounts": [
+                  {
+                    "name": "data",
+                    "mountPath": "/var/lib/postgresql/data"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "volumeClaimTemplates": [
+          {
+            "metadata": {
+              "name": "data"
+            },
+            "spec": {
+              "accessModes": [
+                "ReadWriteOnce"
+              ],
+              "resources": {
+                "requests": {
+                  "storage": "10Gi"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "chromadb",
+        "namespace": "grc"
+      },
+      "spec": {
+        "clusterIP": "None",
+        "selector": {
+          "app": "chromadb"
+        },
+        "ports": [
+          {
+            "port": 8000
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "metadata": {
+        "name": "chromadb",
+        "namespace": "grc"
+      },
+      "spec": {
+        "serviceName": "chromadb",
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "chromadb"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "chromadb"
+            }
+          },
+          "spec": {
+            "securityContext": {
+              "fsGroup": 1000
+            },
+            "containers": [
+              {
+                "name": "chromadb",
+                "image": "chromadb/chroma:1.5.9",
+                "ports": [
+                  {
+                    "containerPort": 8000
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "CHROMA_PERSIST_PATH",
+                    "value": "/data"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "250m",
+                    "memory": "1Gi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "1Gi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                },
+                "readinessProbe": {
+                  "tcpSocket": {
+                    "port": 8000
+                  },
+                  "periodSeconds": 10
+                },
+                "volumeMounts": [
+                  {
+                    "name": "data",
+                    "mountPath": "/data"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "volumeClaimTemplates": [
+          {
+            "metadata": {
+              "name": "data"
+            },
+            "spec": {
+              "accessModes": [
+                "ReadWriteOnce"
+              ],
+              "resources": {
+                "requests": {
+                  "storage": "5Gi"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "batch/v1",
+      "kind": "Job",
+      "metadata": {
+        "name": "question-bank-17c0e78ca85b93a1809e",
+        "namespace": "grc"
+      },
+      "spec": {
+        "backoffLimit": 6,
+        "ttlSecondsAfterFinished": 86400,
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "question-bank-loader"
+            }
+          },
+          "spec": {
+            "restartPolicy": "Never",
+            "serviceAccountName": "interview-rag",
+            "containers": [
+              {
+                "name": "loader",
+                "image": "us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:7f9aebc8d9004b295b9b431666bdc568f782728cd0752998474d7d7b59811146",
+                "command": [
+                  "python",
+                  "load_vector_db.py"
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "grc-config-17c0e78ca85b"
+                    }
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "250m",
+                    "memory": "1Gi",
+                    "ephemeral-storage": "1Gi"
+                  },
+                  "limits": {
+                    "memory": "1Gi",
+                    "ephemeral-storage": "4Gi"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "networking.gke.io/v1",
+      "kind": "ManagedCertificate",
+      "metadata": {
+        "name": "grc-tls",
+        "namespace": "grc"
+      },
+      "spec": {
+        "domains": [
+          "8-232-135-18.nip.io"
+        ]
+      }
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "Ingress",
+      "metadata": {
+        "name": "frontend",
+        "namespace": "grc",
+        "annotations": {
+          "kubernetes.io/ingress.class": "gce",
+          "networking.gke.io/managed-certificates": "grc-tls",
+          "kubernetes.io/ingress.global-static-ip-name": "grc-frontend",
+          "networking.gke.io/v1beta1.FrontendConfig": "grc-https-only"
+        }
+      },
+      "spec": {
+        "rules": [
+          {
+            "host": "8-232-135-18.nip.io",
+            "http": {
+              "paths": [
+                {
+                  "path": "/",
+                  "pathType": "Prefix",
+                  "backend": {
+                    "service": {
+                      "name": "frontend",
+                      "port": {
+                        "number": 3000
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "networking.gke.io/v1beta1",
+      "kind": "FrontendConfig",
+      "metadata": {
+        "name": "grc-https-only",
+        "namespace": "grc"
+      },
+      "spec": {
+        "redirectToHttps": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "apiVersion": "cloud.google.com/v1",
+      "kind": "BackendConfig",
+      "metadata": {
+        "name": "grc-long-requests",
+        "namespace": "grc"
+      },
+      "spec": {
+        "timeoutSec": 2000
+      }
+    }
+  ]
+}

@@ -87,7 +87,10 @@ def manifests(project, region, repository, tag, namespace="grc", domain="", mode
                      "resources": resources(*sizes[name]),
                      "readinessProbe": probe(readiness),
                      "livenessProbe": probe("/live" if name == "api-service" else "/" if name == "frontend" else "/health", failures=6),
-                     "startupProbe": probe(readiness, failures=90)}
+                     "startupProbe": probe(readiness, failures=90),
+                     # The load balancer keeps sending a stopping pod requests for a few seconds after a scale-down
+                     # or rollout: it keeps serving them, and only then gets SIGTERM.
+                     "lifecycle": {"preStop": {"sleep": {"seconds": 20}}}}
         pod = {"serviceAccountName": name, "terminationGracePeriodSeconds": 900,
                "containers": [container]}
         if name == "audio":
@@ -119,7 +122,7 @@ def manifests(project, region, repository, tag, namespace="grc", domain="", mode
                 "accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": size}}}}]})
 
     # Job name changes per code version, so applying updates never mutates a completed Job's template.
-    loader = add("Job", "question-bank-" + tag[:20], spec={"backoffLimit": 2, "ttlSecondsAfterFinished": 86400,
+    loader = add("Job", "question-bank-" + tag[:20], spec={"backoffLimit": 6, "ttlSecondsAfterFinished": 86400,   # retries back off to minutes: chromadb's headless DNS name exists only once its pod is ready
         "template": {"metadata": {"labels": {"app": "question-bank-loader"}}, "spec": {
             "restartPolicy": "Never", "serviceAccountName": "interview-rag", "containers": [{
                 "name": "loader", "image": images["interview-rag"], "command": ["python", "load_vector_db.py"],

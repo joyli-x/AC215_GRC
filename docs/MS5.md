@@ -8,11 +8,11 @@ accessed as a managed API. No Gemini fine-tuning is claimed.
 
 | Requirement | Implementation | Verification |
 |---|---|---|
-| Deploy application to Kubernetes | `infra/k8s/render.py`, `bootstrap.sh`, `build.sh`, `deploy.sh` | Native resources validated against strict Kubernetes schemas; live GKE deployment still requires credentials and configuration |
-| Manual scale up/down | `infra/k8s/scale.sh`, API `/ready` reports pod identity | Script records 1 → 3 → 1 commands, pods and saved-answer checks; no scaling evidence is claimed until actually run |
-| Unit tests across containers | Every PR tests all five Python services in their images, frontend in a Node test image | All five service images and frontend test image passed locally on Linux ARM64; GitHub AMD64 CI evidence is still pending |
+| Deploy application to Kubernetes | `infra/k8s/render.py`, `bootstrap.sh`, `build.sh`, `deploy.sh` | Live on GKE Autopilot cluster `grc-ms5` (us-central1) at https://8-232-135-18.nip.io: `deploy.sh` rolled out commit 17c0e78 by image digest and its live smoke passed ([release evidence](evidence/ms5/gke/release/)) |
+| Manual scale up/down | `infra/k8s/scale.sh`, API `/ready` reports pod identity | Run on the live cluster: requests reached all three API pods and the saved retry chain stayed readable at 1, 3 and 1 replicas ([scaling evidence](evidence/ms5/gke/scaling/)) |
+| Unit tests across containers | Every PR tests all five Python services in their images, frontend in a Node test image | Green on GitHub Actions (AMD64) on pushes and pull requests to main |
 | API integration on every PR | Existing Compose integration/system jobs plus unstubbed result-page and round browser regressions | Local HTTP/browser checks use the real gateway with downstream inference mocked |
-| Deploy on main merge | `deploy.yml` consumes successful CI runs from pushes to main | Only the tested SHA is checked out; superseded commits are rejected |
+| Deploy on main merge | `deploy.yml` consumes successful CI runs from pushes to main | Only the tested SHA is checked out; superseded commits are rejected. Runs once the repository variables printed by `bootstrap.sh` are set (needs a repository admin); until then merges are skipped, not failed |
 | API/backend line coverage ≥70% | `infra/ci/unit.sh`, coverage XML and function-level gap inventories | Enforced per first-party backend service; frontend has tests but no mandatory coverage percentage |
 | Preprocess/train/evaluate | Existing `gaze_pipeline.py` + `gaze_tasks.py` | Pipeline specification compiles locally; real retraining requires Vertex access |
 | Automatic retraining | `retrain.yml`, `prepare_inputs.py` | Relevant source changes and current consented, reviewed data are versioned; scheduled detection runs daily |

@@ -1,0 +1,1 @@
+kubectl -n grc scale deployment/api-service --replicas=1
