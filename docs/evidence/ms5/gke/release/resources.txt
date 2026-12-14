@@ -1,0 +1,26 @@
+NAME                            READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS      IMAGES                                                                                                                             SELECTOR
+deployment.apps/api-service     1/1     1            1           27m   api-service     us-central1-docker.pkg.dev/ac215-peter/grc/api-service@sha256:786782f22cc18ddaeefce4c797f27129a8f5e6ef75ea6a28d0c10fb8627f1f0b     app=api-service
+deployment.apps/audio           1/1     1            1           27m   audio           us-central1-docker.pkg.dev/ac215-peter/grc/audio@sha256:468f678d0cebae3e0268edbead708c04ad6d5a9cd16c09ff2586419d108231fa           app=audio
+deployment.apps/frontend        1/1     1            1           27m   frontend        us-central1-docker.pkg.dev/ac215-peter/grc/frontend@sha256:e4ae693c0ddbc3b26d26701fcf9744c4423a21a5b14626bc919cb34f205bb861        app=frontend
+deployment.apps/interview-rag   1/1     1            1           27m   interview-rag   us-central1-docker.pkg.dev/ac215-peter/grc/interview-rag@sha256:7f9aebc8d9004b295b9b431666bdc568f782728cd0752998474d7d7b59811146   app=interview-rag
+deployment.apps/visual          1/1     1            1           27m   visual          us-central1-docker.pkg.dev/ac215-peter/grc/visual@sha256:d103226f3ccdaed5b418916f86f0a8b0a7f7379aa2bf38803fff2e4e1cefea63          app=visual
+
+NAME                                           READY   STATUS        RESTARTS   AGE     IP              NODE                                     NOMINATED NODE   READINESS GATES
+pod/api-service-c64bc65d8-79974                1/1     Running       0          5m33s   10.39.128.28    gk3-grc-ms5-nap-c46an7y8-d4d06222-t5p4   <none>           <none>
+pod/audio-5d4595f875-wrh4w                     1/1     Running       0          5m33s   10.39.128.135   gk3-grc-ms5-nap-c46an7y8-cbb3a703-2h99   <none>           <none>
+pod/audio-bc4b87c7c-6nsgz                      1/1     Terminating   0          27m     10.39.128.8     gk3-grc-ms5-nap-c46an7y8-d4d06222-t5p4   <none>           <none>
+pod/chromadb-0                                 1/1     Running       0          27m     10.39.128.25    gk3-grc-ms5-nap-c46an7y8-d4d06222-t5p4   <none>           <none>
+pod/frontend-664fbc55cf-s7swp                  1/1     Running       0          5m34s   10.39.128.27    gk3-grc-ms5-nap-c46an7y8-d4d06222-t5p4   <none>           1/1
+pod/interview-rag-5fd9b79bb8-xpbpl             1/1     Running       0          5m31s   10.39.128.29    gk3-grc-ms5-nap-c46an7y8-d4d06222-t5p4   <none>           <none>
+pod/postgres-0                                 1/1     Running       0          27m     10.39.128.24    gk3-grc-ms5-nap-c46an7y8-d4d06222-t5p4   <none>           <none>
+pod/question-bank-17c0e78ca85b93a1809e-mgf6l   0/1     Completed     0          5m29s   10.39.129.11    gk3-grc-ms5-nap-c46an7y8-682538e5-ws72   <none>           <none>
+pod/visual-b7b456f66-phbdz                     1/1     Running       0          5m32s   10.39.129.10    gk3-grc-ms5-nap-c46an7y8-682538e5-ws72   <none>           <none>
+
+NAME                    TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)          AGE   SELECTOR
+service/api-service     ClusterIP   34.118.233.160   <none>        8000/TCP         27m   app=api-service
+service/audio           ClusterIP   34.118.228.237   <none>        8000/TCP         27m   app=audio
+service/chromadb        ClusterIP   None             <none>        8000/TCP         27m   app=chromadb
+service/frontend        NodePort    34.118.227.179   <none>        3000:31182/TCP   27m   app=frontend
+service/interview-rag   ClusterIP   34.118.229.32    <none>        8080/TCP         27m   app=interview-rag
+service/postgres        ClusterIP   None             <none>        5432/TCP         27m   app=postgres
+service/visual          ClusterIP   34.118.226.154   <none>        8000/TCP         27m   app=visual

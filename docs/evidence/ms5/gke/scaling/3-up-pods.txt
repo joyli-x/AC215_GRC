@@ -1,0 +1,4 @@
+NAME                          READY   STATUS    RESTARTS   AGE     IP              NODE                                     NOMINATED NODE   READINESS GATES
+api-service-c64bc65d8-79974   1/1     Running   0          6m47s   10.39.128.28    gk3-grc-ms5-nap-c46an7y8-d4d06222-t5p4   <none>           <none>
+api-service-c64bc65d8-d42ht   1/1     Running   0          17s     10.39.128.136   gk3-grc-ms5-nap-c46an7y8-cbb3a703-2h99   <none>           <none>
+api-service-c64bc65d8-g627c   1/1     Running   0          17s     10.39.129.12    gk3-grc-ms5-nap-c46an7y8-682538e5-ws72   <none>           <none>

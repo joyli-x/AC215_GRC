@@ -22,13 +22,16 @@ rollback() {
   trap - ERR
   kubectl -n "$NAMESPACE" get pods -o wide > "$EVIDENCE_DIR/pods-on-failure.txt" || true
   kubectl -n "$NAMESPACE" logs -l app=visual --tail=100 > "$EVIDENCE_DIR/visual-on-failure.log" || true
-  for previous in "${EXISTING[@]}"; do kubectl -n "$NAMESPACE" rollout undo "deployment/${previous%%:*}" --to-revision="${previous##*:}" || true; done
+  # ${EXISTING[@]+...}: empty on a first deploy, which bash 3.2 (macOS) calls unbound under set -u
+  for previous in ${EXISTING[@]+"${EXISTING[@]}"}; do kubectl -n "$NAMESPACE" rollout undo "deployment/${previous%%:*}" --to-revision="${previous##*:}" || true; done
   exit "$status"
 }
 trap rollback ERR
 python3 infra/k8s/render.py --project "$PROJECT" --region "$REGION" --repository "$REPOSITORY" --tag "$TAG" \
   --namespace "$NAMESPACE" --domain "${APP_DOMAIN:-}" --model-manifest "$MODEL_MANIFEST" --release-id "$RELEASE_ID" \
   --images-json "$IMAGES_JSON" > "$EVIDENCE_DIR/manifests.json"
+# A Job is immutable: deploying the same commit again (a retried run) replaces this version's loader; it is idempotent.
+kubectl -n "$NAMESPACE" delete job "question-bank-${TAG:0:20}" --ignore-not-found --wait=true
 kubectl apply -f "$EVIDENCE_DIR/manifests.json"
 kubectl -n "$NAMESPACE" rollout status statefulset/postgres --timeout=600s
 kubectl -n "$NAMESPACE" rollout status statefulset/chromadb --timeout=600s

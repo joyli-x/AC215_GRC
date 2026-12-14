@@ -1,6 +1,7 @@
 # Milestone 5 evidence
 
-The implementation and local validation are available; live cloud execution is not yet evidenced.
+GKE deployment and the 1 → 3 → 1 scaling demo ran live on 2026-12-13: see [gke/release](gke/release/) (tested commit,
+image digests, resources, live smoke) and [gke/scaling](gke/scaling/) (commands, pods, requests at each size).
 Do not label generated manifests, compiled pipelines or mocked inference as a successful GKE/Vertex run.
 
 Local coverage and uncovered-function inventories are recorded in [local-validation.md](local-validation.md) and
@@ -10,9 +11,7 @@ face detections; production MediaPipe and Whisper/Gemini quality are not measure
 
 Still to collect after cloud authentication/configuration:
 
-- A successful GitHub PR run covering all service containers, API integration and browser flows.
-- Successful `main` CI followed by GKE deployment: tested commit, image digests, ready Pods and live smoke.
-- `scale.sh` commands/logs for 1 → 3 → 1 API replicas, with the same saved retry chain readable throughout.
+- A GKE deployment started by `deploy.yml` after a merge to `main` (the live one above was started by hand).
 - Vertex pipeline graph and terminal status for an automatically triggered real-data run.
 - This run's input/source version, evaluation metrics and approved/rejected `release.json`.
 - If approved: the visual model rollout and live response carrying the corresponding model version.

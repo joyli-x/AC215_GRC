@@ -174,3 +174,18 @@ def test_nginx_takes_the_largest_multipart_answer_api_service_takes():
     upload = eval(re.search(r"^UPLOAD_MAX_BYTES = ([\d *]+)", main, re.M).group(1))
     slack = eval(re.search(r"^MULTIPART_SLACK = ([\d *]+)", main, re.M).group(1))
     assert body >= upload + slack
+
+
+def test_every_served_pod_keeps_serving_while_the_load_balancer_drops_it():
+    """Live scaling demo: right after 3 -> 1 the load balancer still sent a request to a stopping api-service pod (502)."""
+    items = module("render").manifests("p", "us-central1", "grc", "a" * 40, domain="interview.example.org")["items"]
+    for d in (i for i in items if i["kind"] == "Deployment"):
+        container = d["spec"]["template"]["spec"]["containers"][0]
+        assert container["lifecycle"]["preStop"]["sleep"]["seconds"] >= 15, d["metadata"]["name"]
+
+
+def test_the_question_bank_job_outlasts_chromadb_starting():
+    """chromadb's headless DNS name exists only once its pod is ready: two fast retries failed the first GKE deploy."""
+    items = module("render").manifests("p", "us-central1", "grc", "a" * 40, domain="interview.example.org")["items"]
+    job = next(i for i in items if i["kind"] == "Job")
+    assert job["spec"]["backoffLimit"] >= 5
