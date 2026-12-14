@@ -316,7 +316,6 @@ function pickQuestion(q, { keepRetry = false, skipped = false, random = false } 
   if (!keepRetry) { leaveRetry(); setRetry(null); }
   question = q; picked = q; chosen = true; randomPick = random && !!q;
   $("round-gone").hidden = true;
-  if (!randomPick) $("q-chosen-text").style.minHeight = "";   // the room a run of re-rolls kept (below)
   drawChosen(skipped ? NO_QUESTION_TEXT : "");
   if (current !== "record") show("record");   // already there (a re-roll): the page stays where it is scrolled
 }
@@ -364,13 +363,21 @@ function randomQuestion() {
 $("q-random").addEventListener("click", randomQuestion);
 $("q-reroll").addEventListener("click", () => {
   if (isRecording()) return;
-  // Questions run one to three lines: the tallest seen so far keeps its room, so the camera below doesn't hop
-  // up and down from one question to the next.
+  // Questions run one to three lines. The text takes exactly the room it needs, and glides from the old height to
+  // the new one (with a short fade) so the camera below slides instead of hopping.
   const text = $("q-chosen-text");
-  const room = () => { text.style.minHeight = Math.max(parseFloat(text.style.minHeight) || 0, text.offsetHeight || 0) + "px"; };
-  room();
+  const from = text.offsetHeight;
+  text.style.height = ""; text.classList.remove("swap");
   randomQuestion();
-  room();
+  const to = text.offsetHeight;
+  if (!REDUCED_MOTION && from && to) {
+    text.style.height = from + "px";
+    void text.offsetWidth;                  // start the transition from the old height
+    text.classList.add("swap");
+    text.style.height = to + "px";
+    clearTimeout(text._swap);
+    text._swap = setTimeout(() => { text.style.height = ""; text.classList.remove("swap"); }, 320);
+  }
   const b = $("q-reroll"); b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");
 });
 $("record-back").addEventListener("click", () => { if (!isRecording()) show("practice"); });
