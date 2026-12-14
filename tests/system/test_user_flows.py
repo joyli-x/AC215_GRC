@@ -1047,14 +1047,16 @@ def test_try_a_different_question_goes_to_one_not_answered_yet(app: Page, clip: 
 
 
 def test_review_your_video_with_timestamps(app: Page, clip: Path):
-    """Results offer an optional replay of the answer just analyzed, with the look-aways, fillers and long
-    pauses as moments to jump to. The sample result (no video) doesn't."""
+    """Results offer a replay of the answer just analyzed (folded, behind a "Watch" button), with the look-aways,
+    fillers and long pauses as moments to jump to. The sample result (no video) has none."""
     app.click("#q-skip")
     upload_and_analyze(app, clip)
     expect(app.locator("#re-review")).to_be_visible()
-    expect(app.locator("#rv-body")).to_be_hidden()          # optional: closed until asked for
+    expect(app.locator("#rv-body")).to_be_hidden()          # folded until asked for
+    expect(app.locator("#rv-cta")).to_have_text("▶ Watch")
     app.click("#rv-toggle")
     expect(app.locator("#rv-body")).to_be_visible()
+    expect(app.locator("#rv-cta")).to_have_text("Hide")
     assert app.locator("#rv-video").get_attribute("src").startswith("blob:")
     items = app.locator("#rv-list .rv-item")
     expect(items.first).to_be_visible()
@@ -1117,7 +1119,9 @@ def test_pace_over_time_and_hedging_words(app: Page, clip: Path):
     expect(app.locator("#pace-chart .pace-tip")).to_contain_text("wpm")
     expect(app.locator("#re-hedges")).to_be_visible()
     expect(app.locator("#hedge-text")).to_contain_text("“kind of”")
-    app.locator("#re-speech").locator("xpath=..").locator("summary", has_text="Transcript").click()
+    expect(app.locator("#re-transcript")).to_be_hidden()                        # folded until asked for
+    app.locator("#re-transcript-more summary").click()
+    expect(app.locator("#re-transcript-more summary .when-open")).to_be_visible()   # the button now says "Hide transcript"
     expect(app.locator("#re-transcript mark.hedge").first).to_have_text("kind")
     expect(app.locator("#re-transcript mark:not(.hedge)").first).to_be_visible()
     app.locator("#re-pace").scroll_into_view_if_needed()

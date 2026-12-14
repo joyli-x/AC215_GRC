@@ -1414,3 +1414,15 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
   .pop-head .pop-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pop-head .btn { flex: none; }
 }
+
+/* ---------- Results: the two folded extras (video review, transcript) read as buttons, not as fine print ---------- */
+.review .option-head { align-items: center; flex-wrap: wrap; }
+.rv-cta { flex: none; display: inline-flex; align-items: center; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.review .option-head:hover .rv-cta { background: var(--fill); }
+#re-transcript-more > summary { display: inline-flex; align-items: center; gap: 8px; list-style: none; min-height: 36px; padding: 0 14px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 14.5px; font-weight: 500; }
+#re-transcript-more > summary::-webkit-details-marker { display: none; }
+#re-transcript-more > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .2s; }
+#re-transcript-more[open] > summary::before { transform: rotate(45deg); margin-top: -3px; }
+#re-transcript-more > summary:hover { background: var(--fill); }
+#re-transcript-more[open] .when-closed, #re-transcript-more:not([open]) .when-open { display: none; }

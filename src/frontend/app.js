@@ -2141,6 +2141,7 @@ function renderResults(r, saved = null) {
     $("t-fill").parentElement.classList.toggle("flagged", (m.filler_count ?? 0) >= 3);
     $("re-transcript").textContent = a.transcript && a.transcript.trim() ? "“" + a.transcript.trim() + "”" : "We didn't hear any words in this recording.";
   } else $("re-transcript").textContent = "No transcript for this answer.";   // never the previous answer's
+  $("re-transcript-more").open = false;   // each result starts with it folded
   renderPace(noAudio ? [] : paceSeries(a.words, { pauses: mm.pauses, mode: mm.rate_mode }));
   $("pace-unit").textContent = "words per minute · 10-second stretches" + (mm.rate_mode === "articulation" ? " · pauses not counted" : "");
   renderHedges(noAudio ? null : a);
@@ -2234,7 +2235,7 @@ function renderHedges(a) {
   });
 }
 
-/* ----- Review your video (optional, Results): the answer's video with clickable moments ----- */
+/* ----- Review your video (Results, folded until asked for): the answer's video with clickable moments ----- */
 let reviewVideo = null;   // {sid, url}: the video of the answer just analyzed (only in this tab)
 let review = null;        // {moments, dur} for the result on screen
 function setReviewVideo(sid, f) {
@@ -2284,6 +2285,7 @@ function openReview(open) {
   $("rv-toggle").setAttribute("aria-expanded", String(open));
   $("re-review").classList.toggle("open", open);
   $("rv-body").hidden = !open;
+  $("rv-cta").textContent = open ? "Hide" : "▶ Watch";
   if (open && reviewVideo && !$("rv-video").getAttribute("src")) $("rv-video").src = reviewVideo.url;
   if (!open) $("rv-video").pause();
 }
