@@ -397,7 +397,7 @@ or send a Session ID.
 Health pill: `GET /health` once a minute while the tab is visible, one at a time, given up after 10 s ("unreachable");
 a service reported `starting` (waking from zero) shows as "starting", not "down".
 
-**Ask Pavlos** (header and Results): a lighthearted guidance dialog showing a fictional $100/session
+**Ask Pavlos** (header and Results): a lighthearted guidance dialog showing a fictional $500/session
 price. Choose a topic to prepare a `mailto:` draft to Pavlos Protopapas at the address on his
 [Harvard faculty profile](https://seas.harvard.edu/person/pavlos-protopapas). The user sends it from
 their email app; no answer data is attached automatically and there is no booking or payment flow.
