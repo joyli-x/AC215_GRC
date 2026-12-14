@@ -16,7 +16,19 @@ successful three-step Vertex AI Pipeline were verified on November 9, 2026 (ET);
 retired: real question selection and grading now run in [the app](https://frontend-ffhi3dlfja-uc.a.run.app)
 (deployed with `infra/deploy_frontend.sh`), together with the audio and visual analysis.
 
-## Milestone 5: frontend changes so far
+## Milestone 5
+
+| The milestone asks for | Where it is |
+|---|---|
+| Prerequisites and setup | [Setup](#setup) and [Run](#run) (one `docker compose up`) |
+| Deployment instructions | Kubernetes (GKE): [`docs/MS5.md`](docs/MS5.md). Cloud Run (the live app): [Deploy and redeploy](#deploy-and-redeploy), [`docs/CD.md`](docs/CD.md) |
+| Usage and examples | The app: https://frontend-ffhi3dlfja-uc.a.run.app · the API: [Use the API](#use-the-api) |
+| Known issues and limitations | [Known issues](#known-issues) |
+| Scaling commands and logs | `infra/k8s/scale.sh` (1 → 3 → 1 API replicas), described in [`docs/MS5.md`](docs/MS5.md#application-deployment-and-scaling) |
+| CI/CD and the 70% coverage gate | `.github/workflows/ci.yml`, `deploy.yml`; [`docs/TESTING.md`](docs/TESTING.md); what is not tested: [`coverage-gaps.md`](docs/evidence/ms5/coverage-gaps.md) |
+| ML workflow, retraining and the promotion thresholds | `.github/workflows/retrain.yml`, `src/training/configs/promotion.yaml`; [`docs/MS5.md`](docs/MS5.md#automated-ml-workflow) |
+
+### Frontend changes
 
 Kubernetes deployment, full-service CI with a 70% backend line-coverage gate, automatic main
 deployment and gated gaze-model retraining/release are documented in [the MS5 runbook](docs/MS5.md).
@@ -31,7 +43,7 @@ been exercised. The existing Cloud Run setup and earlier frontend work below are
 | Think time and countdown | "Start recording" shows the question with time to think (15 s to 2 min, or none; skippable; kept for every question), then 3-2-1, like a real interview | `src/frontend/app.js`, `logic.js` |
 | More questions in one sitting | "Try a different question" on Results goes straight to a new question you haven't answered yet | `src/frontend/app.js` |
 | Recording desk | The Record page shows the question as a card, a think-time card and the camera side by side; a ring empties around the think-time clock and each 3-2-1 (on retries too) | `src/frontend/index.html`, `app.js`, `styles.css` |
-| Notes on your answer | Results opens with a page of notes: one thing to keep, a line per skill with the weakest marked, the next exercise pinned, and a line from your answer "in the margin"; the full feedback follows | `src/frontend/app.js`, `logic.js` (`answerNotes`) |
+| Notes on your answer | Results opens with a page of notes: one thing to keep, a line per skill with the weakest marked, and the next exercise pinned; the full feedback follows | `src/frontend/app.js`, `logic.js` (`answerNotes`) |
 | Random question | "Try a random question" on Home (three short rows that open one at a time, so Home fits a laptop screen) starts with a behavioral question you haven't answered yet, from a built-in list | `src/frontend/app.js`, `logic.js` |
 | Exercises as popups | A retry, drill or follow-up opens in a popup over the page it came from (tips you can hide, last time's numbers beside it); right after its answer, the goal result pops up first | `src/frontend/index.html`, `app.js`, `styles.css` |
 | Keep going | "Keep going" on a missed goal starts the same exercise again, measured from where you got to, on a new question picked at random (Home's list, then the interviewer's follow-up, then a built-in bank) until the goal is met | `src/frontend/app.js`, `logic.js` |
@@ -39,6 +51,12 @@ been exercised. The existing Cloud Run setup and earlier frontend work below are
 | Goal met | The goal card shows before → after big, with a short burst | `src/frontend/app.js`, `styles.css` |
 | Pace over time, hedging words | Speech card: a chart of words per minute through the answer (same definition as the Speaking rate tile) and the hedging words you used ("I think", "kind of"), marked in the transcript | `src/frontend/logic.js` (`paceSeries`, `findHedges`) |
 | Analysis steps | "Analyzing your answer" shows upload (measured), speech, eye contact and grading (estimated) instead of one spinner | `src/frontend/progress.js` |
+| Notebook look | Cream paper, serif headings and folder tabs on every page; Home's three ways to start open one at a time, with the résumé and job description open first | `src/frontend/index.html`, `styles.css` |
+| Record screen | The question leads the page, the camera sits in the middle, and a side panel holds think time, live hints, "Hide my video" and "Audio only" (microphone alone; that answer gets no eye-contact feedback), remembered if you ask. The same two switches are in the exercise popup | `src/frontend/index.html`, `app.js` |
+| Re-roll | A round arrow beside a random question swaps it for another without leaving the page | `src/frontend/app.js` |
+| Progress charts | Each skill's chart has a value axis and dates; speaking rate shows the ideal 120–160 words-per-minute range | `src/frontend/app.js` (`sparkline`) |
+| Settings | Think time, coaching tips and live hints can be set in Settings as well as on the Record screen | `src/frontend/index.html`, `app.js` |
+| Phones and tablets | Every page lays out in one column on a narrow screen; the tabs share the width and the camera box stands upright | `src/frontend/styles.css` (last block) |
 | New look | Logo, landing hero ("Start practicing", "See a sample result"), one colour per skill, dark mode (follows the system, remembered when toggled) | `src/frontend/index.html`, `styles.css` |
 
 Unit tests compare the JavaScript gaze and lighting rules with the Python code on fixture frames
@@ -420,6 +438,16 @@ CI runs these with coverage (fails under 70% per service) on the Python of each 
 cross-service integration, backend system and browser tests against the compose stack: [`docs/TESTING.md`](docs/TESTING.md).
 
 ## Known issues
+
+- **Kubernetes and automated retraining are implemented but not yet evidenced in the cloud.** The GKE manifests,
+  deploy-on-merge workflow and gated retraining workflow exist and are tested locally, but the workflows skip
+  until the GitHub variables in [`docs/MS5.md`](docs/MS5.md) are set and `infra/k8s/bootstrap.sh` has been run by a
+  project owner. The live app runs on Cloud Run. See [what has been exercised](docs/evidence/ms5/README.md).
+- **No trained gaze model is in production.** The recorded candidates did not pass the promotion gate, so eye
+  contact is scored by the rule (12°/15°); the gate's thresholds were not lowered.
+- **On Kubernetes, Postgres and Chroma are single instances** with persistent volumes, not highly available clusters.
+- **Audio-only answers** get speech and content feedback only. The eye-contact part is reported as unavailable.
+- **On a phone**, wide tables (past answers, per-window details) scroll sideways inside their box.
 
 - **Apple Silicon Macs:** `torchcodec` 0.7.0 (the one that matches torch 2.8) has no Linux ARM wheel, so
   `src/audio/pyproject.toml` takes 0.17 on Linux ARM only. The audio service does not use torchcodec
