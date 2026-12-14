@@ -310,10 +310,11 @@ OPTIONS.forEach((id) => $(id + "-toggle").addEventListener("click", () => {
 
 let chosen = false;              // a question (or "no question") has been picked on Home
 const NO_QUESTION_TEXT = "You'll get speech and eye-contact feedback, but the content isn't graded without a question.";
-function pickQuestion(q, { keepRetry = false, skipped = false } = {}) {
+let randomPick = false;          // the chosen question came from "Try a random question": it can be re-rolled
+function pickQuestion(q, { keepRetry = false, skipped = false, random = false } = {}) {
   if (isRecording()) return;                // never relabel a recording in progress
   if (!keepRetry) { leaveRetry(); setRetry(null); }
-  question = q; picked = q; chosen = true;
+  question = q; picked = q; chosen = true; randomPick = random && !!q;
   $("round-gone").hidden = true;
   drawChosen(skipped ? NO_QUESTION_TEXT : "");
   show("record");
@@ -323,7 +324,8 @@ function drawChosen(note = "") {
   const q = picked;
   $("q-chosen-label").textContent = !q ? "No question"
     : q.practice_id ? (q.round_index >= 0 ? "Practice round · question " + (q.round_index + 1) + " of " + roundTotal() : "Practice round · follow-up")
-    : q.company_context ? q.company_context.name + " practice question" : "Your question";
+    : q.company_context ? q.company_context.name + " practice question" : randomPick ? "A random question" : "Your question";
+  $("q-reroll").hidden = !(randomPick && q);
   $("q-chosen-text").textContent = q ? q.question_text : note;
   if (file && !isRecording()) $("go-hint").textContent = question ? "" : "No question chosen: content won't be graded.";
   drawSidNote();
@@ -351,10 +353,18 @@ function showContinue() {
 $("q-continue-go").addEventListener("click", () => show("record"));
 $("q-skip").addEventListener("click", () => pickQuestion(null, { skipped: true }));
 // "Try a random question": one from the built-in list not answered in this tab (any, once all have been)
-$("q-random").addEventListener("click", () => {
-  const q = pickFresh(QUESTION_BANK, answeredTexts) || pickFresh(QUESTION_BANK, new Set());
-  pickQuestion(q);
-  $("q-chosen-label").textContent = "A random question";
+// The round arrow beside it on Record picks again, never the question already showing.
+function randomQuestion() {
+  const now = picked && randomPick ? picked.question_text : null;
+  const seen = new Set(answeredTexts); if (now) seen.add(now);
+  const q = pickFresh(QUESTION_BANK, seen) || pickFresh(QUESTION_BANK, new Set(now ? [now] : [])) || pickFresh(QUESTION_BANK, new Set());
+  pickQuestion(q, { random: true });
+}
+$("q-random").addEventListener("click", randomQuestion);
+$("q-reroll").addEventListener("click", () => {
+  if (isRecording()) return;
+  randomQuestion();
+  const b = $("q-reroll"); b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");
 });
 $("record-back").addEventListener("click", () => { if (!isRecording()) show("practice"); });
 $("q-change").addEventListener("click", () => { if (!isRecording()) show("practice"); });

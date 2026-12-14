@@ -1322,6 +1322,17 @@ select:hover:not(:disabled), textarea:hover, input[type=text]:hover { border-col
 .retry-opts input { width: 15px; height: 15px; accent-color: var(--accent); }
 .retry-opts label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
 
+/* ---------- MS5: re-roll a random question (Record) ---------- */
+.q-hero-label { gap: 10px; align-items: center; min-height: 30px; }
+.reroll { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--edge); border-radius: 999px; background: var(--surface); color: var(--mid); cursor: pointer; transition: color .15s, border-color .15s, background .15s, transform .15s; }
+.reroll:hover { color: var(--ink); border-color: var(--line-strong); transform: rotate(40deg); }
+.reroll:active { transform: rotate(90deg) scale(.94); }
+.reroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reroll.spin svg { animation: reroll-spin .45s ease-out; }
+@keyframes reroll-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .reroll, .reroll:hover, .reroll:active { transition: none; transform: none; } .reroll.spin svg { animation: none; } }
+@media (max-width: 640px) { .reroll { width: 36px; height: 36px; } }
+
 /* ==================== Narrow screens (tablet and phone) ====================
    Last in the file on purpose: the blocks above set desktop layouts after the older media queries, so those
    queries lost. Everything a narrow screen needs is said again here, once. */
