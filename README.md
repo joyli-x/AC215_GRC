@@ -218,7 +218,7 @@ The script exercises API replica counts of 1, 3 and 1, recording pod identities,
 
 ### Automatic deployments
 
-[deploy.yml](.github/workflows/deploy.yml) is configured to deploy the tested main-branch commit after successful CI, with cloud execution dependent on configured repository variables. It builds images, publishes them to Artifact Registry and rolls out the Kubernetes release. Inspect the [Actions deployment history](https://github.com/joyli-x/AC215_GRC/actions) and release artifacts for actual execution evidence; a skipped job is not a deployment.
+[deploy.yml](.github/workflows/deploy.yml) deploys the tested main-branch commit to GKE after CI passes. It builds images, publishes them to Artifact Registry, rolls out the Kubernetes release and then exercises the live API. For example, [this run](https://github.com/joyli-x/AC215_GRC/actions/runs/49370499598) deployed the merge of pull request #47 on December 14, 2026; the [MS5 evidence](docs/evidence/ms5/README.md#automatic-deployment-on-merge-to-main) lists every automatic deployment.
 
 ### Alternative: Cloud Run
 

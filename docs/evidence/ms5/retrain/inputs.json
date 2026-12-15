@@ -1,0 +1,9 @@
+{
+  "changed": true,
+  "inputs_version": "auto-a88710297070e91db664561e131155a17078b4e99a7f28b87a20ff5290a88cb9",
+  "input_sha256": "a88710297070e91db664561e131155a17078b4e99a7f28b87a20ff5290a88cb9",
+  "git_commit": "d104a464b18ac4a3fd73622184d78bfe93ba6406",
+  "accepted_sessions": 0,
+  "awaiting_review": 1,
+  "source_version": "a65a363e884934cc5e7f80d13b439bc8dce56d9b"
+}
