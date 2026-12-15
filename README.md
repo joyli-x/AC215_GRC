@@ -118,6 +118,8 @@ Allow time for the first model download and question-bank initialization. If swi
 
 ### Practice in the browser
 
+https://github.com/user-attachments/assets/a2549ed3-1cee-4b3d-befa-ec7e3ea8f439
+
 **1. Match questions to a role.** Paste your resume and job description, or choose a custom or random question.
 
 ![Practice role](readme-assets/practice-role.webp)
