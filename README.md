@@ -16,6 +16,7 @@ Built for Harvard AC215, Fall 2026, by Elizabeth Jiang, Kefan Gu, Yide Bian, Zhu
 - [Usage and examples](#usage-and-examples)
 - [Deployment](#deployment)
 - [Known issues and limitations](#known-issues-and-limitations)
+- [Project documentation and repository layout](#project-documentation-and-repository-layout)
 
 ## Features
 
@@ -218,7 +219,7 @@ The script exercises API replica counts of 1, 3 and 1, recording pod identities,
 
 ### Automatic deployments
 
-[deploy.yml](.github/workflows/deploy.yml) deploys the tested main-branch commit to GKE after CI passes. It builds images, publishes them to Artifact Registry, rolls out the Kubernetes release and then exercises the live API. For example, [this run](https://github.com/joyli-x/AC215_GRC/actions/runs/49370499598) deployed the merge of pull request #47 on December 14, 2026; the [MS5 evidence](docs/evidence/ms5/README.md#automatic-deployment-on-merge-to-main) lists every automatic deployment.
+[deploy.yml](.github/workflows/deploy.yml) deploys the tested main-branch commit to GKE after CI passes. It builds images, publishes them to Artifact Registry, rolls out the Kubernetes release and then exercises the live API. For example, [this run](https://github.com/joyli-x/AC215_GRC/actions/runs/49370499598) deployed the merge of pull request #47 on December 14, 2026. Inspect the [Actions deployment history](https://github.com/joyli-x/AC215_GRC/actions) and release artifacts for further execution evidence.
 
 ### Alternative: Cloud Run
 
@@ -244,9 +245,40 @@ For Cloud Run configuration and credentials see [infra documentation](infra/READ
 | Speech and LLM errors | Transcription can miss fillers or technical terms. Rubric scores and generated coaching may be imperfect even with transcript-quote validation. Treat feedback as guidance, not a hiring assessment. |
 | Infrastructure availability | PostgreSQL and ChromaDB are persistent single instances, not a highly available database cluster. Cloud capacity, costs and service availability may affect demonstrations. |
 
+## Project documentation
+
+| Topic | Where |
+|---|---|
+| Testing and CI (70% backend line-coverage gate, untested functions) | [Testing guide](docs/TESTING.md) · [coverage gaps](docs/evidence/ms5/coverage-gaps.md) |
+| ML workflow (automatic retraining, promotion thresholds) | [MS5 runbook](docs/MS5.md#automated-ml-workflow) |
+| Deployment, scaling and retraining evidence | [MS5 evidence](docs/evidence/ms5/README.md) |
+| System design | [Design notes](docs/DESIGN.md) |
+
+## Repository Layout
+
+```text
+AC215_GRC/
+├── src/
+│   ├── frontend/        browser app (nginx, plain JavaScript)
+│   ├── api-service/     FastAPI gateway, history, and progress
+│   ├── audio/           WhisperX transcription and speech metrics
+│   ├── visual/          MediaPipe gaze, head pose, and lighting
+│   ├── interview-rag/   question retrieval, reranking, and grading (Gemini)
+│   └── training/        gaze-model training, evaluation, and promotion gate
+├── infra/               GCP setup, Cloud Run scripts, k8s/ (GKE), ci/ (coverage)
+├── tests/               integration, browser system and infrastructure tests (unit tests live in each service's tests/)
+├── docs/                design, testing, MS5 runbook, and evidence
+├── templates/           example JSON for each stage's output
+├── .github/workflows/   CI, GKE deployment, retraining
+├── docker-compose.yml   the whole app locally
+└── data.dvc             DVC pointer to the recorded clips
+```
+
+Each service folder has its own README.
+
 ## Acknowledgments
 
-We thank Peter Chen, Patrick, Professor Pavlos Protopapas, the AC215 teaching staff, our volunteer recording participants and the question-bank source providers:
+We would like to thank Peter Chen, Patrick, Professor Pavlos Protopapas, the AC215 teaching staff, our volunteer recording participants, and the question-bank source providers:
 
 - [UC Berkeley Career Engagement](https://career.berkeley.edu/prepare-for-success/interviewing/)
 - [Beatview interview question bank](https://beatview.ai/interview-questions)
