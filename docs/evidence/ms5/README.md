@@ -9,14 +9,18 @@ Local coverage and uncovered-function inventories are recorded in [local-validat
 they do not replace the configured GitHub AMD64 CI run. Visual tests decode generated video with controlled
 face detections; production MediaPipe and Whisper/Gemini quality are not measured by those tests.
 
-Still to collect after cloud authentication/configuration:
+Automatic runs on GitHub Actions after PR #46 merged (`d104a46`, 2026-12-14):
 
-- A GKE deployment started by `deploy.yml` after a merge to `main` (the live one above was started by hand).
-- Vertex pipeline graph and terminal status for an automatically triggered real-data run.
-- This run's input/source version, evaluation metrics and approved/rejected `release.json`.
-- If approved: the visual model rollout and live response carrying the corresponding model version.
-- If rejected: evidence that production stayed on its prior model/rule. Do not substitute a synthetic
-  approval fixture for real-model promotion evidence.
+- GKE deployment started by `deploy.yml`: run
+  [49220159451](https://github.com/joyli-x/AC215_GRC/actions/runs/49220159451), succeeded.
+- Real-data retraining started by `retrain.yml`: run
+  [49220159685](https://github.com/joyli-x/AC215_GRC/actions/runs/49220159685) submitted the Vertex pipeline
+  `gs://ac215-grc-ml/training/gaze/pipeline_runs/d104a464b18ac4a3fd73622184d78bfe93ba6406-20261214-053420`;
+  its `release.json` has `approved=false`, so promotion was skipped and production stayed on the 12°/15° rule.
+  The run's `release.json` and input version are in that run's uploaded artifact `gaze-training-decision` (not copied here).
+
+Not collected: a model rollout with a live response carrying a new model version, because no model has passed
+the gate. Do not substitute a synthetic approval fixture for real-model promotion evidence.
 
 Artifacts are uploaded by the workflows and written by the scripts under `EVIDENCE_DIR`. No cloud
 screenshots or success logs are manufactured in this directory.

@@ -12,10 +12,10 @@ accessed as a managed API. No Gemini fine-tuning is claimed.
 | Manual scale up/down | `infra/k8s/scale.sh`, API `/ready` reports pod identity | Run on the live cluster: requests reached all three API pods and the saved retry chain stayed readable at 1, 3 and 1 replicas ([scaling evidence](evidence/ms5/gke/scaling/)) |
 | Unit tests across containers | Every PR tests all five Python services in their images, frontend in a Node test image | Green on GitHub Actions (AMD64) on pushes and pull requests to main |
 | API integration on every PR | Existing Compose integration/system jobs plus unstubbed result-page and round browser regressions | Local HTTP/browser checks use the real gateway with downstream inference mocked |
-| Deploy on main merge | `deploy.yml` consumes successful CI runs from pushes to main | Only the tested SHA is checked out; superseded commits are rejected. Runs once the repository variables printed by `bootstrap.sh` are set (needs a repository admin); until then merges are skipped, not failed |
+| Deploy on main merge | `deploy.yml` consumes successful CI runs from pushes to main | Only the tested SHA is checked out; superseded commits are rejected. Runs automatically (team defaults are built in; repository variables override them): first automatic deploy after PR #46 merged (`d104a46`), run 49220159451 |
 | API/backend line coverage ≥70% | `infra/ci/unit.sh`, coverage XML and function-level gap inventories | Enforced per first-party backend service; frontend has tests but no mandatory coverage percentage |
-| Preprocess/train/evaluate | Existing `gaze_pipeline.py` + `gaze_tasks.py` | Pipeline specification compiles locally; real retraining requires Vertex access |
-| Automatic retraining | `retrain.yml`, `prepare_inputs.py` | Relevant source changes and current consented, reviewed data are versioned; scheduled detection runs daily |
+| Preprocess/train/evaluate | Existing `gaze_pipeline.py` + `gaze_tasks.py` | Ran on Vertex AI from `retrain.yml` run 49220159685 (commit `d104a46`): pipeline completed, gate returned `approved=false` |
+| Automatic retraining | `retrain.yml`, `prepare_inputs.py` | Relevant source changes and current consented, reviewed data are versioned; scheduled detection runs daily. Later runs with no change (e.g. 49370499610) skipped training |
 | Only passing models deploy | `gate.py`, `release.py`, `serving.py`, `promote.sh` | Tested approval, rejection, stale candidates, checksum/library mismatch and actual model-driven HTTP response |
 
 ## Runtime architecture
@@ -82,10 +82,10 @@ condition is restricted to this repository and `refs/heads/main`. It creates ran
 only if absent and reuses the existing `gaze-user-hash-salt` from Secret Manager. Secret values are
 passed through stdin, not printed or committed. Existing Secrets are never silently rotated.
 
-Set these GitHub repository/environment variables before enabling production workflows:
+Optional overrides (GitHub repository/environment variables):
 
-Code/model workflows skip cloud execution while `WIF_PROVIDER` or `GCP_PROJECT` is unset; once
-configured, main CI and the scheduled data checks activate automatically. A skipped job is not deployment evidence.
+`deploy.yml` and `retrain.yml` fall back to this team's values when a variable is unset, so they run
+without any repository variables; set a variable only to override the default.
 
 | Variable | Value/source |
 |---|---|
