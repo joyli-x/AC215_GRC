@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "run_id": "d104a464b18ac4a3fd73622184d78bfe93ba6406-20261214-053420",
+  "git_commit": "d104a464b18ac4a3fd73622184d78bfe93ba6406",
+  "status": "rejected",
+  "reason": "No candidate passed every promotion check"
+}

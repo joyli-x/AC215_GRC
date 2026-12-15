@@ -1,0 +1,174 @@
+{
+  "decided_utc": "2026-12-14T05:43:19+00:00",
+  "rules": {
+    "min_people": 5,
+    "min_share_people_beating_rule": 0.67,
+    "max_false_flags_per_min": 0.2,
+    "min_recall_gain_over_rule": 0.1
+  },
+  "promoted": null,
+  "candidates": [
+    {
+      "run": "/gcs/ac215-grc-ml/training/gaze/pipeline_runs/d104a464b18ac4a3fd73622184d78bfe93ba6406-20261214-053420/runs/gaze",
+      "run_name": "gaze-classifier-20261214-054033",
+      "git_commit": "d104a464b18ac4a3fd73622184d78bfe93ba6406",
+      "data_sha256": "450621f11131",
+      "passed": false,
+      "checks": [
+        {
+          "check": "people",
+          "value": 7,
+          "limit": 5,
+          "passed": true
+        },
+        {
+          "check": "valid_fold_metrics",
+          "value": 7,
+          "limit": 7,
+          "passed": true
+        },
+        {
+          "check": "share_of_people_beating_rule",
+          "value": 0.571,
+          "limit": 0.67,
+          "passed": false
+        },
+        {
+          "check": "held_out_false_flags_per_min",
+          "value": 0.36,
+          "limit": 0.2,
+          "passed": false
+        },
+        {
+          "check": "people_with_a_held_out_setting",
+          "value": "7/7",
+          "limit": "all",
+          "passed": true
+        },
+        {
+          "check": "held_out_recall_gain_over_rule",
+          "value": 0.06,
+          "limit": 0.1,
+          "passed": false,
+          "note": "model 0.415 vs rule 0.355"
+        }
+      ],
+      "held_out_recall": 0.415,
+      "held_out_false_flags_per_min": 0.36,
+      "chosen": {
+        "threshold": 0.1,
+        "min_s": 2.0,
+        "off_looks": 62,
+        "caught": 22,
+        "recall": 0.355,
+        "camera_minutes": 2.8,
+        "false_flags": 0,
+        "false_flags_per_min": 0.0,
+        "precision": 1.0
+      },
+      "balanced_accuracy_mean": 0.674
+    },
+    {
+      "run": "/gcs/ac215-grc-ml/training/gaze/pipeline_runs/d104a464b18ac4a3fd73622184d78bfe93ba6406-20261214-053420/runs/gaze_blendshapes_balanced",
+      "run_name": "gaze-blendshapes-balanced-20261214-054051",
+      "git_commit": "d104a464b18ac4a3fd73622184d78bfe93ba6406",
+      "data_sha256": "450621f11131",
+      "passed": false,
+      "checks": [
+        {
+          "check": "people",
+          "value": 7,
+          "limit": 5,
+          "passed": true
+        },
+        {
+          "check": "valid_fold_metrics",
+          "value": 7,
+          "limit": 7,
+          "passed": true
+        },
+        {
+          "check": "share_of_people_beating_rule",
+          "value": 0.857,
+          "limit": 0.67,
+          "passed": true
+        },
+        {
+          "check": "held_out_false_flags_per_min",
+          "value": 3.93,
+          "limit": 0.2,
+          "passed": false
+        },
+        {
+          "check": "people_with_a_held_out_setting",
+          "value": "1/7",
+          "limit": "all",
+          "passed": false,
+          "note": "no setting met the false-flag limit on the other people for some held-out people; recall and false flags above exclude them"
+        },
+        {
+          "check": "held_out_recall_gain_over_rule",
+          "value": 0.645,
+          "limit": 0.1,
+          "passed": true,
+          "note": "model 1.0 vs rule 0.355"
+        }
+      ],
+      "held_out_recall": 1.0,
+      "held_out_false_flags_per_min": 3.93,
+      "chosen": null,
+      "balanced_accuracy_mean": 0.7297
+    },
+    {
+      "run": "/gcs/ac215-grc-ml/training/gaze/pipeline_runs/d104a464b18ac4a3fd73622184d78bfe93ba6406-20261214-053420/runs/gaze_blendshapes_balanced_targets",
+      "run_name": "gaze-blendshapes-balanced-targets-20261214-054130",
+      "git_commit": "d104a464b18ac4a3fd73622184d78bfe93ba6406",
+      "data_sha256": "450621f11131",
+      "passed": false,
+      "checks": [
+        {
+          "check": "people",
+          "value": 7,
+          "limit": 5,
+          "passed": true
+        },
+        {
+          "check": "valid_fold_metrics",
+          "value": 7,
+          "limit": 7,
+          "passed": true
+        },
+        {
+          "check": "share_of_people_beating_rule",
+          "value": 0.714,
+          "limit": 0.67,
+          "passed": true
+        },
+        {
+          "check": "held_out_false_flags_per_min",
+          "value": 11.78,
+          "limit": 0.2,
+          "passed": false
+        },
+        {
+          "check": "people_with_a_held_out_setting",
+          "value": "1/7",
+          "limit": "all",
+          "passed": false,
+          "note": "no setting met the false-flag limit on the other people for some held-out people; recall and false flags above exclude them"
+        },
+        {
+          "check": "held_out_recall_gain_over_rule",
+          "value": 0.645,
+          "limit": 0.1,
+          "passed": true,
+          "note": "model 1.0 vs rule 0.355"
+        }
+      ],
+      "held_out_recall": 1.0,
+      "held_out_false_flags_per_min": 11.78,
+      "chosen": null,
+      "balanced_accuracy_mean": 0.6647
+    }
+  ]
+}

@@ -8,15 +8,15 @@ accessed as a managed API. No Gemini fine-tuning is claimed.
 
 | Requirement | Implementation | Verification |
 |---|---|---|
-| Deploy application to Kubernetes | `infra/k8s/render.py`, `bootstrap.sh`, `build.sh`, `deploy.sh` | Live on GKE Autopilot cluster `grc-ms5` (us-central1) at https://8-232-135-18.nip.io: `deploy.sh` rolled out commit 17c0e78 by image digest and its live smoke passed ([release evidence](evidence/ms5/gke/release/)) |
+| Deploy application to Kubernetes | `infra/k8s/render.py`, `bootstrap.sh`, `build.sh`, `deploy.sh` | Live on GKE Autopilot cluster `grc-ms5` (us-central1) at https://8-232-135-18.nip.io: `deploy.sh` first rolled out commit 17c0e78 by image digest and its live smoke passed ([release evidence](evidence/ms5/gke/release/)); later releases were rolled out by `deploy.yml` |
 | Manual scale up/down | `infra/k8s/scale.sh`, API `/ready` reports pod identity | Run on the live cluster: requests reached all three API pods and the saved retry chain stayed readable at 1, 3 and 1 replicas ([scaling evidence](evidence/ms5/gke/scaling/)) |
 | Unit tests across containers | Every PR tests all five Python services in their images, frontend in a Node test image | Green on GitHub Actions (AMD64) on pushes and pull requests to main |
 | API integration on every PR | Existing Compose integration/system jobs plus unstubbed result-page and round browser regressions | Local HTTP/browser checks use the real gateway with downstream inference mocked |
-| Deploy on main merge | `deploy.yml` consumes successful CI runs from pushes to main | Only the tested SHA is checked out; superseded commits are rejected. Runs once the repository variables printed by `bootstrap.sh` are set (needs a repository admin); until then merges are skipped, not failed |
+| Deploy on main merge | `deploy.yml` consumes successful CI runs from pushes to main | Only the tested SHA is checked out; superseded commits are rejected. Ran automatically and passed its live API check on four merges on 2026-12-14 and 15, e.g. [run 49370499598](https://github.com/joyli-x/AC215_GRC/actions/runs/49370499598) ([all four](evidence/ms5/README.md#automatic-deployment-on-merge-to-main)) |
 | API/backend line coverage ≥70% | `infra/ci/unit.sh`, coverage XML and function-level gap inventories | Enforced per first-party backend service; frontend has tests but no mandatory coverage percentage |
-| Preprocess/train/evaluate | Existing `gaze_pipeline.py` + `gaze_tasks.py` | Pipeline specification compiles locally; real retraining requires Vertex access |
-| Automatic retraining | `retrain.yml`, `prepare_inputs.py` | Relevant source changes and current consented, reviewed data are versioned; scheduled detection runs daily |
-| Only passing models deploy | `gate.py`, `release.py`, `serving.py`, `promote.sh` | Tested approval, rejection, stale candidates, checksum/library mismatch and actual model-driven HTTP response |
+| Preprocess/train/evaluate | Existing `gaze_pipeline.py` + `gaze_tasks.py` | Vertex AI pipeline `gaze-classifier-20261214053420` ran all five steps (build table, three training and evaluation steps, promotion gate) on the real data and succeeded ([evidence](evidence/ms5/README.md#automatic-retraining-and-the-promotion-gate)) |
+| Automatic retraining | `retrain.yml`, `prepare_inputs.py` | Relevant source changes and current consented, reviewed data are versioned; scheduled detection runs daily. The merge of `d104a46` started a real retraining run ([run 49220159685](https://github.com/joyli-x/AC215_GRC/actions/runs/49220159685)); later merges that changed neither data nor training code skipped training |
+| Only passing models deploy | `gate.py`, `release.py`, `serving.py`, `promote.sh` | Tested approval, rejection, stale candidates, checksum/library mismatch and actual model-driven HTTP response. On the real run all three candidates were rejected and the promote job did not run ([gate decision](evidence/ms5/retrain/decision.json)) |
 
 ## Runtime architecture
 
@@ -168,7 +168,9 @@ people with balanced accuracy no worse than the rule; at most 0.2 held-out false
 and at least 0.10 absolute held-out recall improvement at the same false-flag budget. Every person
 must have an eligible operating point. Invalid/missing metrics and missing artifacts are rejected.
 
-The recorded MS3 real-data candidates did not pass this gate. This implementation does not lower
+The recorded MS3 real-data candidates did not pass this gate, and neither did the three candidates
+from the automatic run on 2026-12-14 (each exceeded the false-flag limit; see
+[the evidence](evidence/ms5/README.md#automatic-retraining-and-the-promotion-gate)). This implementation does not lower
 the thresholds or claim a new real model passed. Synthetic tests demonstrate approval/rejection and
 serving behavior only. Actual successful promotion requires sufficient labelled data and a passing
 real evaluation. Default serving remains the rule; shadow mode is still available separately.
