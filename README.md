@@ -6,7 +6,8 @@ InterviewLens helps job seekers turn interview practice into actionable improvem
 
 Built for Harvard AC215, Fall 2026, by Elizabeth Jiang, Kefan Gu, Yide Bian, Zhuoying Li and Elaine Zhang.
 
-## 🎯 [Try InterviewLens](https://8-232-135-18.nip.io)
+## 🎯 [Try InterviewLens](https://frontend-ffhi3dlfja-uc.a.run.app/)
+This link is our Cloud Run deployment. The app also runs on Kubernetes (GKE) at https://8-232-135-18.nip.io.
 
 ## Contents
 
@@ -16,7 +17,9 @@ Built for Harvard AC215, Fall 2026, by Elizabeth Jiang, Kefan Gu, Yide Bian, Zhu
 - [Usage and examples](#usage-and-examples)
 - [Deployment](#deployment)
 - [Known issues and limitations](#known-issues-and-limitations)
-- [Project documentation and repository layout](#project-documentation-and-repository-layout)
+- [Project documentation](#project-documentation)
+- [Repository layout](#repository-layout)
+
 
 ## Features
 
